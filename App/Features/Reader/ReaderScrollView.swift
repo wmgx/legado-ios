@@ -550,11 +550,13 @@ final class ReaderScrollChapterLayout {
     init(chapter: ReaderScrollChapter, configuration: ReaderTextView, width: CGFloat, viewportHeight: CGFloat = 0, scale: CGFloat = 1) {
         self.chapter = chapter
         let typography = ReaderTypography(configuration: configuration)
-        left = CGFloat(configuration.paddingLeft) + 4
+        let baseLeft = CGFloat(configuration.paddingLeft) + 4
         let twoPages = configuration.usesTwoPages && viewportHeight > 0
         columnWidth = twoPages ? max((width - 24) / 2, 1) : width
-        let textWidth = max(columnWidth - left - CGFloat(configuration.paddingRight) - 4, 1)
-        container = NSTextContainer(size: CGSize(width: textWidth, height: .greatestFiniteMagnitude))
+        let available = columnWidth - baseLeft - CGFloat(configuration.paddingRight) - 4
+        let grid = ReaderTypography.gridAlignedWidth(available: available, cell: typography.cell)
+        left = baseLeft + grid.inset
+        container = NSTextContainer(size: CGSize(width: grid.width, height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         let attributed = NSMutableAttributedString(string: "")
         if configuration.titleMode != 2, !chapter.title.isEmpty {
@@ -694,23 +696,32 @@ private final class ReaderScrollCanvas: UIView {
 
 @MainActor
 struct ReaderTypography {
+    let cell: CGFloat
     let bodyAttributes: [NSAttributedString.Key: Any]
     let headingAttributes: [NSAttributedString.Key: Any]
+
+    static func gridAlignedWidth(available: CGFloat, cell: CGFloat) -> (width: CGFloat, inset: CGFloat) {
+        let tolerance = min(4, 0.2 * cell)
+        let count = floor((available + tolerance) / cell)
+        guard count > 0 else { return (max(available, 1), 0) }
+        let width = min(count * cell + 0.5, available + 4)
+        return (width, (available - width) / 2)
+    }
 
     init(configuration c: ReaderTextView) {
         let weight: UIFont.Weight = switch c.fontWeight { case 1: .bold; case 2: .light; default: .regular }
         let font = ReaderFontStore.font(at: c.fontPath, size: CGFloat(c.fontSize), weight: c.fontWeight)
             ?? (c.fontWeight == 0 ? (UIFont(name: "STSongti-SC-Regular", size: CGFloat(c.fontSize))
                 ?? UIFont.systemFont(ofSize: CGFloat(c.fontSize))) : UIFont.systemFont(ofSize: CGFloat(c.fontSize), weight: weight))
+        let kern = CGFloat(c.letterSpacing * c.fontSize)
+        cell = ("国" as NSString).size(withAttributes: [.font: font]).width + kern
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = CGFloat(c.lineSpacing)
         paragraph.paragraphSpacing = CGFloat(c.paragraphSpacing)
-        paragraph.firstLineHeadIndent = (c.paragraphIndent as NSString).size(withAttributes: [
-            .font: font, .kern: CGFloat(c.letterSpacing * c.fontSize)
-        ]).width
+        paragraph.firstLineHeadIndent = CGFloat(c.paragraphIndent.count) * cell
         paragraph.alignment = c.fullJustify ? .justified : .natural
         var body: [NSAttributedString.Key: Any] = [
-            .font: font, .kern: CGFloat(c.letterSpacing * c.fontSize),
+            .font: font, .kern: kern,
             .foregroundColor: c.foregroundColor, .paragraphStyle: paragraph
         ]
         if c.underlineMode != 0 {

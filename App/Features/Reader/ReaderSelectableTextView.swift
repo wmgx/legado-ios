@@ -208,6 +208,7 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
     private var facingPage: ReaderLayoutTextView?
     private var facingContinuation = false
     private var startsWithSinglePage = false
+    private var bodyGrid: (insets: UIEdgeInsets, cell: CGFloat)?
 
     var firstSpreadOffset: CGFloat {
         pages.isEmpty ? 0 : pages[startsWithSinglePage ? min(1, pages.count - 1) : 0].offset
@@ -251,7 +252,20 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
 
     private var columnWidth: CGFloat { usesTwoPages ? max((bounds.width - 24) / 2, 1) : bounds.width }
 
+    func setBodyGrid(insets: UIEdgeInsets, cell: CGFloat) {
+        bodyGrid = (insets, cell)
+        updateColumnWidth()
+    }
+
     private func updateColumnWidth() {
+        if let bodyGrid {
+            var insets = bodyGrid.insets
+            let available = columnWidth - insets.left - insets.right - 2 * textContainer.lineFragmentPadding
+            let grid = ReaderTypography.gridAlignedWidth(available: available, cell: bodyGrid.cell)
+            insets.left += grid.inset
+            insets.right += grid.inset
+            if textContainerInset != insets { textContainerInset = insets }
+        }
         if textContainer.widthTracksTextView != !usesTwoPages {
             textContainer.widthTracksTextView = !usesTwoPages
         }

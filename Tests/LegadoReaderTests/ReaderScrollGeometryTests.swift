@@ -213,6 +213,21 @@ final class ReaderBookmarkPersistenceTests: XCTestCase {
 
 @MainActor
 final class ReaderScrollGeometryTests: XCTestCase {
+    func testBodyGridFitsExtraCellWithinMarginLimit() {
+        let typography = ReaderTypography(configuration: configuration(fontSize: 23, letterSpacing: 0.1))
+        let cell = typography.cell
+        XCTAssertEqual(cell, 24.19756, accuracy: 0.001)
+        let extra = ReaderTypography.gridAlignedWidth(available: 362, cell: cell)
+        XCTAssertEqual((extra.width - 0.5) / cell, 15, accuracy: 0.001)
+        XCTAssertEqual(extra.inset, -0.73167, accuracy: 0.001)
+        let capped = ReaderTypography.gridAlignedWidth(available: 359, cell: cell)
+        XCTAssertEqual(capped.inset, -2, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(capped.width, 15 * cell)
+        let shorter = ReaderTypography.gridAlignedWidth(available: 350, cell: cell)
+        XCTAssertEqual((shorter.width - 0.5) / cell, 14, accuracy: 0.001)
+        XCTAssertEqual(shorter.inset, 5.36711, accuracy: 0.001)
+    }
+
     func testPageRendererKeepsBlankRegionsOpaqueWithoutRenderingTheWindow() throws {
         let host = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
         host.backgroundColor = .green
@@ -1112,7 +1127,7 @@ final class ReaderScrollGeometryTests: XCTestCase {
               onRetainChapters: { _ in })
     }
 
-    private func configuration(fontSize: Double = 20, pageAnimation: Int = 3,
+    private func configuration(fontSize: Double = 20, pageAnimation: Int = 3, letterSpacing: Double = 0,
                                text: String = "",
                                continuationText: String = "",
                                reachedStart: @escaping (Int, Int?) -> Void = { _, _ in },
@@ -1120,7 +1135,7 @@ final class ReaderScrollGeometryTests: XCTestCase {
         .init(text: text, title: "", previousTitle: nil, previousText: "", isPreviousReady: false,
               continuationTitle: continuationText.isEmpty ? nil : "下一章", continuationText: continuationText,
               isContinuationReady: !continuationText.isEmpty, isVolume: false,
-              fontSize: fontSize, fontPath: "", letterSpacing: 0, lineSpacing: 8, paragraphSpacing: 12,
+              fontSize: fontSize, fontPath: "", letterSpacing: letterSpacing, lineSpacing: 8, paragraphSpacing: 12,
               paragraphIndent: "　　", paddingLeft: 20, paddingRight: 20, paddingTop: 16, paddingBottom: 16,
               headerInset: 0, footerInset: 0, fontWeight: 0, titleMode: 0, titleSize: 4,
               titleTopSpacing: 16, titleBottomSpacing: 24, underlineMode: 0, isSelectable: false,

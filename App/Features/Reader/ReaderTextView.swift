@@ -160,12 +160,6 @@ struct ReaderTextView: UIViewRepresentable {
         view.scrollsToTop = scrollsToTop
         view.isSelectable = isSelectable
         (view as? ReaderSelectableTextView)?.onAddPurification = onAddPurification
-        view.textContainerInset = .init(
-            top: CGFloat(paddingTop + headerInset),
-            left: CGFloat(paddingLeft),
-            bottom: CGFloat(paddingBottom + footerInset),
-            right: CGFloat(paddingRight)
-        )
         let contentKey = text.hashValue
         let primaryContentKey = "\(chapterRevision)|\(title)|\(text)".hashValue
         let showsContinuation = effectivePageAnimation == 3 && isContinuationReady && continuationTitle != nil
@@ -231,6 +225,10 @@ struct ReaderTextView: UIViewRepresentable {
                 ))
             }
             if let layoutView = view as? ReaderLayoutTextView {
+                layoutView.setBodyGrid(insets: .init(
+                    top: CGFloat(paddingTop + headerInset), left: CGFloat(paddingLeft),
+                    bottom: CGFloat(paddingBottom + footerInset), right: CGFloat(paddingRight)
+                ), cell: typography.cell)
                 layoutView.spreadStartCharacter = context.coordinator.renderedPrefixLength
                     + min(max(spreadStartPosition, 0), text.utf16.count)
                 if showsFacingContinuation {
@@ -649,7 +647,7 @@ struct ReaderTextView: UIViewRepresentable {
                 return view.layoutManager.characterIndexForGlyph(at: range.location)
             }
             let point = CGPoint(
-                x: view.textContainerInset.left + 1,
+                x: view.textContainer.lineFragmentPadding + 1,
                 y: offset.y + view.textContainerInset.top + 1
             )
             let glyphCount = view.layoutManager.numberOfGlyphs
