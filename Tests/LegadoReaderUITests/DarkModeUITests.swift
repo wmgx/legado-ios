@@ -27,10 +27,9 @@ final class DarkModeUITests: XCTestCase {
         // Expand the sheet so the controls can be inspected without clipping.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48))
             .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)))
-        let standard = app.buttons["标准"]
-        XCTAssertTrue(standard.waitForExistence(timeout: 5))
-        try assertReadableDarkFill(standard, in: app)
-        attach(app, name: "Night reader spacing selection")
+        // 间距预设"标准"已移除，翻页动画选中态即可覆盖深色填充校验。
+        attach(app, name: "Night reader typography")
+        app.segmentedControls.buttons["翻页"].tap()
         let cover = app.buttons["覆盖"]
         for _ in 0..<16 {
             if cover.exists && cover.isHittable && cover.frame.maxY < app.frame.height - 50 { break }
@@ -45,8 +44,7 @@ final class DarkModeUITests: XCTestCase {
         continueAfterFailure = false
         let app = launch(["-themeMode", "2"])
         XCTAssertTrue(app.tabBars.buttons["书架"].waitForExistence(timeout: 20))
-        for (tab, heading) in [("书架", "书架"), ("发现", "发现"),
-                               ("统计", "阅读统计"), ("我的", "我的")] {
+        for (tab, heading) in [("书架", "书架"), ("找书", "找书"), ("我的", "我的")] {
             app.tabBars.buttons[tab].tap()
             XCTAssertTrue(app.staticTexts["page.header.\(heading)"].waitForExistence(timeout: 5))
             if tab == "统计" {
@@ -98,14 +96,12 @@ final class DarkModeUITests: XCTestCase {
             ("waveform", "朗读设置", nil),
             ("bookmark", "书签", nil),
             ("clock", "阅读记录", nil),
-            ("link", "规则订阅", "新建"),
-            ("text.badge.checkmark", "净化规则", "新建规则"),
-            ("list.bullet.rectangle", "TXT目录规则", "新建"),
+            ("chart.bar", "阅读统计", nil),
+            ("slider.horizontal.3", "高级设置", nil),
             ("folder", "文件管理", nil),
             ("gearshape", "启动与书架", nil),
             ("icloud", "同步", nil),
             ("internaldrive", "存储空间", nil),
-            ("network", "网络设置", nil),
             ("stethoscope", "帮助与诊断", nil),
             ("info.circle", "关于", nil)
         ]
@@ -212,8 +208,10 @@ final class DarkModeUITests: XCTestCase {
         app.buttons["目录"].tap()
         XCTAssertTrue(app.otherElements["reader.toc.drawer"].waitForExistence(timeout: 5))
         try captureDarkPage(app, name: "Night table of contents")
-        app.buttons["关闭"].tap()
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // 目录为抽屉，点击右侧遮罩收起。
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
+        XCTAssertFalse(app.otherElements["reader.toc.drawer"].waitForExistence(timeout: 1))
+        if !app.buttons["设置"].exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         app.buttons["设置"].tap()
         XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 5))
         try captureDarkPage(app, name: "Night reader settings")
@@ -259,9 +257,12 @@ final class DarkModeUITests: XCTestCase {
     func testNetworkDraftCancellationPreservesSavedSettings() throws {
         continueAfterFailure = false
         let app = launch(["-uiDemoTab", "settings", "-themeMode", "2"])
-        let network = app.buttons["profile.network"]
-        XCTAssertTrue(app.scrollViews["profile.scroll"].waitForExistence(timeout: 10))
-        attach(app, name: "Settings reading and source sections")
+        let advanced = app.buttons["profile.slider.horizontal.3"]
+        scrollTo(advanced, in: app)
+        advanced.tap()
+        let network = app.buttons["网络设置"]
+        XCTAssertTrue(app.navigationBars["高级设置"].waitForExistence(timeout: 10))
+        attach(app, name: "Advanced settings")
         scrollTo(network, in: app)
         attach(app, name: "Settings application and data section")
         network.tap()

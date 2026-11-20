@@ -254,30 +254,28 @@ struct ReadingSliderPreviewLayer: ViewModifier {
 struct ReadingPreviewPanel<Content: View>: View {
     @Binding var activeSlider: ReadingSliderPreview?
     var expanded = false
+    var bottomAnchored = false
     let dismiss: () -> Void
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         GeometryReader { geometry in
-            let panelHeight = max(geometry.size.height * (expanded ? 0.82 : 0.55), 280)
-            ZStack(alignment: .bottom) {
-                Color.black.opacity(activeSlider == nil ? 0.18 : 0)
-                    .allowsHitTesting(false)
-                VStack(spacing: 0) {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture(perform: dismiss)
-                    Color.clear.frame(height: panelHeight).allowsHitTesting(false)
-                }
+            let panelHeight = min(max(geometry.size.height * (bottomAnchored ? 0.55 : (expanded ? 0.70 : 0.32)), 280), expanded ? 680 : 320)
+            ZStack(alignment: bottomAnchored ? .bottom : .center) {
+                Color.black.opacity(activeSlider == nil ? (bottomAnchored ? 0.18 : 0.28) : 0)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: dismiss)
                 content()
+                    .frame(maxWidth: bottomAnchored ? 760 : 640)
                     .frame(height: panelHeight)
-                    .clipShape(ReadingPanelOutline())
-                    .overlay { ReadingPanelOutline().stroke(ReadingTheme.separator, lineWidth: 1).allowsHitTesting(false) }
-                    .background(alignment: .top) {
-                        ReadingPanelOutline()
-                            .fill(ReadingTheme.canvas)
-                            .padding(.bottom, -geometry.safeAreaInsets.bottom)
+                    .clipShape(ReadingPanelOutline(bottomAnchored: bottomAnchored))
+                    .overlay { ReadingPanelOutline(bottomAnchored: bottomAnchored).stroke(ReadingTheme.separator, lineWidth: 1).allowsHitTesting(false) }
+                    .background {
+                        ReadingPanelOutline(bottomAnchored: bottomAnchored).fill(ReadingTheme.canvas)
+                            .padding(.bottom, bottomAnchored ? -geometry.safeAreaInsets.bottom : 0)
                     }
+                    .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
+                    .padding(.horizontal, bottomAnchored ? 0 : 16)
                     // UIKit stops hit testing below 0.01, which can cancel the
                     // slider before it delivers its end-of-drag callback.
                     .opacity(activeSlider == nil ? 1 : 0.02)
@@ -288,8 +286,9 @@ struct ReadingPreviewPanel<Content: View>: View {
 }
 
 private struct ReadingPanelOutline: Shape {
+    var bottomAnchored: Bool
     func path(in rect: CGRect) -> Path {
-        Path(UIBezierPath(roundedRect: rect, byRoundingCorners: [.topLeft, .topRight],
+        Path(UIBezierPath(roundedRect: rect, byRoundingCorners: bottomAnchored ? [.topLeft, .topRight] : .allCorners,
                           cornerRadii: CGSize(width: 20, height: 20)).cgPath)
     }
 }

@@ -234,17 +234,24 @@ public actor HttpTTSService {
                     return .init(data: recovered.data, contentType: contentType, finalURL: recovered.finalURL)
                 }
                 lastError = HTTPClientError.statusResponse(response)
-                if attempt == 2 || ![408, 425, 429, 500, 502, 503, 504].contains(response.statusCode) { throw lastError }
+                if attempt == 2 || !Self.isRetryable(lastError) { throw lastError }
             } catch let error as RuleEngineError {
                 throw error
             } catch {
                 lastError = error
-                let code = (error as? URLError)?.code
-                if attempt == 2 || ![URLError.timedOut, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet].contains(where: { $0 == code }) { throw error }
+                if attempt == 2 || !Self.isRetryable(error) { throw error }
             }
             try await Task.sleep(nanoseconds: UInt64(500_000_000 * (attempt + 1)))
         }
         throw lastError
+    }
+
+    public nonisolated static func isRetryable(_ error: Error) -> Bool {
+        if case HTTPClientError.statusResponse(let response) = error {
+            return [408, 425, 429, 500, 502, 503, 504].contains(response.statusCode)
+        }
+        guard let code = (error as? URLError)?.code else { return false }
+        return [URLError.timedOut, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet].contains(code)
     }
 
     public func audioStream(engine: HttpTTS, text: String, speechRate: Int) async throws -> HttpTTSAudioStream {
@@ -279,12 +286,19 @@ public actor HttpTTSService {
             let value = try await audio(engine: engine, text: text, speechRate: speechRate)
             return Self.bufferedStream(data: value.data, contentType: value.contentType, finalURL: value.finalURL)
         }
-        let response = try await networkPolicy.executeStream(
-            prepared,
-            source: source,
-            transport: streamingTransport,
-            timeout: 300
-        )
+        let response: HTTPStreamResponse
+        var attempt = 0
+        while true {
+            try Task.checkCancellation()
+            do {
+                response = try await networkPolicy.executeStream(prepared, source: source, transport: streamingTransport, timeout: 300)
+                break
+            } catch {
+                guard attempt < 2, Self.isRetryable(error) else { throw error }
+                attempt += 1
+                try await Task.sleep(nanoseconds: UInt64(500_000_000 * attempt))
+            }
+        }
         let maximumBytes = 64 * 1024 * 1024
         if let length = response.expectedContentLength, length > maximumBytes { throw HttpTTSServiceError.audioTooLarge }
         let contentType = Self.contentType(from: response.headers)
@@ -554,5 +568,119 @@ public extension HttpTTS {
         source.loginCheckJs = loginCheckJs
         source.lastUpdateTime = lastUpdateTime
         return source
+    }
+}
+
+public struct HttpTTSRequestTemplate: Codable, Equatable, Sendable {
+    public var address = ""
+    public var method = "POST"
+    public var headers = "{}"
+    public var body = "{}"
+    public var jsonBody = true
+    public var variableNames: [String] = []
+    public var contentType = ""
+
+    public init() {}
+
+    public func engine(id: Int64, name: String) throws -> HttpTTS {
+        var template = self
+        template.address = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !template.address.contains("://") { template.address = "https://" + template.address }
+        let token = try NSRegularExpression(pattern: #"\{\{([A-Za-z_][A-Za-z0-9_]*)(\|url)?\}\}"#)
+        let probe = token.stringByReplacingMatches(in: template.address, range: NSRange(template.address.startIndex..., in: template.address), withTemplate: "value")
+        guard let url = URLComponents(string: probe), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              url.host?.isEmpty == false, url.user == nil, url.password == nil, url.fragment == nil else {
+            throw BookSourceImportError.invalidDocument("请填写有效的 HTTP(S) 请求地址；密钥请放入变量值")
+        }
+        guard ["GET", "POST"].contains(method), !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw BookSourceImportError.invalidDocument("请填写名称并选择 GET 或 POST")
+        }
+        guard let headerData = headers.data(using: .utf8),
+              let headerObject = try? JSONSerialization.jsonObject(with: headerData) as? [String: String],
+              !headerObject.contains(where: { $0.key.contains("\n") || $0.key.contains("\r") || $0.value.contains("\n") || $0.value.contains("\r") }) else {
+            throw BookSourceImportError.invalidDocument("请求头须为 JSON 对象，字段和值均为单行字符串")
+        }
+        if method == "POST", jsonBody {
+            guard let data = body.data(using: .utf8), (try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])) != nil else {
+                throw BookSourceImportError.invalidDocument("请求体不是有效 JSON；普通文本请选择文本格式")
+            }
+        }
+        let reserved: Set<String> = ["text", "voice", "speed"]
+        let names = variableNames.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard Set(names).count == names.count, names.allSatisfy({ $0.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil && !reserved.contains($0) }) else {
+            throw BookSourceImportError.invalidDocument("变量名须唯一，以字母或下划线开头；text、voice、speed 为内置变量")
+        }
+        template.variableNames = names
+        let available = reserved.union(names)
+        for value in [template.address, headers, method == "POST" ? body : ""] {
+            for match in token.matches(in: value, range: NSRange(value.startIndex..., in: value)) {
+                let key = (value as NSString).substring(with: match.range(at: 1))
+                guard available.contains(key) else { throw BookSourceImportError.invalidDocument("未知变量：\(key)，请先添加变量") }
+            }
+        }
+        template.contentType = contentType.trimmingCharacters(in: .whitespacesAndNewlines)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(template)
+        let literal = String(decoding: data, as: UTF8.self)
+        var engine = HttpTTS(id: id, name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        engine.url = """
+        @js:/*legado-http-template-v1:\(data.base64EncodedString())*/
+        var cfg = \(literal);
+        var info = source.getLoginInfoMap();
+        var values = Object.create(null);
+        values.text = speakText; values.speed = Number(speakSpeed) / 10;
+        values.voice = info.get("voice") || "";
+        cfg.variableNames.forEach(function(name) { values[name] = info.get(name) || ""; });
+        function value(name) {
+            if (!Object.prototype.hasOwnProperty.call(values, name)) throw new Error("未知变量：" + name);
+            return values[name];
+        }
+        function expand(text, url) {
+            return text.replace(/\\{\\{([A-Za-z_][A-Za-z0-9_]*)(\\|url)?\\}\\}/g, function(_, name, encoded) {
+                var result = String(value(name)); return url || encoded ? encodeURIComponent(result) : result;
+            });
+        }
+        function walk(item) {
+            if (typeof item === "string") {
+                var exact = item.match(/^\\{\\{([A-Za-z_][A-Za-z0-9_]*)\\}\\}$/);
+                return exact ? value(exact[1]) : expand(item, false);
+            }
+            if (Array.isArray(item)) return item.map(walk);
+            if (item && typeof item === "object") {
+                var result = Object.create(null);
+                Object.keys(item).forEach(function(key) { result[key] = walk(item[key]); }); return result;
+            }
+            return item;
+        }
+        var headers = walk(JSON.parse(cfg.headers));
+        if (!Object.keys(headers).some(function(key) { return key.toLowerCase() === "content-type"; }) && cfg.method === "POST")
+            headers["Content-Type"] = cfg.jsonBody ? "application/json; charset=utf-8" : "text/plain; charset=utf-8";
+        Object.keys(headers).forEach(function(key) {
+            if (/[\\r\\n]/.test(key + String(headers[key]))) throw new Error("请求头变量不能包含换行");
+        });
+        var request = {method:cfg.method, headers:headers};
+        if (cfg.method === "POST") request.body = cfg.jsonBody ? JSON.stringify(walk(JSON.parse(cfg.body))) : expand(cfg.body, false);
+        expand(cfg.address, true) + "," + JSON.stringify(request);
+        """
+        let fields: [[String: String]] = (["voice"] + names).map { key in
+            ["name": key, "type": key == "voice" ? "text" : "password", "viewName": "'" + key + "'"]
+        }
+        engine.loginUi = String(decoding: try encoder.encode(fields), as: UTF8.self)
+        engine.contentType = template.contentType.isEmpty ? nil : template.contentType
+        return engine
+    }
+}
+
+public extension HttpTTS {
+    var requestTemplate: HttpTTSRequestTemplate? {
+        let prefix = "@js:/*legado-http-template-v1:"
+        guard url.hasPrefix(prefix), let end = url.range(of: "*/"),
+              let data = Data(base64Encoded: String(url[prefix.endIndex..<end.lowerBound])),
+              let template = try? JSONDecoder().decode(HttpTTSRequestTemplate.self, from: data),
+              let generated = try? template.engine(id: id, name: name), generated.url == url,
+              generated.loginUi == loginUi, generated.contentType == contentType,
+              header?.isEmpty != false, jsLib?.isEmpty != false, loginUrl?.isEmpty != false, loginCheckJs?.isEmpty != false else { return nil }
+        return template
     }
 }

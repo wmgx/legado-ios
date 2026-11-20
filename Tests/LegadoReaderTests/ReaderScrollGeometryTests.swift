@@ -57,6 +57,34 @@ private final class BackgroundPhotoProvider: NSItemProvider, @unchecked Sendable
     }
 }
 
+private actor SpeechPrefetchTransport: HTTPTransport {
+    private var requests: [String: Int] = [:]
+    private let wave: Data
+
+    init() {
+        var data = Data("RIFF".utf8)
+        func integer<T: FixedWidthInteger>(_ value: T) {
+            var value = value.littleEndian
+            withUnsafeBytes(of: &value) { data.append(contentsOf: $0) }
+        }
+        integer(UInt32(36 + 6400)); data.append(Data("WAVEfmt ".utf8))
+        integer(UInt32(16)); integer(UInt16(1)); integer(UInt16(1)); integer(UInt32(16000))
+        integer(UInt32(32000)); integer(UInt16(2)); integer(UInt16(16))
+        data.append(Data("data".utf8)); integer(UInt32(6400)); data.append(Data(repeating: 0, count: 6400))
+        wave = data
+    }
+
+    func data(for request: URLRequest) async throws -> HTTPResponse {
+        let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
+        let text = body?["input"] as? String ?? ""
+        requests[text, default: 0] += 1
+        if text == "下一段。" { try await Task.sleep(nanoseconds: 800_000_000) }
+        if text == "下一章。" { try await Task.sleep(nanoseconds: 1_500_000_000) }
+        return HTTPResponse(data: wave, statusCode: 200, headers: ["Content-Type": "audio/wav"], finalURL: try XCTUnwrap(request.url))
+    }
+    func count(for text: String) -> Int { requests[text] ?? 0 }
+}
+
 @MainActor
 final class ReadingPhotoPickerTests: XCTestCase {
     func testPhotoDataReturnedOnBackgroundQueueReachesMainActor() async throws {
@@ -707,6 +735,39 @@ final class ReaderScrollGeometryTests: XCTestCase {
         XCTAssertFalse(right.isHidden)
     }
 
+    func testTabletContinuousBlocksKeepVisibleTextAfterScrolling() async throws {
+        let fixture = host(chapters: [chapter(0)], active: 0, size: CGSize(width: 834, height: 1120))
+        defer { fixture.coordinator.displayLink?.invalidate(); fixture.window.isHidden = true }
+        let layout = fixture.view.collectionViewLayout as! ReaderContinuousLayout
+        XCTAssertGreaterThan(layout.frames.count, 3)
+        fixture.view.setContentOffset(CGPoint(x: 0, y: layout.frames[3].minY), animated: false)
+        fixture.view.layoutIfNeeded()
+        let ready = expectation(description: "Text display committed")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { ready.fulfill() }
+        await fulfillment(of: [ready], timeout: 2)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: fixture.view.bounds.size, format: format).image { _ in
+            fixture.view.drawHierarchy(in: CGRect(origin: .zero, size: fixture.view.bounds.size), afterScreenUpdates: true)
+        }
+        let cg = try XCTUnwrap(image.cgImage)
+        var pixels = [UInt8](repeating: 255, count: cg.width * cg.height * 4)
+        pixels.withUnsafeMutableBytes { bytes in
+            let context = CGContext(data: bytes.baseAddress, width: cg.width, height: cg.height,
+                                    bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        }
+        var dark = 0
+        for y in stride(from: 40, to: cg.height - 40, by: 8) {
+            for x in stride(from: 40, to: cg.width - 40, by: 8) {
+                let offset = (y * cg.width + x) * 4
+                if pixels[offset] < 100 && pixels[offset + 1] < 100 && pixels[offset + 2] < 100 { dark += 1 }
+            }
+        }
+        XCTAssertGreaterThan(dark, 20, "Loaded text must remain visible in later scroll blocks")
+    }
+
     func testPrependingAndRecyclingStayWithinOnePhysicalPixel() async throws {
         let chapters = (4...6).map { chapter($0) }
         let fixture = host(chapters: chapters, active: 5)
@@ -782,6 +843,13 @@ final class ReaderScrollGeometryTests: XCTestCase {
             }
             XCTAssertEqual(nextGlyph, layout.manager.numberOfGlyphs)
             XCTAssertTrue(layout.storage.string.contains("👨‍👩‍👧‍👦"))
+            let pages = layout.pageRanges(height: 700, scale: 2)
+            XCTAssertGreaterThan(pages.count, 1)
+            XCTAssertEqual(pages.first?.location, 0)
+            XCTAssertEqual(pages.last.map(NSMaxRange), layout.chapter.content.utf16.count)
+            XCTAssertEqual(zip(pages, pages.dropFirst()).map { NSMaxRange($0.0) }, pages.dropFirst().map(\.location))
+            XCTAssertGreaterThan(layout.pageRanges(height: 350, scale: 2).count, pages.count)
+            XCTAssertEqual(layout.pageRanges(height: 700, scale: 2), pages)
         }
         XCTAssertNil(released, "Recycled TextKit chapter layouts must be released")
     }
@@ -817,6 +885,51 @@ final class ReaderScrollGeometryTests: XCTestCase {
         XCTAssertFalse(ICloudSyncModel.preferenceKeys.contains("readerBrightness"))
     }
 
+    func testSpeechCombinesShortParagraphsAndReusesInFlightNextAudio() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let transport = SpeechPrefetchTransport()
+        let service = HttpTTSService(transport: transport, cache: HttpTTSAudioCache(directory: directory))
+        let speech = ReaderSpeechController(httpService: service)
+        defer { speech.stop() }
+        var engine = try HttpTTS.openAICompatible(id: 782344, name: "预取回归", address: "https://speech-prefetch.test")
+        engine.contentType = "audio/wav"
+        speech.configure(followsSystemRate: true, speechRate: 5, readByPage: false, streamsHTTPAudio: false)
+        let first = "第一段。\n第二段。\n" + String(repeating: "文", count: 989) + "。"
+        speech.speakHTTP(engine: engine, text: first + "下一段。", continuesAcrossChapters: true)
+        speech.prefetchHTTP(engine: engine, text: "下一章。")
+        let deadline = Date().addingTimeInterval(4)
+        while await transport.count(for: "下一章。") == 0, Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let earlyPrefetch = await transport.count(for: "下一章。")
+        XCTAssertEqual(earlyPrefetch, 1, "Next chapter must load before the end of this chapter")
+        XCTAssertEqual(speech.completionCount, 0)
+        while speech.currentRange?.location != 1000, Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(speech.currentRange?.location, 1000)
+        XCTAssertNil(speech.errorMessage)
+        let firstCount = await transport.count(for: first)
+        XCTAssertEqual(firstCount, 1, "Short paragraphs must share one audio request")
+        let count = await transport.count(for: "下一段。")
+        XCTAssertEqual(count, 1, "Playback must await the existing prefetch rather than issue another request")
+        while speech.completionCount == 0, Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(speech.completionCount, 1)
+        // Cross chapters while the next chapter request is still in flight.
+        speech.speakHTTP(engine: engine, text: "下一章。")
+        while speech.currentRange == nil, Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertNotNil(speech.currentRange)
+        let nextChapterCount = await transport.count(for: "下一章。")
+        XCTAssertEqual(nextChapterCount, 1)
+        speech.stop()
+        XCTAssertNil(speech.currentRange)
+    }
+
     func testSpeechSegmentsPreserveUnicodeAndOriginalCharacterOffsets() {
         let text = "  开始。\n\n" + String(repeating: "一段很长的正文，包含👨‍👩‍👧‍👦和标点。", count: 40) + "\n结束。  "
         let segments = ReaderSpeechSegment.split(text, maximumUTF16Length: 64)
@@ -831,6 +944,48 @@ final class ReaderScrollGeometryTests: XCTestCase {
         XCTAssertEqual(ReaderSpeechSegment.split(" \n\t ").count, 0)
         let page = ReaderSpeechSegment.split(text, maximumUTF16Length: 64, byParagraph: false)
         XCTAssertEqual(page.map(\.text).joined(), text.trimmingCharacters(in: .whitespacesAndNewlines))
+        let sentence = String(repeating: "文", count: 35) + "。”"
+        let combined = sentence + String(repeating: "后文，", count: 40)
+        let semantic = ReaderSpeechSegment.split(combined, maximumUTF16Length: 64, byParagraph: false)
+        XCTAssertEqual(semantic.first?.text, sentence, "Prefer a complete sentence and retain its closing quote")
+        XCTAssertEqual(semantic.map(\.text).joined(), combined)
+
+        var config = configuration()
+        let ordinary = ReaderTypography(configuration: config).bodyAttributes
+        config.onSpeakParagraph = { _, _ in }
+        XCTAssertTrue(NSDictionary(dictionary: ordinary).isEqual(to: ReaderTypography(configuration: config).bodyAttributes))
+
+        let view = ReaderSelectableTextView(frame: CGRect(x: 0, y: 0, width: 320, height: 220), textContainer: nil)
+        view.textContainerInset = UIEdgeInsets(top: 8, left: CGFloat(config.paddingLeft), bottom: 8, right: 8)
+        view.attributedText = NSAttributedString(string: "第一段。\n第二段。", attributes: ordinary)
+        view.layoutIfNeeded()
+        let originalLayout = view.layoutManager.usedRect(for: view.textContainer)
+        var played: Int?
+        view.updateSpeechPresentation(bodyRange: NSRange(location: 0, length: 9), highlight: NSRange(location: 0, length: 4),
+                                      buttonPrefix: "reader.paragraph.0", onPlay: { played = $0 })
+        XCTAssertNotNil(view.textStorage.attribute(.backgroundColor, at: 0, effectiveRange: nil))
+        XCTAssertNil(view.textStorage.attribute(.backgroundColor, at: 5, effectiveRange: nil))
+        XCTAssertEqual(view.layoutManager.usedRect(for: view.textContainer), originalLayout)
+        let second = try? XCTUnwrap(view.subviews.compactMap { $0 as? UIButton }.first { $0.tag == 5 })
+        XCTAssertNotNil(second)
+        if let second {
+            let glyph = view.layoutManager.glyphIndexForCharacter(at: 5)
+            let textStart = view.textContainerInset.left + view.layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: view.textContainer).minX
+            XCTAssertLessThanOrEqual(second.frame.maxX, textStart)
+            var lineGlyphs = NSRange()
+            view.layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: &lineGlyphs)
+            let line = view.layoutManager.boundingRect(forGlyphRange: lineGlyphs, in: view.textContainer)
+            XCTAssertEqual(second.frame.midY, view.textContainerInset.top + line.midY - CGFloat(config.lineSpacing) / 2, accuracy: 0.5)
+            XCTAssertTrue(view.hitTest(CGPoint(x: second.frame.midX, y: second.frame.midY), with: nil) === second)
+        }
+        second?.sendActions(for: .touchUpInside)
+        XCTAssertEqual(played, 5)
+        let active = view.subviews.compactMap { $0 as? UIButton }.first { $0.tag == 0 }
+        XCTAssertEqual(active?.accessibilityLabel, "暂停朗读此段")
+        view.speechIsPaused = true
+        view.updateSpeechPresentation(bodyRange: NSRange(location: 0, length: 9), highlight: NSRange(location: 0, length: 4),
+                                      buttonPrefix: "reader.paragraph.0", onPlay: { played = $0 })
+        XCTAssertEqual(active?.accessibilityLabel, "继续朗读此段")
     }
 
     func testCloudProgressResolvesChapterTitlesAndPreservesNewerLocalReading() async throws {
@@ -929,11 +1084,11 @@ final class ReaderScrollGeometryTests: XCTestCase {
         .init(id: index, title: "第\(index)章", content: String(repeating: "正文包含中文、英文 words 与家庭表情👨‍👩‍👧‍👦，用于验证连续阅读的排版和位置。\n", count: 100))
     }
 
-    private func host(chapters: [ReaderScrollChapter], active: Int) -> (window: UIWindow, view: ReaderScrollCollectionView, coordinator: ReaderScrollView.Coordinator) {
+    private func host(chapters: [ReaderScrollChapter], active: Int, size: CGSize = CGSize(width: 390, height: 844)) -> (window: UIWindow, view: ReaderScrollCollectionView, coordinator: ReaderScrollView.Coordinator) {
         let parent = surface(chapters: chapters, active: active)
         let coordinator = parent.makeCoordinator()
         let view = coordinator.makeView()
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
         let controller = UIViewController()
         controller.view.addSubview(view)
         view.frame = window.bounds

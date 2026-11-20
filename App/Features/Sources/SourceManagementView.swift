@@ -16,6 +16,8 @@ struct SourceManagementView: View {
     @State private var showsBatchTest = false
     @State private var testSourceIDs: Set<String> = []
     @State private var confirmsDelete = false
+    @State private var pendingDeletion = Set<String>()
+    @State private var showsSubscriptions = false
     @State private var exportsFile = false
     @State private var exportDocument = ConfigurationJSONDocument(data: Data("[]".utf8))
     @State private var selectedGroup: String?
@@ -116,14 +118,14 @@ struct SourceManagementView: View {
                                         Task { await library.setExploreEnabled(!source.enabledExplore, for: source.id) }
                                     }
                                     Button("删除", systemImage: "trash", role: .destructive) {
-                                        Task { await library.remove(sourceIDs: [source.id]) }
+                                        pendingDeletion = [source.id]; confirmsDelete = true
                                     }
                                 }
                             }
                         }
                         .onDelete { offsets in
                             let ids = Set(offsets.compactMap { filteredSources.indices.contains($0) ? filteredSources[$0].id : nil })
-                            Task { await library.remove(sourceIDs: ids) }
+                            pendingDeletion = ids; confirmsDelete = true
                         }
                     } header: {
                         Text("\(filteredSources.count) 个书源")
@@ -144,7 +146,8 @@ struct SourceManagementView: View {
         .navigationBarBackButtonHidden(true)
         .readingTabBarHidden()
         .background(ReadingTheme.groupedCanvas)
-        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "名称、地址或分组")
+        .readingSearchable(text: $searchText, prompt: "名称、地址或分组")
+        .readingNavigationDestination(isPresented: $showsSubscriptions) { RuleSubscriptionView() }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 if isSelecting {
@@ -177,6 +180,8 @@ struct SourceManagementView: View {
                                 Text("按启用状态").tag("enabled")
                             }
                         }
+                        // Menu 内的 NavigationLink 不可靠，改为按钮触发导航。
+                        Button("规则订阅", systemImage: "arrow.triangle.2.circlepath") { showsSubscriptions = true }
                         Button("管理分组", systemImage: "folder") { showsGroupManager = true }
                         Button("导出全部书源", systemImage: "square.and.arrow.up") { exportSources(library.sources) }
                     }
@@ -197,7 +202,7 @@ struct SourceManagementView: View {
                     Spacer()
                     Button("导出") { exportSources(library.sources.filter { selectedSourceIDs.contains($0.id) }) }
                     Spacer()
-                    Button("删除", role: .destructive) { confirmsDelete = true }
+                    Button("删除", role: .destructive) { pendingDeletion = selectedSourceIDs; confirmsDelete = true }
                 }
                 .disabled(selectedSourceIDs.isEmpty)
                 .font(.subheadline.weight(.semibold))
@@ -205,23 +210,23 @@ struct SourceManagementView: View {
                 .background(.ultraThinMaterial)
             }
         }
-        .alert("删除所选书源？", isPresented: $confirmsDelete) {
+        .alert(pendingDeletion.count == 1 ? "删除这个书源？" : "删除所选书源？", isPresented: $confirmsDelete) {
             Button("取消", role: .cancel) {}
-            Button("删除 \(selectedSourceIDs.count) 个书源", role: .destructive) {
-                let ids = selectedSourceIDs
+            Button("删除 \(pendingDeletion.count) 个书源", role: .destructive) {
+                let ids = pendingDeletion
                 Task { await library.remove(sourceIDs: ids); if library.notice?.kind != .error { selectedSourceIDs.subtract(ids) } }
             }
-        } message: { Text("将移除所选书源配置，书架中的书籍与已缓存正文会保留。") }
-        .sheet(isPresented: $showsBatchTest) {
+        } message: { Text("将移除书源配置，书架中的书籍与已下载、缓存正文会保留。手动编辑的规则需重新导入才能恢复。") }
+        .fullScreenCover(isPresented: $showsBatchTest) {
             ReadingNavigationStack {
                 SourceBatchTestView(sourceIDs: testSourceIDs).environmentObject(library)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { showsBatchTest = false } } }
-            }.readingFormPresentation()
+            }
         }
         .fileExporter(isPresented: $exportsFile, document: exportDocument, contentType: .json, defaultFilename: "bookSources") { result in
             if case .failure(let error) = result { library.notice = .init(kind: .error, title: "导出失败", detail: error.localizedDescription) }
         }
-        .sheet(isPresented: $showsNewSource) { SourceEditorView().environmentObject(library) }
+        .fullScreenCover(isPresented: $showsNewSource) { SourceEditorView().environmentObject(library) }
         .sheet(isPresented: $showsQRImporter) {
             QRCodeImportView { value in Task { await library.previewInput(value) } }
         }
@@ -232,10 +237,10 @@ struct SourceManagementView: View {
         .sheet(isPresented: $showsGroupManager) {
             SourceGroupManagerView().environmentObject(library)
         }
-        .sheet(isPresented: $showsBatchGroups) {
+        .readingSelectionSheet(isPresented: $showsBatchGroups) {
             SourceBatchGroupView(sourceIDs: selectedSourceIDs).environmentObject(library)
         }
-        .sheet(isPresented: $showsImporter, onDismiss: {
+        .fullScreenCover(isPresented: $showsImporter, onDismiss: {
             importPickerHasDismissed = true
             previewPickedFilesWhenReady()
         }) {
@@ -612,7 +617,7 @@ private struct SourceDetailView: View {
                 Button("编辑") { showsEditor = true }
             }
         }
-        .sheet(isPresented: $showsEditor) {
+        .fullScreenCover(isPresented: $showsEditor) {
             SourceEditorView(source: current) { editedSourceID = $0.id }.environmentObject(library)
         }
     }

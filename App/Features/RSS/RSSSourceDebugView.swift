@@ -64,7 +64,7 @@ struct RSSSourceDebugView: View {
                 }
             }
         }
-        .sheet(isPresented: Binding(get: { rawText != nil }, set: { if !$0 { rawText = nil } })) {
+        .fullScreenCover(isPresented: Binding(get: { rawText != nil }, set: { if !$0 { rawText = nil } })) {
             ReadingNavigationStack { ScrollView { Text(rawText ?? "").font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding() }.navigationTitle(rawTitle).toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { rawText = nil } } } }
         }
     }

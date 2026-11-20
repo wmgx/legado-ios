@@ -123,7 +123,7 @@ struct LegadoApp: App {
                     }
                 }
                 .sheet(item: $pendingTTSImport) { request in
-                    HttpTTSImportView(input: request.input, library: ttsLibrary).readingFormPresentation()
+                    HttpTTSImportView(input: request.input, library: ttsLibrary)
                 }
         }
     }

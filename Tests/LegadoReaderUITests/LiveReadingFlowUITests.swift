@@ -18,13 +18,13 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.launchArguments = ["-uiDemoTab", "search", "-uiAutomationSearch", "家父汉高祖", "-themeMode", "1"]
         let started = Date()
         app.launch()
-        let exact = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "家父汉高祖, 历史系之狼")).firstMatch
+        let exact = app.buttons.containing(.staticText, identifier: "家父汉高祖").containing(.staticText, identifier: "历史系之狼").firstMatch
         XCTAssertTrue(exact.waitForExistence(timeout: 90))
         print("[SearchPerformance] launch_to_exact_seconds=\(Date().timeIntervalSince(started))")
         attach("all-sources-search-latency")
         app.buttons["搜索选项"].tap()
         if app.buttons["停止搜索"].exists { app.buttons["停止搜索"].tap() }
-        let search = app.searchFields["书名或作者"]
+        let search = app.textFields["书名或作者"]
         search.tap()
         search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "家父汉")
         let repeated = Date()
@@ -74,12 +74,12 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.alerts["书源导入完成"].waitForExistence(timeout: 90))
         attach("02-import-completed")
         app.alerts.buttons["好"].tap()
-        app.navigationBars["书源"].buttons.element(boundBy: 0).tap()
+        app.navigationBars["书源"].buttons["返回"].tap()
         selectSearchSource("https://www.aixiaxsw.com")
-        let search = app.searchFields["书名或作者"]
+        let search = app.textFields["书名或作者"]
         search.tap()
         search.typeText("\n")
-        let title = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "家父汉高祖, 历史系之狼")).firstMatch
+        let title = app.buttons.containing(.staticText, identifier: "家父汉高祖").containing(.staticText, identifier: "历史系之狼").firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 90))
         attach("03-search")
         title.tap()
@@ -229,14 +229,15 @@ final class LiveReadingFlowUITests: XCTestCase {
         continueAfterFailure = false
         let environment = ProcessInfo.processInfo.environment
         let theme = environment["LEGADO_REVIEW_THEME"] ?? "1"
+        if ["tail", "compact"].contains(environment["LEGADO_REVIEW_GUIDE"] ?? "") { captureGuidePages(theme: theme); return }
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["-themeMode", theme, "-readerTheme", theme == "2" ? "night" : "preset1", "-defaultHomePage", "bookshelf", "-screenOrientation", "0"]
         app.launch()
-        for tab in ["书架", "发现", "统计", "我的"] {
+        for tab in ["书架", "找书", "我的"] {
             let button = app.buttons[tab].firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: 20))
             button.tap()
-            let heading = tab == "统计" ? "阅读统计" : tab
+            let heading = tab
             XCTAssertTrue(app.staticTexts["page.header.\(heading)"].waitForExistence(timeout: 10))
             attach("review-\(theme)-\(tab)")
         }
@@ -245,6 +246,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(resume.waitForExistence(timeout: 20))
         resume.tap()
         XCTAssertTrue(app.textViews["reader.text"].firstMatch.waitForExistence(timeout: 30))
+        attach("review-\(theme)-reader-body")
         showReaderMenu()
         attach("review-\(theme)-reader-menu")
         app.buttons["目录"].tap()
@@ -279,6 +281,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         showReaderMenu()
         app.buttons["设置"].tap()
         XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(app.collectionViews["reader.settingsForm"].frame.maxY, app.frame.maxY - 90)
         for category in ["文字", "布局", "外观", "翻页"] {
             app.segmentedControls.buttons[category].tap()
             attach("review-\(theme)-settings-\(category)")
@@ -290,7 +293,31 @@ final class LiveReadingFlowUITests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
             Thread.sleep(forTimeInterval: 0.8)
         }
+        app.segmentedControls.buttons["文字"].tap()
+        app.buttons["字体与段落"].tap()
+        attach("review-\(theme)-typography-advanced")
         app.buttons["完成"].tap()
+        if environment["LEGADO_REVIEW_GUIDE"] == "1" || environment["LEGADO_REVIEW_PANELS"] == "1" {
+            for (entry, name, close) in [("搜索正文", "reader-search", "关闭"), ("书签列表", "reader-bookmarks", "关闭"),
+                                         ("自动阅读", "auto-read", "停止"), ("编辑本章正文", "content-editor", "取消")] {
+                showReaderMenu(); app.buttons["更多"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); app.buttons[entry].tap()
+                XCTAssertTrue(app.buttons[close].waitForExistence(timeout: 10))
+                if name == "auto-read" {
+                    let toggle = app.buttons["reader.autoToggle"]
+                    XCTAssertTrue(app.buttons["reader.autoStop"].isHittable)
+                    toggle.tap(); XCTAssertTrue(toggle.label.contains("暂停"))
+                    toggle.tap(); XCTAssertTrue(toggle.label.contains("开始"))
+                }
+                attach("guide-\(theme)-\(name)"); app.buttons[close].tap()
+            }
+            showReaderMenu(); app.buttons["设置"].tap(); app.segmentedControls.buttons["翻页"].tap()
+            app.buttons["点击区域设置"].tap()
+            XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 5))
+            attach("guide-\(theme)-click-regions"); app.buttons["完成"].tap()
+            showReaderMenu(); app.buttons["换源"].tap()
+            XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 10))
+            attach("guide-\(theme)-source-switch"); app.buttons["取消"].tap()
+        }
         showReaderMenu()
         app.buttons["目录"].tap()
         app.buttons["筛选章节"].tap()
@@ -322,42 +349,143 @@ final class LiveReadingFlowUITests: XCTestCase {
         speech.tap()
         XCTAssertTrue(app.navigationBars["朗读设置"].waitForExistence(timeout: 10))
         attach("review-\(theme)-speech")
-        app.buttons["管理在线引擎"].tap()
-        XCTAssertTrue(app.navigationBars["朗读引擎"].waitForExistence(timeout: 10))
+        app.buttons["声音与服务"].tap()
+        XCTAssertTrue(app.navigationBars["声音与服务"].waitForExistence(timeout: 10))
         attach("review-\(theme)-engines")
         app.buttons["返回"].tap()
         XCTAssertTrue(app.navigationBars["朗读设置"].waitForExistence(timeout: 5))
         app.navigationBars["朗读设置"].buttons.firstMatch.tap()
         XCTAssertTrue(profile.waitForExistence(timeout: 10))
-
+        if ["1", "refresh", "review"].contains(environment["LEGADO_REVIEW_GUIDE"] ?? "") { captureGuidePages(theme: theme) }
     }
 
     func testRealBookReadingPlaybackAdvances() throws {
         guard ProcessInfo.processInfo.environment["LEGADO_LIVE_UI_TESTS"] == "1" else { throw XCTSkip("Requires configured real book and TTS") }
         continueAfterFailure = false
-        app.launchArguments = ["-defaultHomePage", "bookshelf", "-screenOrientation", "0", "-uiMuteSpeech"]
+        let environment = ProcessInfo.processInfo.environment
+        let mode = environment["LEGADO_SPEECH_MODE"] ?? "0"
+        let theme = environment["LEGADO_REVIEW_THEME"] ?? "1"
+        let orientation: UIDeviceOrientation = mode == "3" ? .landscapeLeft : .portrait
+        XCUIDevice.shared.orientation = orientation
+        app.launchArguments = ["-defaultHomePage", "bookshelf", "-screenOrientation", mode == "3" ? "2" : "1", "-uiMuteSpeech", "-pageAnim", mode,
+                               "-readAloudByPage", "0", "-tipFooterRight", "6", "-themeMode", theme, "-readerTheme", theme == "2" ? "night" : "preset1"]
         app.launch()
+        XCUIDevice.shared.orientation = orientation
         let resume = app.buttons["bookshelf.continue"]
         XCTAssertTrue(resume.waitForExistence(timeout: 20)); resume.tap()
         XCTAssertTrue(app.textViews["reader.text"].firstMatch.waitForExistence(timeout: 30))
-        showReaderMenu(); app.buttons["朗读"].tap()
+        if mode == "3" { XCTAssertTrue(app.collectionViews["reader.continuous"].exists) }
+        showReaderMenu()
+        app.sliders["reader.chapterProgress"].adjust(toNormalizedSliderPosition: 0.15)
+        app.buttons["朗读"].tap()
+        showReaderMenu()
         XCTAssertFalse(app.navigationBars["朗读设置"].exists)
         XCTAssertTrue(app.buttons["暂停朗读"].waitForExistence(timeout: 30))
-        waitUntil("Audio buffering finishes", timeout: 45) { !self.app.progressIndicators["正在准备音频"].exists }
-        let progress = app.sliders["reader.chapterProgress"]
-        let initial = progress.value as? String
-        waitUntil("Real audio completes a segment", timeout: 60) { progress.value as? String != initial }
-        attach("real-book-reading-playback")
-        app.buttons["暂停朗读"].tap()
+        waitUntil("Audio buffering finishes", timeout: 60) { !self.app.progressIndicators["正在准备音频"].exists }
+        let playback = app.buttons["reader.speechPause"]
+        func waitForSpeechProgress() {
+            XCTAssertTrue(playback.waitForExistence(timeout: 10))
+            waitUntil("Audio is prepared", timeout: 90) {
+                playback.label == "暂停朗读" && playback.value as? String != "正在准备音频"
+            }
+            let before = playback.value as? String
+            waitUntil("Decoded audio advances", timeout: 90) {
+                playback.label == "暂停朗读" && playback.value as? String != before && playback.value as? String != "正在准备音频"
+            }
+            var previous = -1
+            for _ in 0..<3 {
+                let text = app.sliders["reader.chapterProgress"].value as? String ?? ""
+                let progress = Int(text.filter(\.isNumber))
+                XCTAssertNotNil(progress)
+                if let progress {
+                    XCTAssertGreaterThanOrEqual(progress, previous, "Playback must not make the chapter slider jump backwards")
+                    previous = progress
+                }
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+        }
+        waitForSpeechProgress()
+        app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.35)).tap()
+        XCTAssertFalse(app.buttons["reader.speechPause"].exists, "Speech controls must hide with the reader menu")
+        let paragraphButtons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "reader.paragraph."))
+        let candidate = try XCTUnwrap(paragraphButtons.allElementsBoundByIndex.first {
+            $0.isHittable && $0.frame.minY > 80 && $0.frame.maxY < self.app.frame.maxY - 140
+        })
+        let target = app.buttons[candidate.identifier]
+        XCTAssertFalse((target.value as? String ?? "").isEmpty)
+        attach("guide-\(theme)-paragraph-play-icons")
+        let pageBeforeIcon = app.staticTexts["reader.footerRight"].label.components(separatedBy: "/").first
+        target.tap()
+        if mode != "3" {
+            XCTAssertEqual(app.staticTexts["reader.footerRight"].label.components(separatedBy: "/").first, pageBeforeIcon,
+                           "Paragraph controls must not also turn the page")
+        }
+        showReaderMenu()
+        XCTAssertTrue(playback.waitForExistence(timeout: 10))
+        if playback.label == "继续朗读" { playback.tap() }
+        waitForSpeechProgress()
+        app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.35)).tap()
+        let page = app.staticTexts["reader.footerRight"]
+        let continuous = app.collectionViews["reader.continuous"]
+        func visiblePosition() -> String {
+            if mode == "3" { return (continuous.value as? String ?? "").split(separator: " ").prefix(3).joined(separator: " ") }
+            return page.label.components(separatedBy: "/").first ?? ""
+        }
+        let before = visiblePosition()
+        XCTAssertFalse(before.isEmpty)
+        if mode == "3" {
+            let start = continuous.coordinate(withNormalizedOffset: .init(dx: 0.65, dy: 0.8))
+            let end = continuous.coordinate(withNormalizedOffset: .init(dx: 0.65, dy: 0.2))
+            start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        else {
+            app.swipeLeft()
+            waitUntil("Swipe paging works while speaking", timeout: 5) { visiblePosition() != before }
+            let afterSwipe = visiblePosition()
+            app.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap()
+            waitUntil("Tap paging works while speaking", timeout: 5) { visiblePosition() != afterSwipe }
+        }
+        let detached = visiblePosition()
+        XCTAssertNotEqual(detached, before, mode == "3" ? (continuous.value as? String ?? "") : page.label)
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertEqual(visiblePosition(), detached, "Manual navigation must not snap back to speech")
+        showReaderMenu()
+        XCTAssertTrue(app.buttons["reader.speechPause"].exists)
+        XCTAssertFalse(app.buttons["朗读上一段"].exists)
+        XCTAssertFalse(app.buttons["朗读下一段"].exists)
+        XCTAssertFalse(app.buttons["停止朗读"].exists)
+        XCTAssertFalse(app.staticTexts["reader.speechParagraph"].exists)
+        XCTAssertFalse(app.staticTexts["reader.speechStatus"].exists)
+        XCTAssertTrue(app.buttons["reader.returnToSpeech"].exists)
+        XCTAssertTrue(app.buttons["reader.speechFromPage"].exists)
+        attach("guide-\(theme)-speech-menu")
+        app.buttons["reader.returnToSpeech"].tap()
+        XCTAssertFalse(app.buttons["reader.speechPause"].exists)
+        showReaderMenu()
+        XCTAssertFalse(app.buttons["reader.returnToSpeech"].exists, "Returning must restore speech following")
+        waitForSpeechProgress()
+        attach("guide-\(theme)-speech-reading-progress")
+        app.buttons["reader.speechPause"].tap()
         XCTAssertTrue(app.buttons["继续朗读"].waitForExistence(timeout: 5))
-        let paused = progress.value as? String
-        app.buttons["继续朗读"].tap()
-        waitUntil("Resumed audio completes another segment", timeout: 60) { progress.value as? String != paused }
+        app.buttons["reader.speechPause"].tap()
+        XCTAssertTrue(app.buttons["暂停朗读"].waitForExistence(timeout: 5))
         app.buttons["朗读设置"].tap()
         XCTAssertTrue(app.navigationBars["朗读设置"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["speech.preview"].exists)
         app.buttons["完成"].tap()
-        app.buttons["停止朗读"].tap()
+        app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.35)).tap()
+        if mode == "3" {
+            let start = continuous.coordinate(withNormalizedOffset: .init(dx: 0.65, dy: 0.8))
+            let end = continuous.coordinate(withNormalizedOffset: .init(dx: 0.65, dy: 0.2))
+            start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        } else { app.swipeLeft() }
+        showReaderMenu()
+        app.buttons["reader.speechFromPage"].tap()
+        showReaderMenu()
+        waitForSpeechProgress()
+        XCTAssertFalse(app.buttons["reader.returnToSpeech"].exists)
+        attach("guide-\(theme)-speech-from-page")
+        app.terminate()
     }
 
     func testCustomTTSServiceConfigurationAndPreview() throws {
@@ -371,6 +499,74 @@ final class LiveReadingFlowUITests: XCTestCase {
         let resume = app.buttons["bookshelf.continue"]
         XCTAssertTrue(resume.waitForExistence(timeout: 20)); resume.tap()
         XCTAssertTrue(app.textViews["reader.text"].firstMatch.waitForExistence(timeout: 30))
+        if let templateMode = ProcessInfo.processInfo.environment["LEGADO_REVIEW_TEMPLATE"] {
+            let bookText = String((app.textViews["reader.text"].firstMatch.value as? String ?? "").prefix(80))
+            XCTAssertGreaterThan(bookText.count, 30)
+            app.terminate()
+            app.launchArguments = ["-uiDemoTab", "settings", "-themeMode", theme]
+            app.launch()
+            app.buttons["profile.waveform"].tap(); app.buttons["声音与服务"].tap()
+            let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "speech.configure.", "Home TTS")).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["选择"].exists)
+            let search = app.textFields["搜索声音或服务"]
+            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            XCTAssertGreaterThanOrEqual(search.frame.minY, app.navigationBars["声音与服务"].frame.maxY)
+            search.tap(); search.typeText("Home")
+            XCTAssertFalse(app.buttons["取消"].exists)
+            attach("guide-\(theme)-engines-search")
+            search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
+            app.swipeDown()
+            attach("guide-\(theme)-engines"); row.tap()
+            XCTAssertTrue(app.textFields["speech.serviceAddress"].waitForExistence(timeout: 10))
+            attach("guide-\(theme)-speech-service")
+            app.navigationBars.matching(identifier: "声音与连接").firstMatch.buttons.matching(identifier: "取消").firstMatch.tap()
+            row.press(forDuration: 1)
+            let configure = app.buttons["配置声音与服务"].firstMatch
+            XCTAssertTrue(configure.waitForExistence(timeout: 5)); attach("guide-\(theme)-engines-actions"); configure.tap()
+            XCTAssertTrue(app.textFields["speech.serviceAddress"].waitForExistence(timeout: 10))
+            app.navigationBars.matching(identifier: "声音与连接").firstMatch.buttons.matching(identifier: "取消").firstMatch.tap()
+            if templateMode == "rows" {
+                app.buttons["添加服务"].tap(); app.buttons["自定义 TTS"].tap()
+                let address = app.textFields["speech.templateAddress"]
+                XCTAssertTrue(address.waitForExistence(timeout: 10))
+                XCTAssertFalse(app.navigationBars["服务请求"].buttons["保存"].isEnabled)
+                attach("guide-\(theme)-speech-template")
+                app.buttons["填入 OpenAI Speech 预设（可选）"].tap()
+                let voice = app.textFields["音色 ID（可留空）"]
+                for _ in 0..<6 { if voice.exists && voice.isHittable { break }; app.swipeUp() }
+                XCTAssertEqual(voice.value as? String, "alloy")
+                attach("guide-\(theme)-speech-preset")
+                app.navigationBars["服务请求"].buttons["取消"].tap(); app.buttons["放弃修改"].tap()
+                app.buttons["更多"].tap(); app.buttons["清除朗读缓存"].tap()
+                return
+            }
+            let manage = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "speech.manage.", "Home TTS")).firstMatch
+            XCTAssertTrue(manage.waitForExistence(timeout: 10)); manage.tap()
+            app.buttons["复制为请求模板"].tap()
+            XCTAssertTrue(app.navigationBars["服务请求"].waitForExistence(timeout: 10))
+            attach("guide-\(theme)-speech-template-configured")
+            let sample = app.descendants(matching: .any).matching(identifier: "speech.templateText").firstMatch
+            for _ in 0..<7 {
+                if sample.exists && sample.isHittable && sample.frame.maxY < app.frame.maxY - 80 { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(sample.exists); sample.tap()
+            let old = sample.value as? String ?? ""
+            sample.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + bookText)
+            app.navigationBars["服务请求"].tap()
+            let preview = app.buttons["speech.templatePreview"]
+            if !preview.isHittable || preview.frame.maxY > app.frame.maxY - 80 { app.swipeUp() }
+            preview.tap()
+            waitUntil("Template fetches and decodes real book audio", timeout: 60) {
+                self.app.staticTexts["speech.templatePlaying"].exists || self.app.staticTexts["speech.templatePlayed"].exists
+            }
+            attach("guide-\(theme)-speech-template-preview")
+            if app.staticTexts["speech.templatePlaying"].exists { preview.tap() }
+            app.navigationBars["服务请求"].buttons["取消"].tap()
+            XCTAssertTrue(app.navigationBars["声音与服务"].waitForExistence(timeout: 10))
+            return
+        }
         showReaderMenu(); app.buttons["朗读"].tap()
         XCTAssertTrue(app.buttons["朗读设置"].waitForExistence(timeout: 10))
         app.buttons["朗读设置"].tap()
@@ -409,7 +605,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.buttons["speech.serviceConnect"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "speech.serviceConnection").firstMatch.waitForExistence(timeout: 25))
         app.navigationBars["声音与连接"].buttons["取消"].tap()
-        app.buttons["管理在线引擎"].tap()
+        app.buttons["声音与服务"].tap()
         let service = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "speech.configure.")).firstMatch
         XCTAssertTrue(service.waitForExistence(timeout: 10)); service.tap()
         XCTAssertTrue(app.navigationBars["声音与连接"].waitForExistence(timeout: 10))
@@ -423,9 +619,9 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.navigationBars.matching(NSPredicate(format: "identifier BEGINSWITH %@", "高级规则 · ")).firstMatch.buttons["取消"].tap()
         XCTAssertTrue(app.navigationBars["声音与连接"].waitForExistence(timeout: 5))
         app.navigationBars["声音与连接"].buttons["取消"].tap()
-        app.buttons["添加引擎"].tap(); app.buttons["连接自建服务"].tap()
-        XCTAssertTrue(address.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.navigationBars["连接自建服务"].buttons["保存"].isEnabled)
+        app.buttons["添加服务"].tap(); app.buttons["自定义 TTS"].tap()
+        XCTAssertTrue(app.textFields["speech.templateAddress"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.navigationBars["服务请求"].buttons["保存"].isEnabled)
         attach("custom-service-\(theme)-add-form")
         app.buttons["取消"].tap()
     }
@@ -445,10 +641,10 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["朗读设置"].waitForExistence(timeout: 10))
         app.buttons["朗读设置"].tap()
         XCTAssertGreaterThan((app.textFields["speech.previewText"].value as? String ?? "").count, 20)
-        app.buttons["管理在线引擎"].tap()
-        app.buttons["更多"].tap()
+        app.buttons["声音与服务"].tap()
+        app.buttons["speech.more"].tap()
         app.buttons["清除朗读缓存"].tap()
-        let search = app.searchFields["搜索引擎名称"]
+        let search = app.textFields["搜索声音或服务"]
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap(); search.typeText("思必驰\n")
         let preview = app.buttons["speech.preview.1632019596388"]
@@ -506,13 +702,13 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.buttons["朗读设置"].tap()
         let sample = app.textFields["speech.previewText"].value as? String ?? ""
         XCTAssertGreaterThan(sample.count, 20)
-        let manage = app.buttons["管理在线引擎"]
+        let manage = app.buttons["声音与服务"]
         for _ in 0..<5 {
             if manage.exists && manage.frame.height > 0 && manage.frame.maxY < app.frame.maxY - 80 && manage.frame.minY > 100 { break }
             app.swipeUp()
         }
         manage.tap()
-        XCTAssertTrue(app.navigationBars["朗读引擎"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["声音与服务"].waitForExistence(timeout: 10))
         let id = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]])?.first?["id"] as? Int64)
         let preview = app.buttons["speech.preview.\(id)"]
         XCTAssertTrue(preview.waitForExistence(timeout: 10))
@@ -520,7 +716,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["speech.enginePlayback"].waitForExistence(timeout: 60))
         attach("home-tts-real-book-playing")
         preview.tap()
-        app.buttons["选择"].tap()
+        app.buttons["更多"].tap(); app.buttons["批量管理"].tap()
         app.buttons["speech.select.\(id)"].tap()
         app.buttons["测试"].tap()
         waitUntil("Home audio probe", timeout: 20) { self.app.staticTexts["speech.testResult.\(id)"].label == "音频可播放" }
@@ -529,12 +725,12 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.alerts["删除朗读引擎？"].waitForExistence(timeout: 5))
         app.alerts.buttons["取消"].tap()
         app.navigationBars.buttons["取消"].tap()
-        app.buttons["添加引擎"].tap()
-        app.buttons["连接自建服务"].tap()
-        XCTAssertTrue(app.textFields["speech.serviceAddress"].waitForExistence(timeout: 10))
+        app.buttons["添加服务"].tap()
+        app.buttons["新建服务"].tap()
+        XCTAssertTrue(app.textFields["speech.templateAddress"].waitForExistence(timeout: 10))
         attach("tts-simple-service-form")
         app.buttons["取消"].tap()
-        app.buttons["添加引擎"].tap()
+        app.buttons["添加服务"].tap()
         app.buttons["扫码添加"].tap()
         XCTAssertTrue(app.navigationBars["二维码导入"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["从照片选择二维码"].exists)
@@ -593,9 +789,14 @@ final class LiveReadingFlowUITests: XCTestCase {
             app.collectionViews["reader.settingsForm"].swipeUp()
         }
         XCTAssertTrue(systemBrightness.exists)
-        if systemBrightness.value as? String == "1" { systemBrightness.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap() }
+        if systemBrightness.value as? String == "1" { systemBrightness.tap() }
+        XCTAssertEqual(systemBrightness.value as? String, "0")
+        for _ in 0..<3 {
+            if app.sliders["阅读亮度"].exists { break }
+            app.collectionViews["reader.settingsForm"].swipeUp()
+        }
         XCTAssertTrue(app.sliders["阅读亮度"].waitForExistence(timeout: 3))
-        systemBrightness.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap()
+        systemBrightness.tap()
         XCTAssertEqual(systemBrightness.value as? String, "1")
         attach("reader-system-brightness-settings")
         app.segmentedControls.buttons["翻页"].tap()
@@ -649,7 +850,8 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 10))
         attach("portrait-reader-settings-initial")
         let settingsForm = app.collectionViews["reader.settingsForm"]
-        XCTAssertGreaterThan(settingsForm.frame.height, app.frame.height * 0.65)
+        XCTAssertGreaterThan(settingsForm.frame.height, app.frame.height * 0.35)
+        XCTAssertLessThan(settingsForm.frame.height, app.frame.height * 0.80)
         app.segmentedControls.buttons["翻页"].tap()
         let clickSettings = app.buttons["点击区域设置"]
         for _ in 0..<6 {
@@ -663,14 +865,19 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.buttons["朗读"].tap()
         XCTAssertTrue(app.buttons["朗读设置"].waitForExistence(timeout: 10))
         app.buttons["朗读设置"].tap()
-        let engines = app.buttons["管理在线引擎"]
+        XCTAssertTrue(app.buttons["声音与服务"].waitForExistence(timeout: 10))
+        app.terminate()
+        app.launchArguments = ["-uiDemoTab", "settings", "-themeMode", "1"]
+        app.launch()
+        app.buttons["朗读设置"].tap()
+        let engines = app.buttons["声音与服务"]
         for _ in 0..<6 {
             if engines.exists && engines.isHittable { break }
             app.swipeUp()
         }
         XCTAssertTrue(engines.isHittable)
         engines.tap()
-        app.buttons["添加引擎"].tap()
+        app.buttons["添加服务"].tap()
         app.buttons["手动编辑规则"].tap()
         XCTAssertTrue(app.navigationBars["新建在线朗读引擎"].waitForExistence(timeout: 10))
         let editor = app.collectionViews["speech.engineForm"]
@@ -704,6 +911,186 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    private func captureGuidePages(theme: String) {
+        func openProfile() {
+            app.terminate()
+            app.launchArguments = ["-uiDemoTab", "settings", "-themeMode", theme, "-defaultHomePage", "bookshelf"]
+            app.launch()
+            XCTAssertTrue(app.scrollViews["profile.scroll"].waitForExistence(timeout: 20))
+        }
+        func tap(_ label: String) {
+            let button = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@", label, label)).firstMatch
+            for _ in 0..<8 {
+                if button.exists && button.isHittable && button.frame.maxY < app.frame.maxY - 70 { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(button.waitForExistence(timeout: 10), label)
+            button.tap()
+        }
+        func page(_ title: String, _ name: String) {
+            XCTAssertTrue(app.navigationBars.matching(identifier: title).firstMatch.waitForExistence(timeout: 15), title)
+            attach("guide-\(theme)-\(name)")
+        }
+        func back() { app.navigationBars.firstMatch.buttons.firstMatch.tap() }
+        if ["compact", "refresh"].contains(ProcessInfo.processInfo.environment["LEGADO_REVIEW_GUIDE"] ?? "") {
+            openProfile(); tap("书架"); tap("更多"); tap("书架分组"); page("书架分组", "book-groups")
+            if XCUIDevice.shared.supportsPointerInteraction {
+                XCTAssertGreaterThan(app.navigationBars["书架分组"].frame.width, 350)
+                XCTAssertGreaterThan(app.navigationBars["书架分组"].frame.width, app.frame.width * 0.90)
+            }
+            tap("新建"); XCTAssertTrue(app.alerts["新建分组"].waitForExistence(timeout: 5))
+            app.alerts["新建分组"].buttons["取消"].tap(); tap("关闭")
+            openProfile(); tap("profile.globe"); tap("更多"); tap("管理分组"); page("书源分组", "source-groups"); tap("完成")
+            for (action, title, name) in [("链接或 JSON", "导入书源", "source-import")] {
+                tap("添加书源"); tap(action); page(title, name); tap("取消")
+            }
+            for (action, title, name) in [("手动编辑规则", "新建书源", "source-editor"), ("扫码添加", "二维码导入", "source-qr")] {
+                tap("添加书源"); tap(action); page(title, name)
+                if action == "手动编辑规则" { app.segmentedControls.buttons["JSON"].tap(); attach("guide-\(theme)-source-json") }
+                tap("取消")
+            }
+            openProfile(); tap("profile.waveform"); tap("声音与服务"); tap("添加服务"); tap("链接或 JSON")
+            page("导入朗读引擎", "speech-import"); tap("取消")
+            for (action, title, name) in [("新建服务", "服务请求", "speech-template"), ("手动编辑规则", "新建在线朗读引擎", "speech-editor")] {
+                tap("添加服务"); tap(action); page(title, name); tap("取消")
+            }
+            openProfile(); tap("profile.slider.horizontal.3"); tap("替换净化"); tap("新建规则")
+            page("净化规则", "purification-editor")
+            app.segmentedControls.buttons["测试规则"].tap(); attach("guide-\(theme)-purification-test"); tap("取消")
+            openProfile(); tap("profile.folder"); tap("TXT 目录规则"); tap("新建")
+            page("TXT目录规则", "txt-rule-editor"); tap("取消")
+            openProfile(); tap("profile.slider.horizontal.3"); tap("规则订阅"); tap("新建")
+            page("规则订阅", "subscriptions-editor"); tap("取消")
+        }
+        if !["tail", "compact", "refresh", "review"].contains(ProcessInfo.processInfo.environment["LEGADO_REVIEW_GUIDE"] ?? "") {
+            for (icon, title, name) in [
+                ("clock", "阅读记录", "history"), ("chart.bar", "阅读统计", "statistics"),
+                ("bookmark", "书签", "bookmarks"), ("folder", "文件管理", "files"),
+                ("gearshape", "启动与书架", "startup"), ("icloud", "同步", "sync"),
+                ("internaldrive", "存储空间", "storage"), ("stethoscope", "帮助与诊断", "help"),
+                ("info.circle", "关于", "about"), ("slider.horizontal.3", "高级设置", "advanced")
+            ] {
+                openProfile(); tap("profile.\(icon)"); page(title, name)
+                switch name {
+                case "files":
+                    app.segmentedControls.buttons["缓存正文"].tap(); attach("guide-\(theme)-files-cache")
+                    tap("TXT 目录规则"); page("TXT目录规则", "txt-rules")
+                    tap("新建"); XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 10)); attach("guide-\(theme)-txt-rule-editor")
+                case "storage": tap("存储维护"); page("存储维护", "storage-maintenance")
+                case "help": tap("日志与诊断"); page("日志与诊断", "diagnostics")
+                case "about": tap("开源许可"); page("开源许可", "licenses")
+                case "advanced":
+                    for (entry, heading, key, create) in [
+                        ("替换净化", "净化规则", "purification", "新建规则"),
+                        ("规则订阅", "规则订阅", "subscriptions", "新建"),
+                        ("网络设置", "网络设置", "network", "")
+                    ] {
+                        tap(entry); page(heading, key)
+                        if !create.isEmpty {
+                            tap(create); XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 10))
+                            attach("guide-\(theme)-\(key)-editor")
+                            if key == "purification" {
+                                app.segmentedControls.buttons["测试规则"].tap(); attach("guide-\(theme)-purification-test")
+                            }
+                            app.buttons["取消"].tap()
+                        }
+                        back()
+                    }
+                default: break
+                }
+            }
+            openProfile(); tap("profile.globe"); page("书源", "sources")
+            for (action, title, name) in [("链接或 JSON", "导入书源", "source-import"),
+                                           ("手动编辑规则", "新建书源", "source-editor"),
+                                           ("扫码添加", "二维码导入", "source-qr")] {
+                tap("添加书源"); tap(action); page(title, name)
+                if action == "手动编辑规则" {
+                    app.segmentedControls.buttons["JSON"].tap(); attach("guide-\(theme)-source-json")
+                }
+                app.buttons["取消"].firstMatch.tap()
+            }
+            tap("更多"); tap("管理分组"); page("书源分组", "source-groups")
+            app.buttons["完成"].tap()
+            let firstSource = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "错层" )).firstMatch
+            let sourceSearch = app.textFields.firstMatch
+            sourceSearch.tap(); sourceSearch.typeText("错层")
+            XCTAssertTrue(firstSource.waitForExistence(timeout: 10)); firstSource.tap()
+            XCTAssertTrue(app.buttons["编辑"].waitForExistence(timeout: 10)); attach("guide-\(theme)-source-detail")
+            tap("运行端到端调试"); page("书源调试", "source-debug")
+            openProfile(); tap("profile.waveform"); page("朗读设置", "speech")
+            tap("更多播放设置"); page("播放设置", "speech-playback"); back()
+            tap("声音与服务"); page("声音与服务", "engines")
+            for (action, title, name) in [("新建服务", "服务请求", "speech-template"),
+                                          ("链接或 JSON", "导入朗读引擎", "speech-import"),
+                                          ("手动编辑规则", "新建在线朗读引擎", "speech-editor")] {
+                tap("添加服务"); tap(action); page(title, name)
+                app.buttons["取消"].firstMatch.tap()
+            }
+            openProfile(); tap("书架"); tap("更多"); tap("书架分组"); page("书架分组", "book-groups")
+            let groupBar = app.navigationBars["书架分组"]
+            if XCUIDevice.shared.supportsPointerInteraction {
+                XCTAssertGreaterThan(groupBar.frame.width, app.frame.width * 0.90)
+                XCTAssertGreaterThan(groupBar.frame.width, 350)
+            } else {
+                // Phone sheets use the full available width.
+                XCTAssertTrue(app.buttons["新建"].isHittable)
+            }
+            tap("新建")
+            XCTAssertTrue(app.alerts["新建分组"].waitForExistence(timeout: 5))
+            app.alerts["新建分组"].buttons["取消"].tap()
+            app.buttons["关闭"].tap()
+        }
+        openProfile(); tap("找书"); tap("explore.search"); page("搜索", "search-empty")
+        let cancelSearch = app.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "Cancel"])).firstMatch
+        if cancelSearch.waitForExistence(timeout: 2) { cancelSearch.tap() }
+        tap("search.options"); tap("分组或书源"); page("分组或书源", "search-filter")
+        app.segmentedControls.buttons["书源"].tap(); XCTAssertTrue(app.segmentedControls.buttons["书源"].isSelected); attach("guide-\(theme)-search-source-filter")
+        app.navigationBars.matching(identifier: "分组或书源").firstMatch.buttons.matching(identifier: "取消").firstMatch.tap()
+        let sidebar = app.otherElements["explore.sidebar"]
+        if !sidebar.exists { back() }
+        tap("按书源浏览"); page("按书源浏览", "browse-sources")
+        if !sidebar.exists { back() }
+        tap("RSS 订阅"); page("RSS", "rss")
+        for label in ["收藏", "记录"] {
+            let segment = app.segmentedControls.buttons[label]
+            segment.tap()
+            XCTAssertTrue(segment.isSelected)
+            attach("guide-\(theme)-rss-\(label)")
+        }
+        app.segmentedControls.buttons["订阅"].tap(); tap("RSS操作"); tap("新建RSS源")
+        page("新建RSS源", "rss-editor")
+        if sidebar.exists {
+            app.navigationBars.matching(identifier: "新建RSS源").firstMatch.buttons.firstMatch.tap()
+            tap("explore.search")
+            let history = app.buttons["家父汉高祖"].firstMatch
+            XCTAssertTrue(history.waitForExistence(timeout: 10)); history.tap()
+        } else {
+            app.terminate()
+            app.launchArguments = ["-uiDemoTab", "search", "-uiAutomationSearch", "家父汉高祖", "-themeMode", theme]
+            app.launch()
+        }
+        let exact = app.buttons.containing(.staticText, identifier: "家父汉高祖").containing(.staticText, identifier: "历史系之狼").firstMatch
+        XCTAssertTrue(exact.waitForExistence(timeout: 90))
+        attach("guide-\(theme)-search-results")
+        exact.tap()
+        XCTAssertTrue(app.navigationBars["书籍详情"].waitForExistence(timeout: 15))
+        waitUntil("Book detail settles", timeout: 90) {
+            !self.app.staticTexts["正在解析目录…"].exists && !self.app.staticTexts["当前源不可用，正在自动寻找可用源…"].exists
+        }
+        attach("guide-\(theme)-book-detail")
+        if sidebar.exists {
+            XCTAssertGreaterThan(sidebar.frame.width, 200)
+            let read = app.buttons.matching(NSPredicate(format: "label IN %@", ["开始阅读", "继续阅读"])).firstMatch
+            XCTAssertTrue(read.waitForExistence(timeout: 10)); read.tap()
+            XCTAssertTrue(app.textViews["reader.text"].firstMatch.waitForExistence(timeout: 45))
+            waitUntil("Reading hides the find sidebar", timeout: 5) { !sidebar.exists || !sidebar.isHittable || sidebar.frame.width < 1 }
+            XCTAssertGreaterThan(app.textViews["reader.text"].firstMatch.frame.width, app.frame.width * 0.75)
+            attach("guide-\(theme)-find-reader-immersive")
+            showReaderMenu(); app.buttons["返回"].tap()
+            waitUntil("Returning restores the find sidebar", timeout: 5) { sidebar.isHittable && sidebar.frame.width > 200 }
+        }
+    }
+
     private func selectSearchSource(_ sourceID: String) {
         app.buttons["搜索选项"].tap()
         if app.buttons["停止搜索"].exists {
@@ -712,7 +1099,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         }
         app.buttons["分组或书源"].tap()
         app.segmentedControls.buttons["书源"].tap()
-        let filter = app.searchFields["筛选书源"]
+        let filter = app.textFields["筛选书源"]
         filter.tap()
         filter.typeText(sourceID)
         let source = app.staticTexts[sourceID].firstMatch
@@ -735,12 +1122,17 @@ final class LiveReadingFlowUITests: XCTestCase {
     }
 
     private func showReaderMenu() {
-        if !app.buttons["换源"].exists {
-            let continuous = app.collectionViews["reader.continuous"]
-            let surface = continuous.exists ? continuous : app.textViews["reader.text"]
-            surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        if !app.buttons["返回"].exists {
+            if app.buttons["reader.failureMenu"].exists {
+                app.buttons["reader.failureMenu"].tap()
+            } else {
+                let continuous = app.collectionViews["reader.continuous"]
+                let surface = continuous.exists ? continuous : app.textViews["reader.text"]
+                surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
         }
-        XCTAssertTrue(app.buttons["换源"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["返回"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["换源"].exists)
     }
 
     private func waitUntil(_ name: String, timeout: TimeInterval, condition: @escaping () -> Bool) {

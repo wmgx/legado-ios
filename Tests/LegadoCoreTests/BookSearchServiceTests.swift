@@ -119,7 +119,7 @@ struct BookSearchServiceTests {
 
     @Test func mergesDecoratedAuthorAndPunctuatedTitleAcrossSources() {
         let plain = SearchBook(bookURL: "one", origin: "one", originName: "一源", type: 0, name: "长夜里的灯", author: "林舟")
-        let decorated = SearchBook(bookURL: "two", origin: "two", originName: "二源", type: 0, name: "长夜里的灯！", author: "作者：林舟 著")
+        let decorated = SearchBook(bookURL: "two", origin: "two", originName: "二源", type: 0, name: "[历史]长夜里的灯！", author: "作者：林舟 著")
         let outcomes = [
             SourceSearchOutcome(sourceID: "one", books: [plain], diagnostics: []),
             SourceSearchOutcome(sourceID: "two", books: [decorated], diagnostics: [])
@@ -129,6 +129,9 @@ struct BookSearchServiceTests {
 
         #expect(merged.count == 1)
         #expect(merged[0].origins == ["one", "two"])
+        var differentAuthor = decorated
+        differentAuthor.author = "另一位作者"
+        #expect(BookSearchService.mergeIdentity(for: plain) != BookSearchService.mergeIdentity(for: differentAuthor))
     }
 
     @Test func searchesHTMLSourceWithCSSRules() async throws {

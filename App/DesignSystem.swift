@@ -104,6 +104,10 @@ extension View {
         modifier(ReadingSearchModifier(text: text, isPresented: isPresented, prompt: prompt))
     }
 
+    func readingSearchable(text: Binding<String>, prompt: String) -> some View {
+        modifier(ReadingSearchModifier(text: text, isPresented: .constant(false), prompt: prompt))
+    }
+
     @ViewBuilder
     func readingListTopMargin(_ margin: CGFloat) -> some View {
         if #available(iOS 17.0, *), !ReadingCompatibility.usesLegacyUI {
@@ -121,48 +125,34 @@ private struct ReadingSearchModifier: ViewModifier {
     @FocusState private var isFocused: Bool
 
     func body(content: Content) -> some View {
-        if #available(iOS 17.0, *), !ReadingCompatibility.usesLegacyUI {
-            content.searchable(text: $text, isPresented: $isPresented, prompt: prompt)
-        } else {
-            content
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    HStack(spacing: 8) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundStyle(.secondary)
-                                .accessibilityHidden(true)
-                            TextField(prompt, text: $text)
-                                .focused($isFocused)
-                                .textInputAutocapitalization(.never)
-                                .disableAutocorrection(true)
-                                .submitLabel(.search)
-                            if !text.isEmpty {
-                                Button {
-                                    text = ""
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .foregroundStyle(.secondary)
-                                }
-                                .accessibilityLabel("清除搜索")
-                            }
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    TextField(prompt, text: $text)
+                        .focused($isFocused)
+                        .textInputAutocapitalization(.never)
+                        .disableAutocorrection(true)
+                        .submitLabel(.search)
+                    if !text.isEmpty {
+                        Button { text = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                         }
-                        .padding(10)
-                        .background(ReadingTheme.groupedCanvas, in: RoundedRectangle(cornerRadius: 10))
-                        if isFocused {
-                            Button("取消") {
-                                text = ""
-                                isFocused = false
-                            }
-                        }
+                        .accessibilityLabel("清除搜索")
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(ReadingTheme.canvas)
                 }
-                .onAppear { isFocused = isPresented }
-                .onChange(of: isPresented) { isFocused = $0 }
-                .onChange(of: isFocused) { isPresented = $0 }
-        }
+                .padding(10)
+                .background(ReadingTheme.groupedCanvas, in: RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(ReadingTheme.canvas)
+            }
+            .onAppear { isFocused = isPresented }
+            .onChange(of: isPresented) { isFocused = $0 }
+            .onChange(of: isFocused) { isPresented = $0 }
+            .readingScrollDismissesKeyboard()
     }
 }
 

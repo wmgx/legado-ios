@@ -28,7 +28,7 @@ final class RuleEditorUITests: XCTestCase {
         XCTAssertTrue(source.waitForExistence(timeout: 10))
         source.tap()
         XCTAssertTrue(app.staticTexts["首页文章"].waitForExistence(timeout: 10))
-        let search = app.searchFields["源内搜索"]
+        let search = app.textFields["源内搜索"]
         if !search.exists { app.swipeDown() }
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()

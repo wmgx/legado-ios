@@ -134,7 +134,7 @@ struct TxtTocRuleManagementView: View {
             }
         }
         .task { await model.load() }
-        .sheet(item: $editing) { value in
+        .fullScreenCover(item: $editing) { value in
             TxtTocRuleEditView(value: value) { await model.save($0) }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText]) { result in

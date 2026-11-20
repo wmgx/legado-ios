@@ -3,6 +3,18 @@ import Testing
 @testable import LegadoCore
 
 struct ChapterContentCacheTests {
+    @Test func clearingTemporaryCacheKeepsExplicitDownloads() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = ChapterContentCache(directory: root)
+        try await cache.save(.init(bookURL: "book", chapterURL: "temporary", content: "临时正文"))
+        try await cache.save(.init(bookURL: "book", chapterURL: "offline", content: "离线正文"), downloaded: true)
+        try await cache.removeTemporaryCache()
+        let reopened = ChapterContentCache(directory: root)
+        #expect(try await reopened.load(bookURL: "book", chapterURL: "temporary") == nil)
+        #expect(try await reopened.load(bookURL: "book", chapterURL: "offline")?.content == "离线正文")
+    }
+
     @Test func explicitDownloadsSurviveEvictionAndAreReadableAfterRestart() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

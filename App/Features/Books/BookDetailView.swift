@@ -31,7 +31,7 @@ struct BookDetailView: View {
                 if let intro = MetadataTextSanitizer().clean(model.book.intro), !intro.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("简介").font(.headline)
-                        Text(intro).font(.subheadline).foregroundStyle(.secondary).lineSpacing(5)
+                        Text(intro.replacingOccurrences(of: #"^简介[：:]\s*"#, with: "", options: .regularExpression)).font(.subheadline).foregroundStyle(.secondary).lineSpacing(5)
                     }
                     Divider()
                 }
@@ -105,7 +105,7 @@ struct BookDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showsSourceSwitch) {
+        .readingSelectionSheet(isPresented: $showsSourceSwitch) {
             ReadingNavigationStack {
                 SourceSwitchView(book: model.book, sources: sourceLibrary.sources) { report, source in
                     let oldURL = model.book.bookUrl
@@ -115,11 +115,10 @@ struct BookDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showsDownload) {
+        .readingSelectionSheet(isPresented: $showsDownload) {
             BookDownloadView(book: model.book, chapters: model.chapters, source: model.source, startIndex: model.book.durChapterIndex)
-                .readingFormPresentation()
         }
-        .sheet(isPresented: $showsTableOfContents) {
+        .readingSelectionSheet(isPresented: $showsTableOfContents) {
             BookTableOfContentsView(book: model.book, chapters: model.chapters, source: model.source)
         }
         .confirmationDialog("从书架移除《\(model.book.name)》？", isPresented: $showsRemoveConfirmation) {
@@ -145,7 +144,8 @@ struct BookDetailView: View {
                     Text(model.book.author.isEmpty ? "未知作者" : model.book.author)
                         .font(.subheadline).foregroundStyle(.secondary)
                     if let kind = model.book.kind, !kind.isEmpty {
-                        Text(kind).font(.caption).foregroundStyle(.secondary)
+                        Text(kind.replacingOccurrences(of: #"(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}(?::\d{2})?"#, with: "$1", options: .regularExpression))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(3)
                     }
                     Text(model.source.bookSourceName)
                         .font(.caption).foregroundStyle(.secondary)
@@ -170,7 +170,7 @@ struct BookDetailView: View {
 
     @ViewBuilder
     private var readingActions: some View {
-        NavigationLink {
+        BookReadingLink {
             readingDestination
         } label: {
             Text(model.book.durChapterIndex > 0 || model.book.durChapterPos > 0 ? "继续阅读" : "开始阅读")
@@ -240,7 +240,7 @@ struct BookDetailView: View {
                         Text(chapter.title).font(.subheadline.bold()).foregroundStyle(ReadingTheme.accent)
                             .padding(.vertical, 12)
                     } else {
-                        NavigationLink {
+                        BookReadingLink {
                             ReaderView(
                                 book: model.book,
                                 chapters: model.chapters,
@@ -317,7 +317,7 @@ private struct BookTableOfContentsView: View {
                 if chapter.isVolume {
                     Text(chapter.title).font(.headline).foregroundStyle(ReadingTheme.accent)
                 } else {
-                    NavigationLink {
+                    BookReadingLink {
                         ReaderView(book: book, chapters: chapters, initialIndex: chapter.index, source: source)
                     } label: {
                         BookChapterStatusRow(chapter: chapter, isCurrent: chapter.index == book.durChapterIndex,
@@ -327,7 +327,7 @@ private struct BookTableOfContentsView: View {
                     .listRowInsets(.init(top: 0, leading: 16, bottom: 0, trailing: 16))
                 }
             }
-            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索章节")
+            .readingSearchable(text: $searchText, prompt: "搜索章节")
             .navigationTitle("目录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -362,9 +362,23 @@ private struct BookTableOfContentsView: View {
             }
         }
         .task { await downloads.refresh(book: book) }
-        .sheet(isPresented: $showsDownload) {
+        .readingSelectionSheet(isPresented: $showsDownload) {
             BookDownloadView(book: book, chapters: chapters, source: source, startIndex: book.durChapterIndex)
-                .readingFormPresentation()
+        }
+    }
+}
+
+private struct BookReadingLink<Destination: View, Label: View>: View {
+    @ViewBuilder var destination: Destination
+    @ViewBuilder var label: Label
+    @State private var isPresented = false
+
+    var body: some View {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            Button { isPresented = true } label: { label }
+                .fullScreenCover(isPresented: $isPresented) { destination }
+        } else {
+            NavigationLink { destination } label: { label }
         }
     }
 }

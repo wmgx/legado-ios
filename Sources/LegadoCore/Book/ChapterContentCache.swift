@@ -120,6 +120,10 @@ public actor ChapterContentCache {
         }
     }
 
+    public func removeTemporaryCache() throws {
+        for file in try cacheFiles() { try FileManager.default.removeItem(at: file.url) }
+    }
+
     public func removeAll() throws {
         for folder in [directory, downloadsDirectory] where FileManager.default.fileExists(atPath: folder.path) {
             try FileManager.default.removeItem(at: folder)

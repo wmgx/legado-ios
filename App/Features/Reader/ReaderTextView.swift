@@ -236,6 +236,120 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
     }
     required init?(coder: NSCoder) { super.init(coder: coder) }
     var onAddPurification: ((String) -> Void)?
+    var speechIsPaused = false
+
+    private var speechBodyRange = NSRange(location: 0, length: 0)
+    private var speechHighlight: NSRange?
+    private var paragraphPlayback: ((Int) -> Void)?
+    private var paragraphButtonPrefix = "reader.paragraph"
+    private var paragraphButtons: [Int: UIButton] = [:]
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if bounds.contains(point), isUserInteractionEnabled, !isHidden, alpha > 0.01,
+           let button = paragraphButtons.values.first(where: {
+               !$0.isHidden && $0.isUserInteractionEnabled && $0.frame.contains(point)
+           }) {
+            return button.hitTest(convert(point, to: button), with: event)
+        }
+        return super.hitTest(point, with: event)
+    }
+
+    func updateSpeechPresentation(bodyRange: NSRange, highlight: NSRange?, buttonPrefix: String,
+                                  onPlay: ((Int) -> Void)?) {
+        let body = NSIntersectionRange(bodyRange, NSRange(location: 0, length: textStorage.length))
+        let next = highlight.flatMap { value -> NSRange? in
+            let range = NSIntersectionRange(value, body)
+            return range.length > 0 ? range : nil
+        }
+        let missing = next.map { textStorage.attribute(.backgroundColor, at: $0.location, effectiveRange: nil) == nil } ?? false
+        if next != speechHighlight || missing {
+            let old = speechHighlight
+            speechHighlight = next
+            textStorage.beginEditing()
+            if let old {
+                textStorage.removeAttribute(.backgroundColor, range: NSIntersectionRange(old, NSRange(location: 0, length: textStorage.length)))
+            }
+            if let next {
+                // 跟随正文颜色，夜间/护眼等主题下都保持适度对比。
+                let text = (textStorage.attribute(.foregroundColor, at: next.location, effectiveRange: nil) as? UIColor) ?? .label
+                textStorage.addAttribute(.backgroundColor, value: text.withAlphaComponent(0.12), range: next)
+            }
+            textStorage.endEditing()
+        }
+        speechBodyRange = body
+        paragraphPlayback = onPlay
+        paragraphButtonPrefix = buttonPrefix
+        updateParagraphButtons()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateParagraphButtons()
+    }
+
+    private func updateParagraphButtons() {
+        guard paragraphPlayback != nil, speechBodyRange.length > 0, bounds.width > 0, bounds.height > 0 else {
+            paragraphButtons.values.forEach { $0.removeFromSuperview() }; paragraphButtons.removeAll()
+            return
+        }
+        let visible = bounds.offsetBy(dx: -textContainerInset.left, dy: -textContainerInset.top)
+        let glyphs = layoutManager.glyphRange(forBoundingRect: visible, in: textContainer)
+        let characters = NSIntersectionRange(layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil), speechBodyRange)
+        let source = textStorage.string as NSString
+        var location = characters.location
+        var shown = Set<Int>()
+        while location < NSMaxRange(characters) {
+            let paragraph = NSIntersectionRange(source.paragraphRange(for: NSRange(location: location, length: 0)), speechBodyRange)
+            guard paragraph.length > 0 else { break }
+            let first = source.rangeOfCharacter(from: .whitespacesAndNewlines.inverted, range: paragraph)
+            if first.location != NSNotFound {
+                let glyph = layoutManager.glyphRange(forCharacterRange: first, actualCharacterRange: nil)
+                let rect = layoutManager.boundingRect(forGlyphRange: glyph, in: textContainer)
+                var lineGlyphs = NSRange()
+                layoutManager.lineFragmentUsedRect(forGlyphAt: glyph.location, effectiveRange: &lineGlyphs)
+                let line = layoutManager.boundingRect(forGlyphRange: lineGlyphs, in: textContainer)
+                let lineSpacing = (textStorage.attribute(.paragraphStyle, at: first.location, effectiveRange: nil) as? NSParagraphStyle)?.lineSpacing ?? 0
+                let y = textContainerInset.top + line.minY
+                // 按钮只放在段首左侧的空白里（缩进 + 左边距），空间不够就不显示，绝不压住正文。
+                let gutter = textContainerInset.left + rect.minX
+                if gutter >= 20, y >= bounds.minY - 1, y < bounds.maxY {
+                    let offset = paragraph.location - speechBodyRange.location
+                    shown.insert(offset)
+                    let button = paragraphButtons[offset] ?? UIButton(type: .system)
+                    if paragraphButtons[offset] == nil {
+                        button.addTarget(self, action: #selector(playParagraph(_:)), for: .touchUpInside)
+                        paragraphButtons[offset] = button; addSubview(button)
+                    }
+                    button.tag = offset
+                    let active = speechHighlight.map { NSIntersectionRange($0, paragraph).length > 0 } == true
+                    let color = (textStorage.attribute(.foregroundColor, at: first.location, effectiveRange: nil) as? UIColor) ?? .label
+                    var configuration = UIButton.Configuration.plain()
+                    configuration.image = UIImage(systemName: active && !speechIsPaused ? "pause.fill" : "play.fill")
+                    configuration.preferredSymbolConfigurationForImage = .init(pointSize: 8, weight: .semibold)
+                    configuration.baseForegroundColor = color.withAlphaComponent(active ? 0.8 : 0.45)
+                    configuration.contentInsets = .zero
+                    configuration.background.strokeColor = color.withAlphaComponent(active ? 0.5 : 0.3)
+                    configuration.background.strokeWidth = 0.75
+                    configuration.background.cornerRadius = 9
+                    let width = min(44, gutter)
+                    let side = max((width - 18) / 2, 1)
+                    configuration.background.backgroundInsets = .init(top: 13, leading: side, bottom: 13, trailing: side)
+                    button.configuration = configuration
+                    button.frame = CGRect(x: gutter - width, y: y + (line.height - lineSpacing - 44) / 2, width: width, height: 44)
+                    button.accessibilityIdentifier = "\(paragraphButtonPrefix).\(offset)"
+                    button.accessibilityLabel = active ? (speechIsPaused ? "继续朗读此段" : "暂停朗读此段") : "从此段开始朗读"
+                    button.accessibilityValue = String(source.substring(with: paragraph).trimmingCharacters(in: .whitespacesAndNewlines).prefix(50))
+                    bringSubviewToFront(button)
+                }
+            }
+            location = NSMaxRange(paragraph)
+        }
+        for offset in Array(paragraphButtons.keys) where !shown.contains(offset) {
+            paragraphButtons.removeValue(forKey: offset)?.removeFromSuperview()
+        }
+    }
+
+    @objc private func playParagraph(_ sender: UIButton) { paragraphPlayback?(sender.tag) }
 
     @objc private func addPurificationRule() {
         guard selectedRange.length > 0, NSMaxRange(selectedRange) <= textStorage.length else { return }
@@ -320,6 +434,36 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
         guard facingContinuation, let right = facingPage, let page = right.pages.first else { return nil }
         let range = right.layoutManager.characterRange(forGlyphRange: page.glyphRange, actualGlyphRange: nil)
         return max(NSMaxRange(range) - continuationBodyStart, 0)
+    }
+
+    var speechBodyStart = 0
+    var speechBodyLength = 0
+    var speechBodyHighlight: NSRange?
+    var speechChapter = 0
+    var speechFollowingChapter: Int?
+    var onSpeakParagraph: ((Int, Int) -> Void)?
+
+    func updateSpeechControls() {
+        let range = NSRange(location: speechBodyStart, length: speechBodyLength)
+        let chapter = speechChapter
+        updateSpeechPresentation(bodyRange: range,
+            highlight: speechBodyHighlight.map { NSRange(location: $0.location + speechBodyStart, length: $0.length) },
+            buttonPrefix: "reader.paragraph.\(speechChapter)",
+            onPlay: onSpeakParagraph.map { action in { action(chapter, $0) } })
+        if paginates { panGestureRecognizer.isEnabled = false }
+        if let right = facingPage, !right.isHidden {
+            let chapter = facingContinuation ? speechFollowingChapter : speechChapter
+            let prefix = facingContinuation ? continuationBodyStart : speechBodyStart
+            let length = facingContinuation ? max(right.textStorage.length - prefix, 0) : speechBodyLength
+            right.accessibilityElementsHidden = onSpeakParagraph == nil
+            right.speechBodyStart = prefix
+            right.speechBodyLength = length
+            right.speechBodyHighlight = facingContinuation ? nil : speechBodyHighlight
+            right.speechIsPaused = speechIsPaused
+            right.speechChapter = chapter ?? speechChapter
+            right.onSpeakParagraph = chapter == nil ? nil : onSpeakParagraph
+            right.updateSpeechControls()
+        }
     }
 
     private var columnWidth: CGFloat { usesTwoPages ? max((bounds.width - 24) / 2, 1) : bounds.width }
@@ -457,6 +601,7 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
         pageMask.path = path.cgPath
         layer.mask = pageMask
         CATransaction.commit()
+        updateSpeechControls()
     }
 
     func drawPageText(in context: CGContext) {
@@ -556,6 +701,11 @@ struct ReaderTextView: UIViewRepresentable {
     let onPageChanged: () -> Void
     let onTapAction: (Int) -> Void
     var onAddPurification: ((String) -> Void)? = nil
+    var onManualNavigation: (() -> Void)? = nil
+    var speechRange: NSRange? = nil
+    var speechIsPaused = false
+    var onSpeakParagraph: ((Int, Int) -> Void)? = nil
+    var followingChapterIndex: Int? = nil
     var tapX1 = 1.0 / 3
     var tapX2 = 2.0 / 3
     var tapY1 = 1.0 / 3
@@ -662,7 +812,7 @@ struct ReaderTextView: UIViewRepresentable {
             ? "\(showsPrevious)|\(previousTitle ?? "")|\(previousText)|\(showsContinuation)|\(continuationTitle ?? "")|\(continuationText)".hashValue : 0
         let displaysTitle = titleMode != 2 || isVolume
         let titlePrefix = displaysTitle && !title.isEmpty ? title + "\n" : ""
-        let styleKey = "\(chapterRevision)|\(contentKey)|\(usesTwoPages)|\(title)|\(isVolume)|\(fontSize)|\(fontPath)|\(letterSpacing)|\(lineSpacing)|\(paragraphSpacing)|\(paragraphIndent)|\(paddingLeft)|\(paddingRight)|\(paddingTop)|\(paddingBottom)|\(headerInset)|\(footerInset)|\(fontWeight)|\(titleMode)|\(titleSize)|\(titleTopSpacing)|\(titleBottomSpacing)|\(underlineMode)|\(isSelectable)|\(fullJustify)|\(effectivePageAnimation)|\(foregroundColor.hash)"
+        let styleKey = "\(chapterRevision)|\(contentKey)|\(usesTwoPages)|\(title)|\(isVolume)|\(fontSize)|\(fontPath)|\(letterSpacing)|\(lineSpacing)|\(paragraphSpacing)|\(paragraphIndent)|\(paddingLeft)|\(paddingRight)|\(paddingTop)|\(paddingBottom)|\(headerInset)|\(footerInset)|\(fontWeight)|\(titleMode)|\(titleSize)|\(titleTopSpacing)|\(titleBottomSpacing)|\(underlineMode)|\(isSelectable)|\(fullJustify)|\(effectivePageAnimation)|\(foregroundColor.hash)|\(onSpeakParagraph != nil)"
         if context.coordinator.styleKey != styleKey || context.coordinator.adjacentContentKey != adjacentContentKey {
             if context.coordinator.shouldDeferRender(in: view) {
                 context.coordinator.needsDeferredRender = true
@@ -759,6 +909,17 @@ struct ReaderTextView: UIViewRepresentable {
             context.coordinator.scroll(to: jumpPosition, in: view)
         } else if jumpPosition == nil {
             context.coordinator.lastJumpPosition = nil
+        }
+        if let selectable = view as? ReaderLayoutTextView {
+            let prefix = context.coordinator.renderedPrefixLength
+            selectable.speechBodyStart = prefix
+            selectable.speechBodyLength = text.utf16.count
+            selectable.speechBodyHighlight = speechRange
+            selectable.speechIsPaused = speechIsPaused
+            selectable.speechChapter = chapterIndex
+            selectable.speechFollowingChapter = followingChapterIndex
+            selectable.onSpeakParagraph = onSpeakParagraph
+            selectable.updateSpeechControls()
         }
         context.coordinator.updateLoadingFooter(in: view, visible: isLoadingNextChapter)
         context.coordinator.updateAutoRead(
@@ -869,6 +1030,15 @@ struct ReaderTextView: UIViewRepresentable {
         @available(iOS 16.0, *)
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
             (textView as? ReaderSelectableTextView)?.selectionMenu(for: range)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            var target = touch.view
+            while let view = target {
+                if view is UIControl { return false }
+                target = view.superview
+            }
+            return true
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -1287,6 +1457,7 @@ struct ReaderTextView: UIViewRepresentable {
         }
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            parent.onManualNavigation?()
             isUserDragging = true
             lastDragOffsetY = scrollView.contentOffset.y
             dragDirection = 0
@@ -1387,6 +1558,7 @@ struct ReaderTextView: UIViewRepresentable {
 
         private func turnPage(_ direction: Int) {
             guard !hasPendingScroll, !pageTransition.state.isBusy, let view = textView else { return }
+            parent.onManualNavigation?()
             if isAutoReading { resetAutoReadForPageChange() }
             let (minimum, maximum) = scrollLimits(for: view)
             let target = adjacentPageOffset(direction, in: view)

@@ -411,7 +411,14 @@ public struct BookSearchService: Sendable {
     }
 
     public static func mergeIdentity(for book: SearchBook) -> String {
-        "\(normalizedIdentityText(book.name))\u{0}\(normalizedAuthor(book.author))"
+        "\(normalizedTitle(book.name))\u{0}\(normalizedAuthor(book.author))"
+    }
+
+    private static func normalizedTitle(_ value: String) -> String {
+        let title = value.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(
+            of: #"^(?:\[(?:历史|玄幻|奇幻|武侠|仙侠|都市|言情|科幻|悬疑|游戏|体育|军事)\]|【(?:历史|玄幻|奇幻|武侠|仙侠|都市|言情|科幻|悬疑|游戏|体育|军事)】)"#,
+            with: "", options: .regularExpression)
+        return normalizedIdentityText(title)
     }
 
     private static func normalizedIdentityText(_ value: String) -> String {

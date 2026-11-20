@@ -15,16 +15,19 @@ struct RSSHomeView: View {
     @State private var editingStar: RssStar?
 
     var body: some View {
-        let content = AnyView(VStack(spacing: 0) {
+        // 与其他页面共用搜索框样式；分段切换放在搜索框下方。
+        let content = AnyView(selectedList.safeAreaInset(edge: .top, spacing: 0) {
             Picker("RSS页面", selection: $section) {
                 Text("订阅").tag(0); Text("收藏").tag(1); Text("记录").tag(2)
             }
-            .pickerStyle(.segmented).padding()
-            selectedList
-        })
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16).padding(.bottom, 8)
+            .background(ReadingTheme.canvas)
+        }
+        .readingSearchable(text: $searchText, prompt: section == 0 ? "搜索订阅源" : "搜索文章"))
         let navigation = AnyView(content
             .navigationTitle("RSS")
-            .searchable(text: $searchText, prompt: section == 0 ? "搜索订阅源" : "搜索文章"))
+            .navigationBarTitleDisplayMode(.inline))
         let actions = AnyView(navigation.toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu("RSS操作", systemImage: "ellipsis.circle") {
@@ -47,7 +50,7 @@ struct RSSHomeView: View {
         })
         let sheets = AnyView(importing
             .sheet(isPresented: $showsTextImport) { RSSImportSheet() }
-            .sheet(item: $editingStar) { value in
+            .readingSelectionSheet(item: $editingStar) { value in
                 RSSStarEditSheet(star: value, save: { updated in
                     Task { await library.saveStar(updated) }
                 })
@@ -150,8 +153,8 @@ private struct RSSArticleListView: View {
         }
         .overlay { if library.articles.isEmpty, !library.isWorking { ReadingUnavailableView("没有文章", systemImage: "newspaper") } }
         .navigationTitle(source.sourceName)
-        .searchable(text: $searchKey, prompt: "源内搜索")
-        .onSubmit(of: .search) { Task { await refresh() } }
+        .readingSearchable(text: $searchKey, prompt: "源内搜索")
+        .onSubmit(of: [.text, .search]) { Task { await refresh() } }
         .refreshable { await refresh() }
         .toolbar {
             ToolbarItem(placement: .primaryAction) { Button("刷新", systemImage: "arrow.clockwise") { Task { await refresh() } } }
@@ -225,7 +228,7 @@ private struct RSSStandaloneReaderView: View {
     var body: some View {
         RSSWebReaderView(mode: mode, source: source, onAction: handle)
             .navigationTitle(source.sourceName).navigationBarTitleDisplayMode(.inline)
-            .sheet(item: $route) { route in
+            .fullScreenCover(item: $route) { route in
                 switch route {
                 case .photo(let value): RSSPhotoView(value: value, source: source)
                 case .search(let value): ReadingNavigationStack { SearchView(initialKeyword: value) }
@@ -378,7 +381,7 @@ private struct RSSArticleDetailView: View {
             guard !Task.isCancelled else { return }
             mode = loaded
         }
-        .sheet(item: $nativeRoute) { route in
+        .fullScreenCover(item: $nativeRoute) { route in
             switch route {
             case .photo(let value): RSSPhotoView(value: value, source: source)
             case .search(let key): ReadingNavigationStack { SearchView(initialKeyword: key) }

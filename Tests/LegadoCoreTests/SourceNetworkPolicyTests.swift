@@ -327,6 +327,27 @@ struct SourceNetworkPolicyTests {
     }
 
     @Test func httpTTSServiceTemplateAndImportPreserveTextAndProtocol() throws {
+        do {
+            var template = HttpTTSRequestTemplate()
+            template.address = "https://tts.example.test/audio?voice={{voice}}"
+            template.headers = #"{"Authorization":"Bearer {{token}}"}"#
+            template.body = #"{"input":"{{text}}","speed":"{{speed}}","metadata":{"enabled":true}}"#
+            template.variableNames = ["token"]
+            let custom = try template.engine(id: 782343, name: "通用模板")
+            #expect(custom.requestTemplate == template)
+            let text = "引号\"与换行\n正文"
+            BookSourceRuntimeStore.shared.put(sourceID: custom.sourceKey, key: "loginInfo", value: #"{"voice":"中文 voice","token":"fixture-secret"}"#)
+            defer { BookSourceRuntimeStore.shared.put(sourceID: custom.sourceKey, key: "loginInfo", value: "") }
+            let built = try LegadoURLBuilder().prepare(custom.url, context: .init(variables: ["speakText": text, "speakSpeed": "12"], source: custom.bookSourceAdapter))
+            let body = try JSONSerialization.jsonObject(with: #require(built.body)) as! [String: Any]
+            #expect(body["input"] as? String == text)
+            #expect(body["speed"] as? Double == 1.2)
+            #expect(built.headers["Authorization"] == "Bearer fixture-secret")
+            #expect(!custom.url.contains("fixture-secret"))
+            var advanced = custom
+            advanced.url += "\n// customized"
+            #expect(advanced.requestTemplate == nil)
+        }
         let engine = try HttpTTS.openAICompatible(id: 987654, name: "Home", address: "http://192.168.31.251:20001/v1/")
         #expect(engine.openAIServiceAddress == "http://192.168.31.251:20001/v1/audio/speech")
         let domain = try HttpTTS.openAICompatible(id: 7, name: "服务", address: "tts.example.com")
@@ -417,7 +438,7 @@ struct SourceNetworkPolicyTests {
         let url = try #require(URL(string: "https://tts.example/stream"))
         let first = Data(repeating: 0x41, count: 4)
         let second = Data(repeating: 0x42, count: 3)
-        let transport = RecordingStreamingTransport(url: url, chunks: [first, second])
+        let transport = RecordingStreamingTransport(url: url, chunks: [first, second], failures: [URLError(.networkConnectionLost)])
         var engine = HttpTTS(id: 12, name: "流式", url: url.absoluteString)
         engine.contentType = #"audio/.*"#
         let cache = HttpTTSAudioCache(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
@@ -435,7 +456,9 @@ struct SourceNetworkPolicyTests {
         var cachedData = Data()
         for try await chunk in cached.chunks { cachedData.append(chunk) }
         #expect(cachedData == first + second)
-        #expect(await transport.requestCount() == 1)
+        #expect(await transport.requestCount() == 2)
+        #expect(!HttpTTSService.isRetryable(CancellationError()))
+        #expect(!HttpTTSService.isRetryable(HTTPClientError.statusResponse(.init(data: Data(), statusCode: 401, headers: [:], finalURL: url))))
     }
 
     @Test func httpTTSCacheSeparatesEnginesAndInvalidatesEditedVoiceConfiguration() async throws {
@@ -563,11 +586,13 @@ private actor RecordingStreamingTransport: StreamingHTTPTransport {
     let values: [Data]
     let contentType: String
     private var count = 0
+    private var failures: [URLError]
 
-    init(url: URL, chunks: [Data], contentType: String = "audio/mpeg") {
+    init(url: URL, chunks: [Data], contentType: String = "audio/mpeg", failures: [URLError] = []) {
         self.url = url
         values = chunks
         self.contentType = contentType
+        self.failures = failures
     }
 
     func data(for request: URLRequest) async throws -> HTTPResponse {
@@ -582,6 +607,7 @@ private actor RecordingStreamingTransport: StreamingHTTPTransport {
 
     func stream(for request: URLRequest) async throws -> HTTPStreamResponse {
         count += 1
+        if !failures.isEmpty { throw failures.removeFirst() }
         let chunks = values
         return .init(
             statusCode: 200,

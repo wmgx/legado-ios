@@ -117,76 +117,184 @@ struct ExploreView: View {
             }
     }
 
+    @EnvironmentObject private var library: BookLibraryModel
+
+    private var recentSources: [BookSource] {
+        let recent = library.books.sorted { $0.durChapterTime > $1.durChapterTime }.map(\.origin)
+        return Array(sources.filter { recent.contains($0.id) }.sorted {
+            (recent.firstIndex(of: $0.id) ?? Int.max) < (recent.firstIndex(of: $1.id) ?? Int.max)
+        }.prefix(3))
+    }
+
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var selection: FindSelection = .search
+    @State private var sourceFilter = ""
+
+    private enum FindSelection: Hashable {
+        case search, browse, rss, manage, source(String)
+    }
+
     var body: some View {
+        Group {
+            if UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular {
+                tabletBrowser
+            } else { ReadingNavigationStack { phoneHome } }
+        }
+    }
+
+    private var tabletBrowser: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                ReadingPageHeader(title: "找书") { EmptyView() }.padding(.horizontal, 16)
+                TextField("筛选书源", text: $sourceFilter)
+                    .textFieldStyle(.roundedBorder).padding(12)
+                List {
+                    Section {
+                        sidebarButton("搜索书名或作者", icon: "magnifyingglass", destination: .search)
+                            .accessibilityIdentifier("explore.search")
+                        sidebarButton("按书源浏览", icon: "books.vertical", destination: .browse)
+                        sidebarButton("RSS 订阅", icon: "dot.radiowaves.left.and.right", destination: .rss)
+                    }
+                    if !recentSources.isEmpty && sourceFilter.isEmpty {
+                        Section("最近阅读的来源") {
+                            ForEach(recentSources) { source in
+                                sidebarButton(source.bookSourceName, icon: "clock", destination: .source(source.id))
+                            }
+                        }
+                    }
+                    Section("书源") {
+                        ForEach(sources.filter { sourceFilter.isEmpty || $0.bookSourceName.localizedCaseInsensitiveContains(sourceFilter) || $0.bookSourceUrl.localizedCaseInsensitiveContains(sourceFilter) }) { source in
+                            sidebarButton(source.bookSourceName, icon: "book", destination: .source(source.id))
+                        }
+                    }
+                    Section {
+                        sidebarButton("管理书源", icon: "gearshape", destination: .manage)
+                    }
+                }.listStyle(.sidebar)
+            }
+            .frame(width: 240)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("explore.sidebar")
+            Divider()
+            ReadingNavigationStack {
+                tabletDestination.navigationBarHidden(false)
+            }
+            .id(selection)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(ReadingTheme.canvas)
+    }
+
+    private func sidebarButton(_ title: String, icon: String, destination: FindSelection) -> some View {
+        Button { selection = destination } label: {
+            Label(title, systemImage: icon)
+                .font(.body.weight(selection == destination ? .semibold : .regular))
+                .foregroundStyle(selection == destination ? ReadingTheme.accent : ReadingTheme.ink)
+                .frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var tabletDestination: some View {
+        switch selection {
+        case .search: SearchView()
+        case .browse: ExploreSourceListView(sources: sources)
+        case .rss: RSSHomeView()
+        case .manage: SourceManagementView()
+        case .source(let id):
+            if let source = sources.first(where: { $0.id == id }) { ExploreSourceView(source: source) }
+            else { ReadingUnavailableView("该书源已移除或停用", systemImage: "book.closed") }
+        }
+    }
+
+    private var phoneHome: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                ReadingPageHeader(title: "发现") {
-                    NavigationLink { SearchView() } label: {
-                        ReadingToolbarIcon(systemName: "magnifyingglass")
-                    }
-                    .accessibilityLabel("搜索")
-                }
+            VStack(alignment: .leading, spacing: 24) {
+                ReadingPageHeader(title: "找书") { EmptyView() }
                 VStack(alignment: .leading, spacing: 24) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("分类与榜单").font(.title3.bold())
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        Text("\(sources.count)个书源").font(.caption).foregroundStyle(.secondary)
+                    NavigationLink { SearchView() } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "magnifyingglass")
+                            Text("搜索书名或作者")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }
+                        .font(.body).foregroundStyle(ReadingTheme.ink)
+                        .padding(18)
+                        .background(ReadingTheme.groupedCanvas, in: RoundedRectangle(cornerRadius: 16))
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("explore.search")
                     if sources.isEmpty {
                         ReadingUnavailableView {
-                            Label("暂无发现书源", systemImage: "books.vertical")
+                            Label("添加来源，开始找书", systemImage: "books.vertical")
                         } description: {
-                            Text("添加带有发现分类的书源，即可在这里浏览书籍。")
+                            Text("本应用不提供在线书库。导入你信任的书源后，可搜索书籍或浏览该来源的分类。")
                         } actions: {
-                            NavigationLink("管理书源") { SourceManagementView() }
+                            NavigationLink("添加书源") { SourceManagementView() }
                                 .readingProminentButtonStyle()
                         }
                     } else {
-                        LazyVStack(spacing: 0) {
-                            ForEach(sources) { source in
+                        if !recentSources.isEmpty {
+                            Text("最近阅读的来源").font(.headline)
+                            ForEach(recentSources) { source in
                                 NavigationLink { ExploreSourceView(source: source) } label: {
                                     HStack(spacing: 12) {
                                         ExploreSourceRow(source: source)
                                         Spacer(minLength: 0)
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption).foregroundStyle(.tertiary)
+                                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
                                     }
-                                    .padding(.vertical, 8)
+                                    .padding(.vertical, 4)
                                     .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                if source.id != sources.last?.id {
-                                    Rectangle().fill(ReadingTheme.separator).frame(height: 0.5)
-                                        .padding(.leading, 58)
-                                }
+                                }.buttonStyle(.plain)
                             }
                         }
+                        NavigationLink { ExploreSourceListView(sources: sources) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("按书源浏览").font(.headline)
+                                    Text("\(sources.count) 个来源 · 查看各自的分类与榜单")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption)
+                            }.foregroundStyle(ReadingTheme.ink).padding(18)
+                                .background(ReadingTheme.groupedCanvas, in: RoundedRectangle(cornerRadius: 16))
+                        }.buttonStyle(.plain)
                     }
+                    Divider()
                     NavigationLink { SourceManagementView() } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: "slider.horizontal.3")
-                                .font(.system(size: 20))
-                                .frame(width: 40, height: 44)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("管理书源").font(.subheadline.weight(.semibold))
-                                Text("添加与整理阅读来源").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "arrow.up.right").font(.subheadline)
-                        }
-                        .foregroundStyle(ReadingTheme.ink)
-                        .padding(18)
-                        .background(ReadingTheme.groupedCanvas, in: RoundedRectangle(cornerRadius: 18))
+                        Label("管理书源", systemImage: "globe").frame(minHeight: 44)
                     }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 32)
+                    NavigationLink { RSSHomeView() } label: {
+                        Label("RSS 订阅", systemImage: "dot.radiowaves.left.and.right").frame(minHeight: 44)
+                    }
+                }.padding(.horizontal, 20)
             }
+            .frame(maxWidth: 760).frame(maxWidth: .infinity)
+            .padding(.bottom, 32)
         }
         .background(ReadingTheme.canvas)
         .navigationBarHidden(true)
+    }
+}
+
+private struct ExploreSourceListView: View {
+    let sources: [BookSource]
+    @State private var query = ""
+
+    var body: some View {
+        List {
+            ForEach(sources.filter { query.isEmpty || $0.bookSourceName.localizedCaseInsensitiveContains(query)
+                || $0.bookSourceUrl.localizedCaseInsensitiveContains(query) }) { source in
+                NavigationLink { ExploreSourceView(source: source) } label: {
+                    ExploreSourceRow(source: source)
+                }
+            }
+        }
+        .navigationTitle("按书源浏览")
+        .navigationBarTitleDisplayMode(.inline)
+        .readingSearchable(text: $query, prompt: "搜索书源名称或地址")
     }
 }
 

@@ -245,11 +245,11 @@ struct EPUBReaderView: View {
                 Task { await activity.endReading(model.book) }
             }
         }
-        .sheet(isPresented: $showsTOC) { tocSheet }
+        .readingSelectionSheet(isPresented: $showsTOC) { tocSheet }
         .modifier(ReadingSliderPreviewLayer(preview: showsSettings ? nil : activeSlider))
         .overlay {
             if showsSettings {
-                ReadingPreviewPanel(activeSlider: $activeSlider, dismiss: { showsSettings = false }) {
+                ReadingPreviewPanel(activeSlider: $activeSlider, expanded: true, bottomAnchored: true, dismiss: { showsSettings = false }) {
                     settingsSheet
                 }
             }
@@ -257,7 +257,7 @@ struct EPUBReaderView: View {
         .onChange(of: showsSettings) { shown in
             if !shown { activeSlider = nil }
         }
-        .sheet(isPresented: $showsBookmarks) { bookmarksSheet }
+        .readingSelectionSheet(isPresented: $showsBookmarks) { bookmarksSheet }
         .fullScreenCover(isPresented: $showsTextReader, onDismiss: {
             if let book = library.books.first(where: { $0.bookUrl == model.book.bookUrl }) {
                 Task { await model.resumeAfterTextReading(book) }

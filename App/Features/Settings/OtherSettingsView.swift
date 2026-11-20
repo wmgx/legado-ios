@@ -32,8 +32,8 @@ struct StartupSettingsView: View {
             Section("启动与书架") {
                 Picker("启动页面", selection: $defaultHomePage) {
                     Text("书架").tag("bookshelf")
-                    Text("发现").tag("explore")
-                    Text("统计").tag("statistics")
+                    Text("找书").tag("explore")
+                    Text("我的 · 阅读统计").tag("statistics")
                     Text("我的").tag("settings")
                 }
                 Toggle("启动时更新书架", isOn: $autoRefresh)

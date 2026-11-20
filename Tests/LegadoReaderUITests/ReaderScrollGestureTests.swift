@@ -172,10 +172,10 @@ final class ReaderScrollGestureTests: XCTestCase {
         let app = launchAppearance()
         app.segmentedControls.buttons["文字"].tap()
         XCTAssertTrue(app.segmentedControls.buttons["翻页"].exists)
-        XCTAssertTrue(app.buttons["恢复默认值"].exists)
-        XCTAssertEqual(app.sliders.count, 4)
+        XCTAssertTrue(app.buttons["重置本分类"].exists)
+        XCTAssertEqual(app.sliders.count, 2)
         XCTAssertFalse(app.buttons["选择字体文件"].exists)
-        for name in ["字号", "字间距", "行间距", "段距"] {
+        for name in ["字号", "行间距"] {
             let slider = app.sliders[name]
             XCTAssertTrue(slider.isHittable)
             slider.adjust(toNormalizedSliderPosition: 0.3)
@@ -185,10 +185,11 @@ final class ReaderScrollGestureTests: XCTestCase {
             }, evaluatedWith: nil)
             wait(for: [restored], timeout: 5)
         }
-        app.buttons["恢复默认值"].tap()
+        app.buttons["重置本分类"].tap()
         XCTAssertEqual(app.sliders["字号"].value as? String, "20")
         XCTAssertEqual(app.sliders["行间距"].value as? String, "12")
         app.segmentedControls.buttons["布局"].tap()
+        app.buttons["分别调整四边"].tap()
         scrollToAppearanceElement(app.sliders["正文上边距"], in: app)
         XCTAssertTrue(app.sliders["正文上边距"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.sliders["页眉上边距"].exists)
@@ -231,7 +232,7 @@ final class ReaderScrollGestureTests: XCTestCase {
         expectCurrentVisible()
         app.buttons["倒序"].tap()
         expectCurrentVisible()
-        let search = app.searchFields["搜索章节"]
+        let search = app.textFields["搜索章节"]
         search.tap()
         search.typeText("第80章")
         XCTAssertFalse(current.exists)
@@ -413,7 +414,7 @@ final class ReaderScrollGestureTests: XCTestCase {
         showMenu()
         app.buttons["目录"].tap()
         XCTAssertTrue(app.navigationBars["目录"].waitForExistence(timeout: 5))
-        let chapterSearch = app.searchFields["搜索章节"]
+        let chapterSearch = app.textFields["搜索章节"]
         chapterSearch.tap()
         chapterSearch.typeText("天明")
         app.staticTexts["第五章 · 天明"].tap()
@@ -425,7 +426,7 @@ final class ReaderScrollGestureTests: XCTestCase {
         app.buttons["更多"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         app.buttons["搜索正文"].tap()
         XCTAssertTrue(app.navigationBars["正文搜索"].waitForExistence(timeout: 5))
-        let contentSearch = app.searchFields["搜索本章"]
+        let contentSearch = app.textFields["搜索本章"]
         contentSearch.tap()
         contentSearch.typeText("灯塔")
         let match = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "林深推开阁楼的窗")).firstMatch

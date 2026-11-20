@@ -47,7 +47,7 @@ struct SpeechSettingsView: View {
                         httpTTSConfiguration(engine, library: model, sampleText: testText)
                     }
                 }
-                NavigationLink("管理在线引擎") { HttpTTSManagementView(sampleText: testText) }
+                NavigationLink("声音与服务") { HttpTTSManagementView(sampleText: testText) }
             } header: { Text("声音") } footer: {
                 Text(bookName.map { "引擎选择仅用于《\($0)》。服务配置由使用该引擎的书籍共享。" } ?? "默认引擎用于跟随默认设置的书籍。")
             }
@@ -128,7 +128,7 @@ struct SpeechSettingsView: View {
     }
 
     private func enginePicker(_ selection: Binding<String>, includesDefault: Bool) -> some View {
-        Picker(includesDefault ? "本书引擎" : "默认引擎", selection: selection) {
+        Picker(includesDefault ? "本书声音" : "全局默认声音", selection: selection) {
             if includesDefault { Text("跟随默认").tag("__global__") }
             Text("系统朗读 · 无需联网").tag("")
             ForEach(model.engines) { value in Text(value.name).tag(String(value.id)) }
@@ -259,6 +259,11 @@ struct HttpTTSImportRequest: Identifiable {
     let input: String
 }
 
+private struct HttpTTSRequestDraft: Identifiable {
+    let id = UUID()
+    let seed: HttpTTS?
+}
+
 struct HttpTTSManagementView: View {
     @Environment(\.dismiss) private var dismiss
     var sampleText = "选好声音和语速后，就可以开始听书了。"
@@ -270,7 +275,7 @@ struct HttpTTSManagementView: View {
     @State private var importRequest: HttpTTSImportRequest?
     @State private var importsFile = false
     @State private var showsScanner = false
-    @State private var showsService = false
+    @State private var requestDraft: HttpTTSRequestDraft?
     @State private var exportsFile = false
     @State private var search = ""
     @State private var isSelecting = false
@@ -294,16 +299,17 @@ struct HttpTTSManagementView: View {
                 ForEach(visibleEngines) { engine in engineRow(engine) }
                     .onDelete { offsets in confirmDeletion(Set(offsets.map { visibleEngines[$0].id })) }
             } footer: {
-                Text("\(model.engines.count) 个引擎")
+                Text("\(model.engines.count) 个声音配置")
             }
         }
         .readingListTopMargin(8)
         .overlay { if model.isLoading { ProgressView("正在加载引擎…") } }
-        .navigationTitle(isSelecting ? "已选 \(selectedIDs.count) 项" : "朗读引擎")
+        .navigationTitle(isSelecting ? "已选 \(selectedIDs.count) 项" : "声音与服务")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .readingTabBarHidden()
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索引擎名称")
+        .readingSearchable(text: $search, prompt: "搜索声音或服务")
+        .readingScrollDismissesKeyboard()
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 if isSelecting { Button("取消") { testTask?.cancel(); isSelecting = false; selectedIDs = [] } }
@@ -317,9 +323,8 @@ struct HttpTTSManagementView: View {
                         Button("仅选择失败项") { selectedIDs = Set(testResults.filter { $0.value.hasPrefix("失败") }.keys) }
                     }.disabled(isTesting)
                 } else {
-                    Button("选择") { preview.stop(); isSelecting = true }.disabled(model.engines.isEmpty)
-                    Menu("添加引擎", systemImage: "plus") {
-                        Button("连接自建服务", systemImage: "server.rack") { showsService = true }
+                    Menu("添加服务", systemImage: "plus") {
+                        Button("自定义 TTS", systemImage: "curlybraces.square") { requestDraft = .init(seed: nil) }
                         Button("扫码添加", systemImage: "qrcode.viewfinder") { showsScanner = true }
                         Button("链接或 JSON", systemImage: "link") { importRequest = .init(input: "") }
                         Button("从文件导入", systemImage: "doc") { importsFile = true }
@@ -327,10 +332,15 @@ struct HttpTTSManagementView: View {
                         Button("恢复内置引擎", systemImage: "arrow.counterclockwise") { Task { await model.restoreDefaults() } }
                         Button("手动编辑规则", systemImage: "curlybraces") { editing = HttpTTS() }
                     }
+                    .accessibilityLabel("添加服务")
+                    .accessibilityIdentifier("speech.addService")
                     Menu("更多", systemImage: "ellipsis.circle") {
+                        Button("批量管理", systemImage: "checklist") { preview.stop(); isSelecting = true }.disabled(model.engines.isEmpty)
                         Button("导出全部引擎", systemImage: "square.and.arrow.up") { exportEngines(model.engines) }
                         Button("清除朗读缓存", systemImage: "trash") { Task { await HttpTTSAudioCache.shared.clear() } }
                     }
+                    .accessibilityLabel("更多")
+                    .accessibilityIdentifier("speech.more")
                 }
             }
         }
@@ -363,18 +373,18 @@ struct HttpTTSManagementView: View {
         } message: { Text("将删除 \(deletingIDs.count) 个引擎配置。若包含默认引擎，默认朗读将恢复为系统声音。") }
         .task { await model.load() }
         .onDisappear { preview.stop(); testTask?.cancel() }
-        .sheet(item: $editing) { engine in
-            ReadingNavigationStack { HttpTTSEditorView(engine: engine) { value in await model.save(value) } }.readingFormPresentation()
+        .fullScreenCover(item: $editing) { engine in
+            ReadingNavigationStack { HttpTTSEditorView(engine: engine) { value in await model.save(value) } }
         }
-        .sheet(item: $loggingIn) { engine in
-            ReadingNavigationStack { httpTTSConfiguration(engine, library: model, sampleText: sampleText) }.readingFormPresentation()
+        .fullScreenCover(item: $loggingIn) { engine in
+            ReadingNavigationStack { httpTTSConfiguration(engine, library: model, sampleText: sampleText) }
         }
-        .sheet(item: $importRequest) { request in HttpTTSImportView(input: request.input, library: model).readingFormPresentation() }
+        .sheet(item: $importRequest) { request in HttpTTSImportView(input: request.input, library: model) }
         .sheet(isPresented: $showsScanner) {
-            QRCodeImportView(subject: "朗读引擎") { importRequest = .init(input: $0) }.readingFormPresentation()
+            QRCodeImportView(subject: "朗读引擎") { importRequest = .init(input: $0) }
         }
-        .sheet(isPresented: $showsService) {
-            ReadingNavigationStack { HttpTTSServiceSetupView(library: model) }.readingFormPresentation()
+        .fullScreenCover(item: $requestDraft) { draft in
+            ReadingNavigationStack { HttpTTSRequestEditor(library: model, copying: draft.seed, sampleText: sampleText) }
         }
         .fileImporter(isPresented: $importsFile, allowedContentTypes: [.json, .data]) { result in
             do {
@@ -411,9 +421,13 @@ struct HttpTTSManagementView: View {
                     Button { loggingIn = engine } label: {
                         HStack {
                             engineTitle(engine)
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                        }.contentShape(Rectangle())
-                    }.accessibilityIdentifier("speech.configure.\(engine.id)")
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("打开声音与服务配置")
+                    .accessibilityIdentifier("speech.configure.\(engine.id)")
+                    .contextMenu { engineActions(engine) }
                     Button {
                         if previewID != engine.id { preview.stop() }
                         previewID = engine.id
@@ -424,12 +438,9 @@ struct HttpTTSManagementView: View {
                             .font(.title2).frame(width: 44, height: 44)
                     }.accessibilityLabel(previewID == engine.id && preview.isSpeaking ? "停止试听" : "试听")
                         .accessibilityIdentifier("speech.preview.\(engine.id)")
-                    Menu {
-                        Button("设为默认") { defaultEngine = String(engine.id) }.disabled(defaultEngine == String(engine.id))
-                        Button("导出此引擎") { exportEngines([engine]) }
-                        Button("删除", role: .destructive) { confirmDeletion([engine.id]) }
-                    } label: { Image(systemName: "ellipsis").frame(width: 36, height: 44) }
+                    Menu { engineActions(engine) } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
                         .accessibilityLabel("管理 \(engine.name)")
+                        .accessibilityIdentifier("speech.manage.\(engine.id)")
                 }
                 if previewID == engine.id {
                     if preview.isBuffering { ProgressView("正在准备音频…") }
@@ -442,6 +453,18 @@ struct HttpTTSManagementView: View {
         }
     }
 
+    @ViewBuilder
+    private func engineActions(_ engine: HttpTTS) -> some View {
+        Button("配置声音与服务") { loggingIn = engine }
+        if engine.openAIServiceAddress != nil {
+            Button("复制为请求模板") { requestDraft = .init(seed: engine) }
+        }
+        Button("高级规则") { editing = engine }
+        Button("设为全局默认声音") { defaultEngine = String(engine.id) }.disabled(defaultEngine == String(engine.id))
+        Button("导出此引擎") { exportEngines([engine]) }
+        Button("删除", role: .destructive) { confirmDeletion([engine.id]) }
+    }
+
     private func engineTitle(_ engine: HttpTTS) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(engine.name).font(.body).lineLimit(2).foregroundStyle(.primary)
@@ -449,7 +472,7 @@ struct HttpTTSManagementView: View {
                 Text(result).font(.caption).foregroundStyle(result.hasPrefix("失败") ? Color.red : Color.secondary)
                     .lineLimit(2).accessibilityIdentifier("speech.testResult.\(engine.id)")
             } else if defaultEngine == String(engine.id) {
-                Text("默认引擎").font(.caption).foregroundStyle(.secondary)
+                Text("全局默认声音").font(.caption).foregroundStyle(.secondary)
             }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
     }
@@ -609,7 +632,9 @@ struct HttpTTSImportView: View {
 
 @MainActor @ViewBuilder
 private func httpTTSConfiguration(_ engine: HttpTTS, library: HttpTTSLibraryModel, sampleText: String = "你好，欢迎开始听书。") -> some View {
-    if engine.openAIServiceAddress != nil {
+    if engine.requestTemplate != nil {
+        HttpTTSRequestEditor(library: library, engine: engine, sampleText: sampleText)
+    } else if engine.openAIServiceAddress != nil {
         HttpTTSServiceSetupView(library: library, engine: engine, sampleText: sampleText)
     } else if engine.loginUi?.isEmpty == false {
         HttpTTSLoginView(engine: engine, library: library)
@@ -624,7 +649,6 @@ private struct HttpTTSServiceSetupView: View {
     let original: HttpTTS?
     private let initialValues: [String]
     @State private var showsDiscard = false
-    @State private var showsAdvanced = false
     @State private var name: String
     @State private var address: String
     @State private var apiKey: String
@@ -647,7 +671,7 @@ private struct HttpTTSServiceSetupView: View {
                                 "zh-CN-XiaoyiNeural": "晓伊 · 女声", "zh-CN-YunjianNeural": "云健 · 男声",
                                 "zh-CN-YunxiaNeural": "云夏 · 男声", "zh-CN-YunyangNeural": "云扬 · 男声"]
     private var voice: String { voiceChoice == "custom" ? customVoice.trimmingCharacters(in: .whitespacesAndNewlines) : voiceChoice }
-    private var voiceIDs: [String] { voices.isEmpty ? ["zh-CN-YunxiNeural", "zh-CN-XiaoxiaoNeural"] : voices.map(\.id) }
+    private var voiceIDs: [String] { voices.isEmpty ? [voice].filter { !$0.isEmpty } : voices.map(\.id) }
     private var valid: Bool { !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !voice.isEmpty }
     private var previewID: Int64 { -newID }
 
@@ -657,14 +681,14 @@ private struct HttpTTSServiceSetupView: View {
         let raw = engine.map { BookSourceRuntimeStore.shared.get(sourceID: $0.sourceKey, key: "loginInfo") } ?? "{}"
         let values = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: String] ?? [:]
         let voice = values["voice"] ?? "zh-CN-YunxiNeural"
-        _name = State(initialValue: engine?.name ?? "自建 TTS")
+        _name = State(initialValue: engine?.name ?? "自定义 TTS")
         _address = State(initialValue: engine?.openAIServiceAddress ?? "")
         _apiKey = State(initialValue: values["apiKey"] ?? "")
         _voiceChoice = State(initialValue: Self.names[voice] == nil ? "custom" : voice)
         _customVoice = State(initialValue: Self.names[voice] == nil ? voice : "")
         _testText = State(initialValue: String(sampleText.prefix(160)))
         _usesAsDefault = State(initialValue: engine == nil)
-        initialValues = [engine?.name ?? "自建 TTS", engine?.openAIServiceAddress ?? "", values["apiKey"] ?? "", voice, String(engine == nil)]
+        initialValues = [engine?.name ?? "自定义 TTS", engine?.openAIServiceAddress ?? "", values["apiKey"] ?? "", voice, String(engine == nil)]
     }
 
     private var isDirty: Bool { [name, address, apiKey, voice, String(usesAsDefault)] != initialValues }
@@ -700,7 +724,7 @@ private struct HttpTTSServiceSetupView: View {
                 }
                 Button { loadVoices() } label: {
                     HStack {
-                        Text("连接并获取声音")
+                        Text("获取声音列表（可选）")
                         Spacer()
                         if loadingVoices { ProgressView() }
                     }
@@ -711,7 +735,7 @@ private struct HttpTTSServiceSetupView: View {
                         .font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("speech.serviceConnection")
                 }
                 if let error { Text(error).font(.footnote).foregroundStyle(.red).accessibilityIdentifier("speech.serviceError") }
-            } header: { Text("服务") } footer: { Text("支持 OpenAI 兼容接口。可填域名或完整地址，接口路径会自动补全。") }
+            } header: { Text("服务") } footer: { Text("此页保留已有兼容接口参数。声音列表是可选扩展，并非所有服务都支持；新服务可使用通用请求表单。") }
             Section {
                 Picker("声音", selection: $voiceChoice) {
                     ForEach(voiceIDs, id: \.self) { id in Text(Self.names[id] ?? id).tag(id) }
@@ -750,19 +774,16 @@ private struct HttpTTSServiceSetupView: View {
             }
             if original != nil {
                 Section {
-                    Button("高级规则") { showsAdvanced = true }.disabled(isDirty)
-                } footer: { Text(isDirty ? "请先保存服务配置，再编辑高级规则。" : "请求脚本与解析规则，仅在需要调整接口时编辑。") }
-            }
-        }
-        .sheet(isPresented: $showsAdvanced) {
-            if let original {
-                ReadingNavigationStack {
-                    HttpTTSEditorView(engine: original) { value in
-                        guard await library.save(value) else { return false }
-                        dismiss()
-                        return true
+                    if let original {
+                        NavigationLink("高级规则") {
+                            HttpTTSEditorView(engine: original) { value in
+                                guard await library.save(value) else { return false }
+                                dismiss()
+                                return true
+                            }
+                        }.disabled(isDirty)
                     }
-                }.readingFormPresentation()
+                } footer: { Text(isDirty ? "请先保存服务配置，再编辑高级规则。" : "请求脚本与解析规则，仅在需要调整接口时编辑。") }
             }
         }
         .interactiveDismissDisabled(isDirty || saving)
@@ -771,7 +792,7 @@ private struct HttpTTSServiceSetupView: View {
             Button("继续编辑", role: .cancel) {}
         }
         .readingScrollDismissesKeyboard()
-        .navigationTitle(original == nil ? "连接自建服务" : "声音与连接").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(original == nil ? "连接自定义 TTS" : "声音与连接").navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { if isDirty { showsDiscard = true } else { dismiss() } } }
@@ -838,13 +859,13 @@ private struct HttpTTSServiceSetupView: View {
                 let result = try await HttpTTSService().voices(address: address, apiKey: key)
                 guard !Task.isCancelled else { return }
                 voices = result
-                if result.isEmpty { voiceNote = "没有返回声音列表，可选择常用声音或填写音色 ID。" }
+                if result.isEmpty { voiceNote = "没有返回声音列表，可直接填写服务提供的音色 ID。" }
                 else if original == nil, !result.contains(where: { $0.id == voice }) { voiceChoice = result[0].id }
             } catch {
                 guard !Task.isCancelled else { return }
                 if case HTTPClientError.statusResponse(let response) = error {
                     if response.statusCode == 404 || response.statusCode == 405 {
-                        voiceNote = "服务未提供声音列表，可选择常用声音或填写音色 ID。"
+                        voiceNote = "服务未提供声音列表，可直接填写服务提供的音色 ID。"
                     } else if response.statusCode == 401 || response.statusCode == 403 {
                         self.error = "连接被拒绝，请检查密钥或服务访问权限。"
                     } else { self.error = error.localizedDescription }
@@ -935,7 +956,7 @@ private struct HttpTTSEditorView: View {
                     fieldLabel("登录检查 JS")
                     TextEditor(text: optional(\.loginCheckJs)).frame(minHeight: 100).accessibilityLabel("登录检查 JS")
                 }
-            } footer: { Text("已有引擎通常只需填写服务参数。请求头和脚本仅在调试或自建引擎时修改。") }
+            } footer: { Text("已有引擎通常只需填写服务参数。请求头和脚本仅在调试或自定义 TTS 时修改。") }
         }
         .accessibilityIdentifier("speech.engineForm")
         .readingScrollDismissesKeyboard()
@@ -1012,7 +1033,6 @@ private struct HttpTTSLoginView: View {
     @ObservedObject var library: HttpTTSLibraryModel
     @State private var initialValues: [String: String] = [:]
     @State private var showsDiscard = false
-    @State private var showsAdvanced = false
     @State private var rows: [HttpTTSLoginRow] = []
     @State private var values: [String: String] = [:]
     @State private var errorMessage: String?
@@ -1049,17 +1069,14 @@ private struct HttpTTSLoginView: View {
             }
             if let errorMessage { Text(errorMessage).foregroundStyle(.red).font(.footnote) }
             Section {
-                Button("高级规则") { showsAdvanced = true }.disabled(values != initialValues || isRunning)
+                NavigationLink("高级规则") {
+                    HttpTTSEditorView(engine: engine) { value in
+                        guard await library.save(value) else { return false }
+                        dismiss()
+                        return true
+                    }
+                }.disabled(values != initialValues || isRunning)
             } footer: { Text(values != initialValues ? "请先保存参数，再编辑高级规则。" : "修改服务参数会影响使用此引擎的书籍。") }
-        }
-        .sheet(isPresented: $showsAdvanced) {
-            ReadingNavigationStack {
-                HttpTTSEditorView(engine: engine) { value in
-                    guard await library.save(value) else { return false }
-                    dismiss()
-                    return true
-                }
-            }.readingFormPresentation()
         }
         .navigationBarBackButtonHidden(true)
         .interactiveDismissDisabled(values != initialValues || isRunning)
@@ -1214,5 +1231,201 @@ struct ConfigurationJSONDocument: FileDocument {
     }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+private struct HttpTTSRequestEditor: View {
+    private struct Variable: Identifiable {
+        let id = UUID()
+        var name: String
+        var value: String
+    }
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var library: HttpTTSLibraryModel
+    @StateObject private var preview = ReaderSpeechController()
+    private let original: HttpTTS?
+    // 用 @State 固定：SwiftUI 重建结构体时 let 会重新取时间，导致试听密钥写入和清理用的 ID 不一致。
+    @State private var draftID: Int64
+    @State private var previewID = -Int64(Date().timeIntervalSince1970 * 1_000)
+    private let initialName: String
+    private let initialTemplate: HttpTTSRequestTemplate
+    private let initialParameters: [String: String]
+    @State private var name: String
+    @State private var template: HttpTTSRequestTemplate
+    @State private var voice: String
+    @State private var variables: [Variable]
+    @State private var text: String
+    @State private var usesAsDefault = false
+    @State private var saving = false
+    @State private var error: String?
+    @State private var discardsChanges = false
+    @AppStorage("appTtsEngine") private var defaultEngine = ""
+    @AppStorage("ttsFollowSys") private var followsRate = true
+    @AppStorage("ttsSpeechRate") private var rate = 5
+    @AppStorage("streamReadAloudAudio") private var streamsAudio = true
+
+    init(library: HttpTTSLibraryModel, engine: HttpTTS? = nil, copying: HttpTTS? = nil, sampleText: String) {
+        self.library = library
+        original = engine
+        _draftID = State(initialValue: engine?.id ?? Int64(Date().timeIntervalSince1970 * 1_000))
+        let source = engine ?? copying
+        let raw = source.map { BookSourceRuntimeStore.shared.get(sourceID: $0.sourceKey, key: "loginInfo") } ?? "{}"
+        var values = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: String] ?? [:]
+        var configuration = engine?.requestTemplate ?? HttpTTSRequestTemplate()
+        if let address = copying?.openAIServiceAddress {
+            configuration.address = address
+            configuration.headers = #"{"Authorization":"Bearer {{token}}"}"#
+            configuration.body = #"{"model":"tts-1","input":"{{text}}","voice":"{{voice}}","speed":"{{speed}}","response_format":"mp3"}"#
+            configuration.variableNames = ["token"]
+            values["token"] = values["apiKey"] ?? ""
+        }
+        let title = engine?.name ?? copying.map { $0.name + " · 请求模板" } ?? "自定义 TTS"
+        let parameters = Dictionary(uniqueKeysWithValues: (["voice"] + configuration.variableNames).map { ($0, values[$0] ?? "") })
+        initialName = title; initialTemplate = configuration; initialParameters = parameters
+        _name = State(initialValue: title); _template = State(initialValue: configuration)
+        _voice = State(initialValue: parameters["voice"] ?? "")
+        _variables = State(initialValue: configuration.variableNames.map { .init(name: $0, value: parameters[$0] ?? "") })
+        _text = State(initialValue: sampleText)
+    }
+
+    private var parameters: [String: String] {
+        var result = ["voice": voice]
+        for variable in variables { result[variable.name.trimmingCharacters(in: .whitespacesAndNewlines)] = variable.value }
+        return result
+    }
+    private var currentTemplate: HttpTTSRequestTemplate {
+        var value = template
+        value.variableNames = variables.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return value
+    }
+    private var isDirty: Bool { name != initialName || currentTemplate != initialTemplate || parameters != initialParameters || usesAsDefault }
+
+    var body: some View {
+        requestForm
+        .navigationTitle("服务请求").navigationBarTitleDisplayMode(.inline).navigationBarBackButtonHidden(true)
+        .readingScrollDismissesKeyboard()
+        .toolbar { requestToolbar }
+        .interactiveDismissDisabled(isDirty || saving)
+        .alert("放弃未保存的修改？", isPresented: $discardsChanges) {
+            Button("放弃修改", role: .destructive) { dismiss() }; Button("继续编辑", role: .cancel) {}
+        }
+        .onDisappear { preview.stop(); BookSourceRuntimeStore.shared.put(sourceID: "httpTts:\(previewID)", key: "loginInfo", value: "") }
+    }
+
+    private var requestForm: some View {
+        Form {
+            Section("请求") {
+                Button("填入 OpenAI Speech 预设（可选）") {
+                    template.method = "POST"; template.jsonBody = true
+                    template.headers = #"{"Authorization":"Bearer {{token}}"}"#
+                    template.body = #"{"model":"tts-1","input":"{{text}}","voice":"{{voice}}","speed":"{{speed}}","response_format":"mp3"}"#
+                    template.contentType = "audio/mpeg"
+                    if voice.isEmpty { voice = "alloy" }
+                    if !variables.contains(where: { $0.name == "token" }) { variables.append(.init(name: "token", value: "")) }
+                }
+                TextField("名称", text: $name)
+                TextField("完整请求地址", text: $template.address)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    .accessibilityIdentifier("speech.templateAddress")
+                Picker("请求方式", selection: $template.method) { Text("POST").tag("POST"); Text("GET").tag("GET") }
+            }
+            Section {
+                TextEditor(text: $template.headers).font(.body.monospaced()).frame(minHeight: 90)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .accessibilityLabel("请求头 JSON")
+            } header: { Text("请求头") } footer: { Text("按服务文档填写 JSON，不预设鉴权方式。用 {{变量名}} 引用变量；密钥填变量值，不写入模板。") }
+            if template.method == "POST" {
+                Section {
+                    Picker("请求体格式", selection: $template.jsonBody) { Text("JSON").tag(true); Text("文本").tag(false) }.pickerStyle(.segmented)
+                    TextEditor(text: $template.body).font(.body.monospaced()).frame(minHeight: 160)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .accessibilityLabel("请求体模板")
+                } header: { Text("请求体") } footer: { Text("JSON 中的 {{text}} 会正确处理引号与换行；文本中的 {{text|url}} 可用于表单编码。") }
+            }
+            Section {
+                TextField("音色 ID（可留空）", text: $voice).textInputAutocapitalization(.never).autocorrectionDisabled()
+                ForEach($variables) { $variable in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            TextField("变量名，例如 token", text: $variable.name).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            Button("删除变量", systemImage: "minus.circle", role: .destructive) { variables.removeAll { $0.id == variable.id } }.labelStyle(.iconOnly)
+                        }
+                        SecureField("变量值", text: $variable.value).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }.padding(.vertical, 4)
+                }
+                Button("添加变量", systemImage: "plus") { variables.append(.init(name: "", value: "")) }
+            } header: { Text("变量") } footer: { Text("内置 {{text}} 正文、{{voice}} 音色、{{speed}} 倍速（1 表示正常速度）。自定义变量通过 {{变量名}} 引用；值单独保存在应用配置内，不随模板导出。") }
+            Section {
+                TextField("响应音频类型（可留空）", text: $template.contentType).textInputAutocapitalization(.never).autocorrectionDisabled()
+            } header: { Text("响应") } footer: { Text("服务需直接返回可解码的音频。JSON 音频地址、鉴权脚本或特殊响应请使用高级规则。") }
+            Section {
+                ReadingTextField("试听正文", text: $text, axis: .vertical).lineLimit(5)
+                    .accessibilityIdentifier("speech.templateText")
+                Button(preview.isSpeaking || preview.isBuffering ? "停止试听" : "试听请求", systemImage: preview.isSpeaking || preview.isBuffering ? "stop.fill" : "play.fill") { play() }
+                    .disabled(saving).accessibilityIdentifier("speech.templatePreview")
+                if preview.isBuffering { ProgressView("正在获取音频…") }
+                else if preview.isSpeaking { Text("正在试听").accessibilityIdentifier("speech.templatePlaying") }
+                else if preview.completionCount > 0, preview.errorMessage == nil { Text("试听完成").accessibilityIdentifier("speech.templatePlayed") }
+                if let message = error ?? preview.errorMessage { Text(message).font(.footnote).foregroundStyle(.red) }
+            } header: { Text("保存前试听") } footer: { Text("试听不会保存配置，也不会修改默认声音。") }
+            Section {
+                if original.map({ String($0.id) == defaultEngine }) == true { Label("当前全局默认声音", systemImage: "checkmark.circle") }
+                else { Toggle("设为全局默认声音", isOn: $usesAsDefault) }
+            }
+            if let original {
+                Section {
+                    NavigationLink("高级规则") {
+                        HttpTTSEditorView(engine: original) { value in
+                            guard await library.save(value) else { return false }
+                            dismiss(); return true
+                        }
+                    }.disabled(isDirty)
+                } footer: { Text("先保存普通表单的修改，再编辑高级规则；自定义过的脚本保留在高级编辑器中。") }
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var requestToolbar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button("取消") { if isDirty { discardsChanges = true } else { dismiss() } }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            Button(saving ? "保存中…" : "保存") { save() }.disabled(saving || template.address.isEmpty)
+        }
+    }
+
+    private func configuredEngine(id: Int64) throws -> HttpTTS {
+        let generated = try currentTemplate.engine(id: id, name: name)
+        var result = original ?? generated
+        result.id = id; result.name = generated.name; result.url = generated.url
+        result.loginUi = generated.loginUi; result.contentType = generated.contentType
+        return result
+    }
+    private func loginInfo() throws -> String { String(decoding: try JSONEncoder().encode(parameters), as: UTF8.self) }
+    private func play() {
+        if preview.isSpeaking || preview.isBuffering { preview.stop(); return }
+        do {
+            let engine = try configuredEngine(id: previewID)
+            BookSourceRuntimeStore.shared.put(sourceID: engine.sourceKey, key: "loginInfo", value: try loginInfo())
+            error = nil
+            preview.configure(followsSystemRate: followsRate, speechRate: rate, readByPage: false, streamsHTTPAudio: streamsAudio)
+            preview.toggleHTTP(engine: engine, text: text)
+        } catch { self.error = error.localizedDescription }
+    }
+    private func save() {
+        do {
+            let engine = try configuredEngine(id: draftID)
+            let values = try loginInfo()
+            saving = true; preview.stop(); error = nil
+            Task {
+                if await library.save(engine) {
+                    BookSourceRuntimeStore.shared.put(sourceID: engine.sourceKey, key: "loginInfo", value: values)
+                    if usesAsDefault { defaultEngine = String(engine.id) }
+                    dismiss()
+                } else { error = library.errorMessage ?? "保存失败，请重试" }
+                saving = false
+            }
+        } catch { self.error = error.localizedDescription }
     }
 }

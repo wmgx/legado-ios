@@ -101,7 +101,7 @@ struct ReaderScrollView: UIViewRepresentable {
             view.backgroundColor = config.backgroundColor
             view.loadingLabel.textColor = config.foregroundColor.withAlphaComponent(0.6)
             view.loadingLabel.text = parent.chapters.isEmpty ? "正在加载正文…"
-                : (parent.loadingAhead || parent.loadingBehind ? "正在加载后续章节…" : nil)
+                : (parent.loadingAhead ? "正在加载下一章，可继续阅读当前正文…" : parent.loadingBehind ? "正在加载上一章…" : nil)
             view.positionLoadingLabel()
             let reset = revision != parent.resetID
             if reset {
@@ -183,9 +183,18 @@ struct ReaderScrollView: UIViewRepresentable {
                 let key = "\(parent.activeIndex):\(position)"
                 if jumpKey != key {
                     jumpKey = key
-                    seek(chapter: parent.activeIndex, position: position, includeHeading: position == 0)
+                    let anchor = Anchor(chapter: parent.activeIndex, position: position, inHeading: false, screenY: 0)
+                    let layout = view.collectionViewLayout as! ReaderContinuousLayout
+                    let y = offset(for: anchor, blocks: blocks, frames: layout.frames)
+                    let visible = y.map { $0 >= view.bounds.minY && $0 < view.bounds.maxY - CGFloat(config.fontSize * 2) } ?? false
+                    if config.speechRange == nil || !visible {
+                        seek(chapter: parent.activeIndex, position: position, includeHeading: position == 0)
+                    }
                 }
             } else { jumpKey = nil }
+            for case let cell as ReaderScrollCell in view.visibleCells {
+                cell.canvas.configureSpeech(config)
+            }
             scheduleReport()
         }
 
@@ -195,6 +204,7 @@ struct ReaderScrollView: UIViewRepresentable {
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "text", for: indexPath) as! ReaderScrollCell
             cell.canvas.onAddPurification = parent.configuration.onAddPurification
             cell.canvas.block = blocks[indexPath.item]
+            cell.canvas.configureSpeech(parent.configuration)
             return cell
         }
 
@@ -209,6 +219,10 @@ struct ReaderScrollView: UIViewRepresentable {
             #endif
             view?.positionLoadingLabel()
             scheduleReport()
+        }
+
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            parent.configuration.onManualNavigation?()
         }
 
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -228,6 +242,15 @@ struct ReaderScrollView: UIViewRepresentable {
             gestureRecognizer === readerTap || otherGestureRecognizer === readerTap
         }
 
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            var target = touch.view
+            while let view = target {
+                if view is UIControl { return false }
+                target = view.superview
+            }
+            return true
+        }
+
         private func scheduleReport() {
             guard !reporting else { return }
             reporting = true
@@ -245,20 +268,15 @@ struct ReaderScrollView: UIViewRepresentable {
                   let chapter = chapterLayouts[anchor.chapter] else { return }
             parent.onPositionChanged(anchor.chapter, anchor.position)
             let config = parent.configuration
-            let chapterRows = blocks.indices.filter { blocks[$0].chapter.chapter.id == anchor.chapter }
             let layout = view.collectionViewLayout as! ReaderContinuousLayout
-            if let first = chapterRows.first, let last = chapterRows.last {
-                let start = layout.frames[first].minY, end = layout.frames[last].maxY
-                let height = max(view.bounds.height, 1)
-                let total = max(Int(ceil((end - start) / height)), 1)
-                let page = min(max(Int(floor((view.contentOffset.y - start) / height)) + 1, 1), total)
-                if config.currentPage != page { config.currentPage = page }
-                if config.totalPages != total { config.totalPages = total }
-                let ranges = chapter.chapter.content.isEmpty ? [] : [NSRange(location: 0, length: chapter.chapter.content.utf16.count)]
-                if config.pageRanges != ranges { config.pageRanges = ranges }
-                let key = "\(anchor.chapter):\(page)"
-                if lastPageKey != key { lastPageKey = key; config.onPageChanged() }
-            }
+            let ranges = chapter.pageRanges(height: max(view.bounds.height, 1), scale: max(view.traitCollection.displayScale, 1))
+            let total = max(ranges.count, 1)
+            let page = ranges.firstIndex(where: { anchor.position < NSMaxRange($0) }).map { $0 + 1 } ?? total
+            if config.currentPage != page { config.currentPage = page }
+            if config.totalPages != total { config.totalPages = total }
+            if config.pageRanges != ranges { config.pageRanges = ranges }
+            let key = "\(anchor.chapter):\(page)"
+            if lastPageKey != key { lastPageKey = key; config.onPageChanged() }
             let runway = view.bounds.height * 3
             if let last = parent.chapters.last, layout.collectionViewContentSize.height - view.bounds.maxY < runway,
                requestedAhead != last.id {
@@ -281,7 +299,7 @@ struct ReaderScrollView: UIViewRepresentable {
                 }
             }
             #if DEBUG
-            view.accessibilityValue = "chapter=\(anchor.chapter) position=\(anchor.position) chapters=\(parent.chapters.count) decelInsertions=\(decelerationInsertions) continued=\(continuedDecelerations) interrupted=\(interruptedDecelerations)"
+            view.accessibilityValue = "chapter=\(anchor.chapter) position=\(anchor.position) offset=\(Int(view.contentOffset.y)) chapters=\(parent.chapters.count) decelInsertions=\(decelerationInsertions) continued=\(continuedDecelerations) interrupted=\(interruptedDecelerations)"
             #endif
         }
 
@@ -382,7 +400,8 @@ final class ReaderScrollCollectionView: UICollectionView {
 
     override init(frame: CGRect, collectionViewLayout layout: UICollectionViewLayout) {
         super.init(frame: frame, collectionViewLayout: layout)
-        loadingLabel.font = .systemFont(ofSize: 12)
+        loadingLabel.font = .preferredFont(forTextStyle: .footnote)
+        loadingLabel.adjustsFontForContentSizeCategory = true
         loadingLabel.textAlignment = .center
         loadingLabel.isUserInteractionEnabled = false
         addSubview(loadingLabel)
@@ -487,6 +506,23 @@ final class ReaderScrollChapterLayout {
     let left: CGFloat
     let columnWidth: CGFloat
     private var fragments: [(range: NSRange, top: CGFloat, height: CGFloat, second: NSRange?, secondTop: CGFloat)] = []
+    private var pageHeight: CGFloat = 0
+    private var pageScale: CGFloat = 0
+    private var cachedPageRanges: [NSRange] = []
+
+    func pageRanges(height: CGFloat, scale: CGFloat) -> [NSRange] {
+        if height != pageHeight || scale != pageScale {
+            pageHeight = height; pageScale = scale
+            let body = NSRange(location: bodyStart, length: chapter.content.utf16.count)
+            cachedPageRanges = ReaderTextPagination.pages(manager: manager, container: container, height: height, scale: scale).compactMap { page in
+                let characters = manager.characterRange(forGlyphRange: page.glyphRange, actualGlyphRange: nil)
+                let range = NSIntersectionRange(characters, body)
+                guard range.length > 0 else { return nil }
+                return NSRange(location: range.location - bodyStart, length: range.length)
+            }
+        }
+        return cachedPageRanges
+    }
     var blocks: [ReaderScrollBlock] {
         fragments.map { .init(chapter: self, glyphRange: $0.range, top: $0.top, height: $0.height,
                              secondGlyphRange: $0.second, secondTop: $0.secondTop) }
@@ -560,6 +596,25 @@ private final class ReaderScrollCanvas: UIView {
     var onAddPurification: ((String) -> Void)? {
         didSet { left.onAddPurification = onAddPurification; right.onAddPurification = onAddPurification }
     }
+    private var speechConfiguration: ReaderTextView?
+    func configureSpeech(_ configuration: ReaderTextView) {
+        speechConfiguration = configuration
+        updateSpeechControls()
+    }
+    private func updateSpeechControls() {
+        guard let block, let config = speechConfiguration else { return }
+        let chapter = block.chapter
+        let highlight = chapter.chapter.id == config.chapterIndex ? config.speechRange : nil
+        for view in [left, right] {
+            view.speechIsPaused = config.speechIsPaused
+            view.updateSpeechPresentation(bodyRange: NSRange(location: chapter.bodyStart, length: chapter.chapter.content.utf16.count),
+                highlight: highlight.map { NSRange(location: $0.location + chapter.bodyStart, length: $0.length) },
+                buttonPrefix: "reader.paragraph.\(chapter.chapter.id)",
+                onPlay: chapter.chapter.error == nil ? config.onSpeakParagraph.map { action in { action(chapter.chapter.id, $0) } } : nil)
+            // Text storage edits can re-enable this gesture; the collection owns scrolling.
+            view.panGestureRecognizer.isEnabled = false
+        }
+    }
     var hasSelection: Bool { left.selectedRange.length > 0 || right.selectedRange.length > 0 }
     var block: ReaderScrollBlock? {
         didSet {
@@ -582,7 +637,10 @@ private final class ReaderScrollCanvas: UIView {
             textView.scrollsToTop = false
             textView.isEditable = false
             textView.isSelectable = true
-            textView.isScrollEnabled = false
+            // TextKit must lay out offscreen glyphs for each block's content offset.
+            textView.isScrollEnabled = true
+            textView.panGestureRecognizer.isEnabled = false
+            textView.showsVerticalScrollIndicator = false
             textView.backgroundColor = .clear
             textView.isOpaque = false
             textView.textContainerInset = .zero
@@ -611,6 +669,7 @@ private final class ReaderScrollCanvas: UIView {
             right.layoutManager.ensureLayout(for: right.textContainer)
             right.setContentOffset(CGPoint(x: 0, y: block.secondTop), animated: false)
         }
+        updateSpeechControls()
     }
 }
 
@@ -654,6 +713,6 @@ struct ReaderTypography {
 
 extension ReaderTextView {
     var scrollTypographyKey: String {
-        "\(fontSize)|\(fontPath)|\(letterSpacing)|\(lineSpacing)|\(paragraphSpacing)|\(paragraphIndent)|\(paddingLeft)|\(paddingRight)|\(paddingTop)|\(paddingBottom)|\(fontWeight)|\(titleMode)|\(titleSize)|\(titleTopSpacing)|\(titleBottomSpacing)|\(underlineMode)|\(fullJustify)|\(foregroundColor.hash)"
+        "\(fontSize)|\(fontPath)|\(letterSpacing)|\(lineSpacing)|\(paragraphSpacing)|\(paragraphIndent)|\(paddingLeft)|\(paddingRight)|\(paddingTop)|\(paddingBottom)|\(fontWeight)|\(titleMode)|\(titleSize)|\(titleTopSpacing)|\(titleBottomSpacing)|\(underlineMode)|\(fullJustify)|\(foregroundColor.hash)|\(onSpeakParagraph != nil)"
     }
 }

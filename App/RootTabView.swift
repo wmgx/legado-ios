@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 struct RootTabView: View {
     @EnvironmentObject private var sourceLibrary: SourceLibraryModel
-    private enum Tab: Hashable { case bookshelf, explore, statistics, my }
+    private enum Tab: Hashable { case bookshelf, explore, my }
     @State private var selection: Tab
     @State private var readerRequiresDark = false
     @State private var showsDemoReader = false
@@ -18,12 +18,12 @@ struct RootTabView: View {
             .flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
         let initial: Tab = switch requested {
         case "explore": .explore
-        case "statistics": .statistics
+        case "statistics": .my
         case "settings": .my
         default:
             switch UserDefaults.standard.string(forKey: "defaultHomePage") {
             case "explore": .explore
-            case "statistics": .statistics
+            case "statistics": .my
             case "settings": .my
             default: .bookshelf
             }
@@ -76,16 +76,14 @@ struct RootTabView: View {
                 .tabItem { Label("书架", systemImage: "book.fill") }
                 .tag(Tab.bookshelf)
 
-            ReadingNavigationStack { ExploreView() }
-                .tabItem { Label("发现", systemImage: "safari") }
+            ExploreView()
+                .tabItem { Label("找书", systemImage: "magnifyingglass") }
                 .tag(Tab.explore)
 
-            ReadingNavigationStack { ReadingStatisticsView() }
-                .tabItem { Label("统计", systemImage: "chart.bar") }
-                .tag(Tab.statistics)
-
             ReadingNavigationStack {
-                if ProcessInfo.processInfo.arguments.contains("-uiDemoRules") {
+                if requestedDemoPage == "statistics" {
+                    ReadingStatisticsView()
+                } else if ProcessInfo.processInfo.arguments.contains("-uiDemoRules") {
                     ReplaceRuleManagementView()
                 } else if ProcessInfo.processInfo.arguments.contains("-uiDemoHistory") {
                     ReadingHistoryView()
@@ -112,7 +110,7 @@ struct RootTabView: View {
         .transaction { transaction in
             if themeMode == "3" { transaction.animation = nil }
         }
-        .sheet(item: $sourceLibrary.pendingImport, onDismiss: {
+        .fullScreenCover(item: $sourceLibrary.pendingImport, onDismiss: {
             sourceImportIsPresented = false
             displayedSourceNotice = sourceLibrary.notice
         }) { pending in
@@ -159,6 +157,8 @@ private struct BookshelfView: View {
     @State private var selectedGroupID = BookGroup.idAll
     @State private var showsGroupManager = false
     @AppStorage("bookshelfLayout") private var bookshelfLayout = "grid3"
+    @AppStorage("bookshelfLastGridLayout") private var lastGridLayout = "grid3"
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var selectedGroup: BookGroup {
         library.visibleGroups.first(where: { $0.id == selectedGroupID })
@@ -193,7 +193,7 @@ private struct BookshelfView: View {
                     } else {
                         if let book = recentBook {
                             VStack(alignment: .leading, spacing: 12) {
-                                Text("继续阅读")
+                                Text("最近阅读")
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(.secondary)
                                 NavigationLink {
@@ -205,7 +205,8 @@ private struct BookshelfView: View {
                                 .accessibilityLabel("继续阅读，\(book.name)，\(BookReadingPresentation.position(book))")
                                 .accessibilityIdentifier("bookshelf.continue")
                             }
-                            .padding(.bottom, 30)
+                            .frame(maxWidth: 600, alignment: .leading)
+                            .padding(.bottom, 24)
                         }
                         bookshelfSummary
                         if bookshelfLayout.hasPrefix("grid") {
@@ -228,15 +229,23 @@ private struct BookshelfView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)
             }
+            .frame(maxWidth: 1000)
+            .frame(maxWidth: .infinity)
         }
         .background(ReadingTheme.canvas)
         .navigationBarHidden(true)
+        .onAppear {
+            if bookshelfLayout.hasPrefix("grid") { lastGridLayout = bookshelfLayout }
+        }
+        .onChange(of: bookshelfLayout) { value in
+            if value.hasPrefix("grid") { lastGridLayout = value }
+        }
         .readingLocalBookFileImporter(isPresented: $showsLocalImporter) { files in
             pendingLocalFiles = files
         } onError: { error in
             library.reportError(error)
         }
-        .sheet(isPresented: Binding(
+        .fullScreenCover(isPresented: Binding(
             get: { !pendingLocalFiles.isEmpty },
             set: { if !$0 { pendingLocalFiles = [] } }
         )) {
@@ -278,7 +287,7 @@ private struct BookshelfView: View {
             }
             Spacer()
             HStack(spacing: 0) {
-                Button { bookshelfLayout = "grid3" } label: {
+                Button { bookshelfLayout = lastGridLayout } label: {
                     Image(systemName: "square.grid.2x2.fill")
                         .foregroundStyle(bookshelfLayout.hasPrefix("grid") ? ReadingTheme.accent : .secondary)
                         .frame(width: 44, height: 44)
@@ -313,8 +322,12 @@ private struct BookshelfView: View {
                 Menu("书架布局", systemImage: "square.grid.2x2") {
                     layoutButton("列表", value: "list")
                     layoutButton("紧凑列表", value: "compact")
-                    ForEach(2...6, id: \.self) { count in
-                        layoutButton("\(count) 列宫格", value: "grid\(count)")
+                    if horizontalSizeClass == .regular {
+                        layoutButton("网格（自动列数）", value: lastGridLayout)
+                    } else {
+                        ForEach(2...6, id: \.self) { count in
+                            layoutButton("\(count) 列宫格", value: "grid\(count)")
+                        }
                     }
                 }
                 NavigationLink {
@@ -353,6 +366,9 @@ private struct BookshelfView: View {
     }
 
     private var gridColumns: [GridItem] {
+        if horizontalSizeClass == .regular {
+            return [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 150, maximum: dynamicTypeSize.isAccessibilitySize ? 260 : 180), spacing: 24, alignment: .top)]
+        }
         let count = Int(bookshelfLayout.dropFirst(4)) ?? 3
         let maximum = dynamicTypeSize.isAccessibilitySize ? 2 : 6
         return Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: max(2, min(count, maximum)))
@@ -399,7 +415,7 @@ private struct BookshelfBookLink: View {
                 Task { await library.remove(bookURL: book.bookUrl) }
             }
         }
-        .sheet(isPresented: $showsGroupSelector) {
+        .readingSelectionSheet(isPresented: $showsGroupSelector) {
             BookGroupSelectView(book: book).environmentObject(library)
         }
     }
@@ -540,12 +556,21 @@ private struct BookGroupManagerView: View {
                             )) {
                                 Text(group.groupName)
                             }
-                            Button {
-                                editingGroup = group
-                                editingName = group.groupName
-                            } label: {
-                                Image(systemName: "pencil")
-                            }
+                            Menu {
+                                Button("重命名", systemImage: "pencil") {
+                                    editingGroup = group
+                                    editingName = group.groupName
+                                }
+                                if let index = customGroups.firstIndex(where: { $0.id == group.id }) {
+                                    Button("上移", systemImage: "arrow.up") {
+                                        Task { await library.moveGroups(from: IndexSet(integer: index), to: index - 1) }
+                                    }.disabled(index == 0)
+                                    Button("下移", systemImage: "arrow.down") {
+                                        Task { await library.moveGroups(from: IndexSet(integer: index), to: index + 2) }
+                                    }.disabled(index == customGroups.count - 1)
+                                }
+                            } label: { Image(systemName: "ellipsis.circle") }
+                            .accessibilityLabel("\(group.groupName)分组操作")
                             .buttonStyle(.borderless)
                         }
                         .swipeActions {
@@ -565,10 +590,10 @@ private struct BookGroupManagerView: View {
                 }
             }
             .navigationTitle("书架分组")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    EditButton()
                     Button("新建", systemImage: "plus") { newName = ""; showsCreate = true }
                 }
             }
@@ -809,7 +834,7 @@ private struct BookshelfRow: View {
                             .accessibilityLabel("更新 \(book.lastCheckCount) 章")
                     }
                 }
-                Text(book.author.isEmpty ? "未知作者" : book.author)
+                Text(book.author.isEmpty ? "作者信息缺失" : book.author)
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 if !compact {
                     Text(readingPosition)
@@ -862,6 +887,10 @@ struct SearchView: View {
                     resultsContent
                 }
                 if model.state != .searching, !model.diagnostics.isEmpty { diagnosticsCard }
+                if !model.books.isEmpty {
+                    Text("来源数量不代表可读数量。打开书籍后加载目录与正文，阅读遇到问题可换源。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -900,7 +929,7 @@ struct SearchView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Toggle("精准搜索", isOn: $precisionSearch)
-                    Button("分组或书源", systemImage: "scope") { showsScope = true }
+                    Button("分组或书源", systemImage: "scope") { searchIsPresented = false; showsScope = true }
                     NavigationLink {
                         SourceManagementView()
                     } label: {
@@ -920,7 +949,7 @@ struct SearchView: View {
                 .accessibilityIdentifier("search.options")
             }
         }
-        .sheet(isPresented: $showsScope) {
+        .readingSelectionSheet(isPresented: $showsScope) {
             SearchScopeSheet(
                 sources: library.sources.filter(\.enabled),
                 groups: library.groups,
@@ -991,7 +1020,7 @@ struct SearchView: View {
                         Text("“\(model.submittedKeyword)”").font(.headline).lineLimit(1)
                         Text(model.isShowingCachedResults
                              ? (model.state == .searching ? "已显示缓存结果，正在更新书源" : "已显示缓存结果")
-                             : "找到 \(model.books.count) 本，已自动合并重复来源")
+                             : "\(model.books.count) 条结果 · 同书名与作者已合并")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -1141,7 +1170,7 @@ struct SearchView: View {
                             Task { await model.deleteSearchKeyword(item.word) }
                         } label: {
                             Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(.tertiary)
-                                .frame(width: 28, height: 28)
+                                .frame(width: 44, height: 44)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("删除 \(item.word)")
@@ -1230,14 +1259,14 @@ private struct SearchBookRow: View {
             )
             VStack(alignment: .leading, spacing: 6) {
                 Text(book.name).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
-                Text(book.author.isEmpty ? "未知作者" : book.author)
+                Text(book.author.isEmpty ? "作者信息缺失" : book.author)
                     .font(.caption).foregroundStyle(.secondary)
                 if let latest = book.latestChapterTitle, !latest.isEmpty {
                     Text(latest)
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 HStack(spacing: 6) {
-                    Text(book.origins.count > 1 ? "\(book.origins.count) 个来源" : book.originName)
+                    Text(book.origins.count > 1 ? "\(book.origins.count) 个候选来源" : book.originName)
                         .lineLimit(1)
                     if let wordCount = book.wordCount, !wordCount.isEmpty {
                         Text("·")
@@ -1261,68 +1290,35 @@ private struct SearchBookRow: View {
 }
 
 private struct SettingsView: View {
-    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("themeMode") private var themeMode = "0"
     @ScaledMetric(relativeTo: .body) private var rowHeight = 52
 
+    @State private var showsStatistics = UserDefaults.standard.string(forKey: "defaultHomePage") == "statistics"
+
     var body: some View {
-        GeometryReader { geometry in
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    profileHeader(topInset: geometry.safeAreaInsets.top)
-                    VStack(alignment: .leading, spacing: 24) {
-                        settingSection("我的阅读") {
-                            settingLink("阅读记录", icon: "clock") { ReadingHistoryView() }
-                            settingLink("书签", icon: "bookmark", showsSeparator: false) { AllBookmarksView() }
-                        }
-                        readingSection
-                        rulesSection
-                        applicationSection
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                ReadingPageHeader(title: "我的") { EmptyView() }
+                VStack(alignment: .leading, spacing: 24) {
+                    settingSection("我的阅读") {
+                        settingLink("阅读记录", icon: "clock") { ReadingHistoryView() }
+                        settingLink("阅读统计", icon: "chart.bar") { ReadingStatisticsView() }
+                        settingLink("书签", icon: "bookmark", showsSeparator: false) { AllBookmarksView() }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 32)
+                    readingSection
+                    rulesSection
+                    applicationSection
                 }
-                .background(alignment: .top) {
-                    Image("ProfileHeader")
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geometry.size.width, height: geometry.safeAreaInsets.top + 156)
-                        .clipped()
-                        .overlay {
-                            if colorScheme == .dark {
-                                Color.black.opacity(0.78)
-                            }
-                        }
-                        .overlay(alignment: .bottom) {
-                            LinearGradient(
-                                colors: [ProfileTheme.canvas.opacity(0), ProfileTheme.canvas],
-                                startPoint: .top, endPoint: .bottom
-                            )
-                            .frame(height: 44)
-                        }
-                        .accessibilityHidden(true)
-                }
+                .padding(.horizontal, 20)
             }
-            .background(ProfileTheme.canvas)
-            .ignoresSafeArea(.container, edges: .top)
-            .accessibilityIdentifier("profile.scroll")
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, 32)
         }
         .background(ProfileTheme.canvas)
+        .accessibilityIdentifier("profile.scroll")
         .navigationBarHidden(true)
-    }
-
-    private func profileHeader(topInset: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("我的")
-                .font(.title2.weight(.semibold))
-                .accessibilityIdentifier("page.header.我的")
-                .foregroundStyle(ProfileTheme.ink)
-                .accessibilityAddTraits(.isHeader)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.top, topInset + 20)
-        .padding(.bottom, 20)
+        .readingNavigationDestination(isPresented: $showsStatistics) { ReadingStatisticsView() }
     }
 
     private var readingSection: some View {
@@ -1352,7 +1348,6 @@ private struct SettingsView: View {
             settingLink("同步", icon: "icloud") { SyncSettingsView() }
             settingLink("文件管理", icon: "folder") { FileManagementView() }
             settingLink("存储空间", icon: "internaldrive") { CacheManagementView() }
-            settingLink("网络设置", icon: "network") { NetworkSettingsView() }
             settingLink("帮助与诊断", icon: "stethoscope") { DiagnosticsSettingsView() }
             settingLink("关于", icon: "info.circle", showsSeparator: false) { AboutView() }
         }
@@ -1361,11 +1356,23 @@ private struct SettingsView: View {
     private var rulesSection: some View {
         settingSection("内容与来源") {
             settingLink("书源管理", icon: "globe") { SourceManagementView() }
-            settingLink("朗读服务", icon: "headphones") { HttpTTSManagementView() }
-            settingLink("规则订阅", icon: "link") { RuleSubscriptionView() }
-            settingLink("替换净化", icon: "text.badge.checkmark") { ReplaceRuleManagementView() }
-            settingLink("TXT 目录规则", icon: "list.bullet.rectangle", showsSeparator: false) {
-                TxtTocRuleManagementView()
+            settingLink("高级设置", icon: "slider.horizontal.3", showsSeparator: false) {
+                Form {
+                    Section("正文与目录") {
+                        NavigationLink("替换净化") { ReplaceRuleManagementView() }
+                        NavigationLink("TXT 目录规则") { TxtTocRuleManagementView() }
+                    }
+                    Section("来源与连接") {
+                        NavigationLink("规则订阅") { RuleSubscriptionView() }
+                        NavigationLink("网络设置") { NetworkSettingsView() }
+                    }
+                    Section {
+                        Text("这些选项用于调整规则与连接。正常搜索和阅读无需修改。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .navigationTitle("高级设置")
+                .navigationBarTitleDisplayMode(.inline)
             }
         }
     }
@@ -1597,7 +1604,7 @@ private struct AllBookmarksView: View {
                 }
             }
         }
-        .sheet(item: $editingBookmark) { bookmark in
+        .fullScreenCover(item: $editingBookmark) { bookmark in
             BookmarkEditorView(bookmark: bookmark)
         }
         .fileExporter(

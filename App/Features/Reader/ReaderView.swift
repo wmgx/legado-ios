@@ -41,6 +41,8 @@ struct ReaderView: View {
     @State private var showsContentSearch = false
     @State private var showsReplaceRules = false
     @State private var showsSpeechSettings = false
+    @State private var showsParagraphPlayback = false
+    @State private var followsSpeechPosition = true
     @State private var showsClickActionSettings = false
     @State private var showsContentEditor = false
     @State private var selectionRule: ReplaceRule?
@@ -51,6 +53,7 @@ struct ReaderView: View {
     @State private var showsBackgroundPicker = false
     @State private var showsFontImporter = false
     @State private var fontError: String?
+    @State private var editsParagraphIndent = false
     @State private var readerJumpPosition: Int?
     @State private var contentSearchQuery = ""
     @State private var readerPosition = 0
@@ -58,6 +61,12 @@ struct ReaderView: View {
     @State private var speechPageIndex = 0
     @State private var currentPage = 1
     @State private var totalPages = 1
+    private struct ReturnPoint {
+        let chapter: Int
+        let position: Int
+    }
+    @State private var returnPoint: ReturnPoint?
+    @State private var returnPointGeneration = 0
     private struct ChapterScrub {
         let generation: Int
         var fraction: Double
@@ -155,7 +164,6 @@ struct ReaderView: View {
     @AppStorage("clickActionBottomCenter") private var clickActionBC = 1
     @AppStorage("clickActionBottomRight") private var clickActionBR = 1
 
-
     init(book: Book, chapters: [BookChapter], initialIndex: Int, source: BookSource) {
         _pageAnimation = State(initialValue: book.readConfig?.pageAnim.flatMap { $0 >= 0 ? $0 : nil }
             ?? Self.globalPageAnimation())
@@ -211,7 +219,6 @@ struct ReaderView: View {
             content: readerContent
         ))
     }
-
 
     init(stylePreview: Bool) {
         let book = Book(bookUrl: "demo://reading-style-preview", name: "阅读排版预览", author: "示例正文")
@@ -293,7 +300,7 @@ struct ReaderView: View {
             model.cancelPreloading()
             isAutoReading = false
             UIApplication.shared.isIdleTimerDisabled = false
-            if speech.isSpeaking || speech.isPaused { speech.toggle(text: "") }
+            speech.stop()
             saveProgress(immediate: true)
             ReaderScreenOrientation.restoreApplicationDefault()
             activity.cancelReading(book)
@@ -313,6 +320,38 @@ struct ReaderView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if returnPoint != nil, !showsReaderMenu, !showsTableOfContents, !showsStyleControls {
+                Button(action: returnToPreviousPosition) {
+                    Label("回到刚才", systemImage: "arrow.uturn.backward")
+                        .font(.footnote)
+                        .padding(.horizontal, 12).frame(minHeight: 36)
+                        .background(Capsule().fill(backgroundColor.opacity(0.92)))
+                        .overlay(Capsule().stroke(foregroundColor.opacity(0.2), lineWidth: 0.5))
+                        .foregroundStyle(foregroundColor)
+                        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                }
+                .buttonStyle(.plain)
+                .padding(16)
+                .transition(.opacity)
+                .accessibilityIdentifier("reader.returnPoint")
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: returnPoint != nil)
+        .task(id: returnPointGeneration) {
+            guard returnPoint != nil else { return }
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled else { return }
+            returnPoint = nil
+        }
+        .overlay(alignment: .bottom) {
+            // 浮在正文上，不压缩正文区域，避免显示/隐藏时重新分页。
+            if showsAutoReadControls && !showsReaderMenu && !showsStyleControls {
+                autoReadControls.padding(12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: showsAutoReadControls)
         .overlay { tableOfContentsDrawer }
         .animation(.easeOut(duration: 0.24), value: showsTableOfContents)
         .onChange(of: showsTableOfContents) { shown in
@@ -321,28 +360,22 @@ struct ReaderView: View {
                 Task { await downloads.refresh(book: book) }
             }
         }
-        .sheet(isPresented: $showsDownloads) {
+        .readingSelectionSheet(isPresented: $showsDownloads) {
             if let source = sourceLibrary.sources.first(where: { $0.id == book.origin }) {
                 BookDownloadView(book: book, chapters: model.chapters, source: source, startIndex: model.currentIndex)
-                    .readingFormPresentation()
             }
         }
-        .sheet(isPresented: $showsBookmarks) { bookmarksSheet }
-        .sheet(item: $illustrationChapter) { chapter in
+        .readingSelectionSheet(isPresented: $showsBookmarks) {
+            bookmarksSheet
+        }
+        .fullScreenCover(item: $illustrationChapter) { chapter in
             EPUBIllustrationsView(book: book, chapter: chapter)
         }
         .overlay {
-            if showsStyleControls || showsAutoReadControls {
-                ReadingPreviewPanel(activeSlider: $activeSlider, expanded: showsStyleControls, dismiss: {
-                    if isStylePreview { dismiss() }
-                    else {
-                        showsStyleControls = false
-                        showsAutoReadControls = false
-                    }
-                }) {
-                    if showsStyleControls { styleControls }
-                    else { autoReadControls }
-                }
+            if showsStyleControls {
+                ReadingPreviewPanel(activeSlider: $activeSlider, expanded: true, bottomAnchored: true, dismiss: {
+                    if isStylePreview { dismiss() } else { showsStyleControls = false }
+                }) { styleControls }
             }
         }
         .onChange(of: showsStyleControls) { shown in
@@ -353,8 +386,10 @@ struct ReaderView: View {
             if shown { showsReaderMenu = false }
             else { activeSlider = nil }
         }
-        .sheet(isPresented: $showsContentSearch) { contentSearchSheet }
-        .sheet(item: $sourceSwitchBook) { currentBook in
+        .readingSelectionSheet(isPresented: $showsContentSearch) {
+            contentSearchSheet
+        }
+        .readingSelectionSheet(item: $sourceSwitchBook) { currentBook in
             ReadingNavigationStack {
                 SourceSwitchView(book: currentBook, sources: sourceLibrary.sources) { report, source in
                     Task {
@@ -374,19 +409,18 @@ struct ReaderView: View {
                 }
             }
         }
-        .sheet(isPresented: $showsReplaceRules) {
+        .fullScreenCover(isPresented: $showsReplaceRules) {
             ReadingNavigationStack { ReplaceRuleManagementView() }
         }
-        .sheet(isPresented: $showsSpeechSettings) {
+        .readingSelectionSheet(isPresented: $showsSpeechSettings) {
             ReadingNavigationStack {
                 speechSettings.toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("完成") { showsSpeechSettings = false } }
                 }
             }
-            .readingFormPresentation()
         }
-        .sheet(isPresented: $showsContentEditor) { contentEditor }
-        .sheet(item: $selectionRule, content: selectionRuleEditor)
+        .fullScreenCover(isPresented: $showsContentEditor) { contentEditor }
+        .fullScreenCover(item: $selectionRule, content: selectionRuleEditor)
         .task(id: model.chapterLoadGeneration) {
             guard !isStylePreview else { return }
             let needsInitialPosition = !model.hasLoadedCurrentChapter
@@ -416,6 +450,7 @@ struct ReaderView: View {
             }
             if resumesSpeechAfterChapterLoad, !model.content.isEmpty {
                 resumesSpeechAfterChapterLoad = false
+                configureSpeech()
                 startConfiguredSpeech()
             }
         }
@@ -463,11 +498,10 @@ struct ReaderView: View {
             }
         }
         .onChange(of: speech.currentCharacterPosition) { position in
-            guard speech.isSpeaking || speech.isPaused else { return }
+            guard followsSpeechPosition, speech.isSpeaking || speech.isPaused else { return }
             let position = min(max(position, 0), model.content.utf16.count)
-            readerPosition = position
             readerJumpPosition = nil
-            DispatchQueue.main.async { readerJumpPosition = position }
+            DispatchQueue.main.async { if followsSpeechPosition { readerJumpPosition = position } }
         }
         .onChange(of: ttsTimer) { _ in
             if speech.isSpeaking || speech.isPaused { scheduleSpeechTimer() }
@@ -526,7 +560,6 @@ struct ReaderView: View {
         .environment(\.colorScheme, resolvedStyle.isDark ? .dark : appColorScheme)
         .preference(key: ReaderDarkAppearanceKey.self, value: resolvedStyle.isDark)
     }
-
 
     private var readerCanvas: some View {
         ZStack {
@@ -589,6 +622,7 @@ struct ReaderView: View {
             GeometryReader { geometry in
                 let twoPages = UIDevice.current.userInterfaceIdiom == .pad
                     && geometry.size.width > geometry.size.height
+                    && pageAnimation != 3
                 VStack(spacing: 0) {
                     if headerVisible {
                         readerTipBar(isHeader: true)
@@ -672,6 +706,7 @@ struct ReaderView: View {
                     Task { await model.extendContinuousReading(direction: direction, rules: model.usesReplaceRules ? replaceRules.rules : []) }
                 },
                 onPositionChanged: { index, position in
+                    if followsSpeechPosition, speech.isSpeaking || speech.isPaused, index != model.currentIndex { return }
                     if index != model.currentIndex {
                         saveProgress(immediate: true)
                         model.updateContinuousPosition(chapter: index)
@@ -814,6 +849,17 @@ struct ReaderView: View {
             onPageChanged: pageDidChange,
             onTapAction: handleTapAction,
             onAddPurification: addPurificationRule,
+            onManualNavigation: {
+                returnPoint = nil
+                if speech.isSpeaking || speech.isPaused {
+                    followsSpeechPosition = false
+                    readerJumpPosition = nil
+                }
+            },
+            speechRange: speechParagraphRange,
+            speechIsPaused: speech.isPaused,
+            onSpeakParagraph: paragraphSpeechAction,
+            followingChapterIndex: model.nextReadableIndex,
             tapX1: tapX1, tapX2: tapX2, tapY1: tapY1, tapY2: tapY2, scrollsToTop: scrollsToTop
         )
     }
@@ -894,7 +940,6 @@ struct ReaderView: View {
             || showsTableOfContents
             || showsBookmarks
             || illustrationChapter != nil
-            || showsAutoReadControls
             || showsStyleControls
             || showsContentSearch
             || showsReplaceRules
@@ -902,7 +947,6 @@ struct ReaderView: View {
             || showsClickActionSettings
             || showsContentEditor
     }
-
 
     private func readerTipBar(isHeader: Bool) -> some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -926,6 +970,7 @@ struct ReaderView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
             Text(readerTipText(values[2], date: date))
                 .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityIdentifier(isHeader ? "reader.headerRight" : "reader.footerRight")
         }
         .font(.system(size: 12))
         .foregroundStyle(foregroundColor)
@@ -987,8 +1032,7 @@ struct ReaderView: View {
     }
 
     private var chapterReadingProgress: Double {
-        if pageAnimation != 3 { return chapterPageFraction }
-        return min(max(Double(readerPosition) / Double(max(model.content.utf16.count - 1, 1)), 0), 1)
+        chapterPageFraction
     }
 
     private var chapterProgressBinding: Binding<Double> {
@@ -1000,6 +1044,7 @@ struct ReaderView: View {
 
     private func editChapterProgress(_ editing: Bool) {
         if editing {
+            rememberReturnPoint()
             let paused: Bool? = speech.isSpeaking || speech.isPaused ? speech.isPaused : nil
             let scrub = ChapterScrub(generation: model.chapterLoadGeneration, fraction: chapterReadingProgress, resumeSpeechPaused: paused)
             isAutoReading = false
@@ -1017,7 +1062,7 @@ struct ReaderView: View {
     private func seekChapter(to fraction: Double, resumeSpeechPaused: Bool? = nil) {
         guard !model.content.isEmpty else { return }
         let position = ReaderPositionResolver.chapterPosition(fraction: fraction, text: model.content,
-            pageRanges: pageAnimation == 3 ? [] : readerPageRanges)
+            pageRanges: readerPageRanges)
         readerPosition = position
         if let scrub = chapterScrub {
             guard scrub.generation == model.chapterLoadGeneration else { return }
@@ -1038,7 +1083,6 @@ struct ReaderView: View {
         }
         saveProgress(immediate: true)
     }
-
 
     private var readerTopChrome: some View {
         HStack(spacing: 4) {
@@ -1085,6 +1129,9 @@ struct ReaderView: View {
 
     private var readerMoreMenu: some View {
         Menu {
+            if returnPoint != nil {
+                Button("回到刚才", systemImage: "arrow.uturn.backward", action: returnToPreviousPosition)
+            }
             Button("搜索正文", systemImage: "magnifyingglass") {
                 showsReaderMenu = false
                 showsContentSearch = true
@@ -1099,13 +1146,13 @@ struct ReaderView: View {
                 showsReaderMenu = false
                 showsBookmarks = true
             }
-            Button(isAutoReading ? "停止自动阅读" : "自动阅读", systemImage: isAutoReading ? "stop" : "play") {
-                if isAutoReading {
-                    isAutoReading = false
-                } else {
-                    showsReaderMenu = false
-                    showsAutoReadControls = true
-                }
+            Button(showsParagraphPlayback ? "收起段落播放按钮" : "选段朗读", systemImage: "text.badge.waveform") {
+                showsParagraphPlayback.toggle()
+                showsReaderMenu = false
+            }
+            Button("自动阅读", systemImage: "play") {
+                showsReaderMenu = false
+                showsAutoReadControls = true
             }
             Button("编辑本章正文", systemImage: "square.and.pencil") {
                 editedContent = model.content
@@ -1168,33 +1215,53 @@ struct ReaderView: View {
     }
 
     private var speechPlaybackControls: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 12) {
             if let error = speech.errorMessage {
-                HStack {
-                    Text(error).font(.caption).foregroundStyle(.red).lineLimit(2)
-                    Spacer()
-                    Button("重试朗读") { readerPosition = speech.currentCharacterPosition; toggleSpeech() }
-                    Button { showsSpeechSettings = true } label: { Image(systemName: "slider.horizontal.3") }
-                        .accessibilityLabel("朗读设置")
-                }
+                Text(error).font(.caption).foregroundStyle(.red).lineLimit(2)
+                Button("重试朗读") { readerPosition = speech.currentCharacterPosition; toggleSpeech() }
             } else {
-                HStack(spacing: 18) {
-                    Button { speech.previousSegment() } label: { Image(systemName: "backward.end.fill") }
-                        .accessibilityLabel("朗读上一段")
-                    Button { handleTapAction(13) } label: { Image(systemName: speech.isPaused ? "play.fill" : "pause.fill") }
-                        .accessibilityLabel(speech.isPaused ? "继续朗读" : "暂停朗读")
-                    Button { speech.nextSegment() } label: { Image(systemName: "forward.end.fill") }
-                        .accessibilityLabel("朗读下一段")
-                    if speech.isBuffering { ProgressView().accessibilityLabel("正在准备音频") }
-                    Spacer()
-                    Button { showsSpeechSettings = true } label: { Image(systemName: "slider.horizontal.3") }
-                        .accessibilityLabel("朗读设置")
-                    Button("停止朗读") { toggleSpeech() }
+                Button { handleTapAction(13) } label: {
+                    Image(systemName: speech.isPaused ? "play.fill" : "pause.fill").frame(width: 44, height: 44)
                 }
-                .buttonStyle(.plain)
-                .frame(minHeight: 36)
+                .accessibilityLabel(speech.isPaused ? "继续朗读" : "暂停朗读")
+                .accessibilityIdentifier("reader.speechPause")
+                .accessibilityValue(speech.isBuffering ? "正在准备音频" : String(format: "本章 %.1f%%", Double(speech.currentCharacterPosition) / Double(max(model.content.utf16.count, 1)) * 100))
+                if speech.isBuffering { ProgressView().accessibilityLabel("正在准备音频") }
             }
+            Spacer(minLength: 8)
+            if speech.errorMessage == nil, !followsSpeechPosition {
+                HStack(spacing: 0) {
+                    Button {
+                        followsSpeechPosition = true
+                        readerPosition = speech.currentCharacterPosition
+                        readerJumpPosition = nil
+                        DispatchQueue.main.async { readerJumpPosition = speech.currentCharacterPosition }
+                        showsReaderMenu = false
+                    } label: {
+                        Label("原进度", systemImage: "arrow.uturn.backward")
+                            .padding(.horizontal, 12).frame(height: 44)
+                    }
+                    .accessibilityLabel("回到朗读位置")
+                    .accessibilityIdentifier("reader.returnToSpeech")
+                    Rectangle().fill(readerChromeTint.opacity(0.2)).frame(width: 0.5, height: 16)
+                    Button {
+                        startParagraphSpeech(chapter: model.currentIndex, position: readerPosition)
+                    } label: {
+                        Label("从本页听", systemImage: "headphones")
+                            .padding(.horizontal, 12).frame(height: 44)
+                    }
+                    .accessibilityIdentifier("reader.speechFromPage")
+                }
+                .font(.caption)
+                .background { Capsule().fill(readerChromeTint.opacity(0.08)).padding(.vertical, 5) }
+            }
+            Button { showsSpeechSettings = true } label: {
+                Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("朗读设置")
         }
+        .font(.subheadline)
+        .buttonStyle(.plain)
     }
 
     private var readerToolbarColumns: [GridItem] {
@@ -1362,6 +1429,7 @@ struct ReaderView: View {
         stopSpeechIfNeeded()
         showsReaderMenu = false
         isAutoReading = true
+        showsAutoReadControls = false
     }
 
     private func updateIdleTimer() {
@@ -1377,57 +1445,44 @@ struct ReaderView: View {
         Task { await activity.checkpoint(book) }
     }
 
-
     private var autoReadControls: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 12) {
             HStack {
                 Text("自动阅读").font(.headline)
                 Spacer()
-                Button("继续阅读") { showsAutoReadControls = false }
-            }.padding(.horizontal, 16).frame(minHeight: 48)
-            Divider()
-            Form {
-                Section {
-                    valueSlider("自动翻页速度", value: Binding(
-                        get: { Double(autoReadSpeed) },
-                        set: { autoReadSpeed = max(1, min(Int($0.rounded()), 120)) }
-                    ), range: 1...120, format: { "\(Int($0))s" })
-                } footer: {
-                    Text("数值表示自动阅读一屏所用的秒数，范围 1–120 秒。")
+                Button(isAutoReading ? "暂停" : "开始", systemImage: isAutoReading ? "pause.fill" : "play.fill") {
+                    if isAutoReading { isAutoReading = false } else { startAutoReading() }
                 }
-                Section {
-                    Button("目录", systemImage: "list.bullet") {
-                        showsAutoReadControls = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showsTableOfContents = true }
-                    }
-                    Button("开始自动阅读", systemImage: "play.fill") {
-                        showsAutoReadControls = false
-                        startAutoReading()
-                    }
-                    Button("主菜单", systemImage: "menubar.rectangle") {
-                        showsAutoReadControls = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showsReaderMenu = true }
-                    }
-                    Button("停止自动阅读", systemImage: "stop.fill", role: .destructive) {
-                        isAutoReading = false
-                        showsAutoReadControls = false
-                    }
-                    Button("设置", systemImage: "gearshape") {
-                        showsAutoReadControls = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showsStyleControls = true }
-                    }
+                .frame(minWidth: 64, minHeight: 44)
+                .accessibilityIdentifier("reader.autoToggle")
+                Button("停止", systemImage: "stop.fill", role: .destructive) {
+                    isAutoReading = false
+                    showsAutoReadControls = false
                 }
+                .frame(minWidth: 64, minHeight: 44)
+                .accessibilityIdentifier("reader.autoStop")
             }
-            .readingScrollContentBackgroundHidden()
+            HStack {
+                Text("每屏").font(.subheadline)
+                Slider(value: Binding(get: { Double(autoReadSpeed) }, set: { autoReadSpeed = Int($0.rounded()) }), in: 1...120, step: 1)
+                    .accessibilityLabel("自动翻页速度")
+                Text("\(autoReadSpeed) 秒").monospacedDigit().frame(minWidth: 56)
+            }
         }
-        .background(ReadingTheme.canvas).foregroundStyle(.primary).tint(.primary)
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .frame(maxWidth: 640)
+        .background(ReadingTheme.canvas, in: RoundedRectangle(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).stroke(ReadingTheme.separator, lineWidth: 1) }
+        .foregroundStyle(.primary).tint(.primary)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("reader.autoControls")
     }
 
 
     private var styleControls: some View {
         VStack(spacing: 0) {
             HStack {
-                Button("恢复默认值") { restoreCurrentStyleDefaults() }
+                Button("重置本分类") { restoreCurrentStyleDefaults() }
                     .accessibilityHint("恢复当前分类的默认设置")
                 Spacer()
                 Text("阅读设置").font(.headline)
@@ -1458,7 +1513,6 @@ struct ReaderView: View {
                     case 1: marginStyleSections
                     case 2:
                         backgroundStyleSection
-                        Section("正文") { Toggle("两端对齐", isOn: $fullJustify) }
                         screenStyleSection
                     default: otherStyleSections
                     }
@@ -1505,6 +1559,8 @@ struct ReaderView: View {
             lineSpacing = 12
             paragraphSpacing = 2
             paragraphIndent = "　　"
+            editsParagraphIndent = false
+            fullJustify = true
             fontWeight = 0
             fontPath = ""
             titleMode = 0
@@ -1540,7 +1596,6 @@ struct ReaderView: View {
             previousDayTheme = "wechat"
             useBackgroundImage = false
             backgroundError = nil
-            fullJustify = true
             screenOrientation = "0"
             keepScreenOn = false
             hideHomeIndicator = false
@@ -1554,22 +1609,37 @@ struct ReaderView: View {
     @ViewBuilder private var typographyStyleSections: some View {
         Section("字号与间距") {
             valueSlider("字号", value: $fontSize, range: 5...50, format: { "\(Int($0))" })
-            valueSlider("字间距", value: $letterSpacing, range: -0.5...0.5, step: 0.01, format: { String(format: "%.2f", $0) })
             valueSlider("行间距", value: $lineSpacing, range: 0...50, format: { "\(Int($0))" })
-            valueSlider("段距", value: $paragraphSpacing, range: 0...50, format: { String(format: "%.1f", $0) })
         }
         Section {
             DisclosureGroup("字体与段落") {
+                valueSlider("字间距", value: $letterSpacing, range: -0.5...0.5, step: 0.01, format: { "\(Int(($0 * 100).rounded()))%" })
+                valueSlider("段距", value: $paragraphSpacing, range: 0...50, format: { "\(Int($0)) pt" })
+                Text("字间距按字号的百分比调整；行距、段距和边距使用 pt。")
+                    .font(.caption).foregroundStyle(.secondary)
                 Picker("字重", selection: $fontWeight) {
                     Text("正常").tag(0)
                     Text("粗体").tag(1)
                     Text("细体").tag(2)
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("段落缩进")
-                    TextField("请输入缩进字符", text: $paragraphIndent)
-                        .textInputAutocapitalization(.never)
-                        .accessibilityLabel("段落缩进字符")
+                    Picker("段首缩进", selection: Binding(
+                        get: { editsParagraphIndent || !["", "　　"].contains(paragraphIndent) ? 2 : paragraphIndent.isEmpty ? 0 : 1 },
+                        set: { value in
+                            editsParagraphIndent = value == 2
+                            if value == 0 { paragraphIndent = "" }
+                            else if value == 1 { paragraphIndent = "　　" }
+                        }
+                    )) {
+                        Text("不缩进").tag(0)
+                        Text("两字").tag(1)
+                        Text("自定义").tag(2)
+                    }
+                    if editsParagraphIndent || !["", "　　"].contains(paragraphIndent) {
+                        TextField("请输入缩进字符", text: $paragraphIndent)
+                            .textInputAutocapitalization(.never)
+                            .accessibilityLabel("段落缩进字符")
+                    }
                     Text("控制每段开头的缩进，默认两个全角空格；清空后不缩进。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -1612,10 +1682,17 @@ struct ReaderView: View {
 
     @ViewBuilder private var marginStyleSections: some View {
         Section("正文边距") {
-            valueSlider("左边距", value: $paddingLeft, range: 0...100, marginID: "正文左边距", format: { "\(Int($0))" })
-            valueSlider("右边距", value: $paddingRight, range: 0...100, marginID: "正文右边距", format: { "\(Int($0))" })
-            valueSlider("上边距", value: $paddingTop, range: 0...100, marginID: "正文上边距", format: { "\(Int($0))" })
-            valueSlider("下边距", value: $paddingBottom, range: 0...100, marginID: "正文下边距", format: { "\(Int($0))" })
+            // 同步平移左右边距，保留两边原有差值，不悄悄把右边距改成和左边一样。
+            valueSlider("左右边距", value: Binding(get: { paddingLeft }, set: { value in
+                paddingRight = min(max(paddingRight + value - paddingLeft, 0), 100)
+                paddingLeft = value
+            }), range: 0...100, marginID: "正文左边距", format: { "\(Int($0)) pt" })
+            DisclosureGroup("分别调整四边") {
+                valueSlider("左边距", value: $paddingLeft, range: 0...100, marginID: "正文左边距", format: { "\(Int($0)) pt" })
+                valueSlider("右边距", value: $paddingRight, range: 0...100, marginID: "正文右边距", format: { "\(Int($0)) pt" })
+                valueSlider("上边距", value: $paddingTop, range: 0...100, marginID: "正文上边距", format: { "\(Int($0)) pt" })
+                valueSlider("下边距", value: $paddingBottom, range: 0...100, marginID: "正文下边距", format: { "\(Int($0)) pt" })
+            }
         }
         Section("页眉页脚") {
             DisclosureGroup("页眉") {
@@ -1727,7 +1804,7 @@ struct ReaderView: View {
     }
 
     @ViewBuilder private var otherStyleSections: some View {
-        Section("翻页动画") {
+        Section("翻页与滚动") {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(Self.pageAnimationChoices, id: \.0) { choice in
@@ -1844,7 +1921,6 @@ struct ReaderView: View {
         }
     }
 
-
     private var clickActions: [Int] {
         // Keep persisted action IDs stable; the removed sync action becomes a no-op.
         [clickActionTL, clickActionTC, clickActionTR, clickActionML, 0, clickActionMR, clickActionBL, clickActionBC, clickActionBR]
@@ -1887,7 +1963,10 @@ struct ReaderView: View {
             return
         }
         switch action {
-        case 0: showsReaderMenu.toggle()
+        case 0:
+            // 自动阅读中点中间只呼出/收起自动阅读控制条，不打断阅读。
+            if isAutoReading || showsAutoReadControls { showsAutoReadControls.toggle() }
+            else { showsReaderMenu.toggle() }
         case 3: if model.canGoNext { moveChapter(1) }
         case 4: if model.canGoPrevious { moveChapter(-1) }
         case 5: speech.previousSegment()
@@ -1923,7 +2002,6 @@ struct ReaderView: View {
         default: break
         }
     }
-
 
     @ViewBuilder private var screenStyleSection: some View {
                 Section("屏幕") {
@@ -2045,7 +2123,6 @@ struct ReaderView: View {
             }
         }
     }
-
 
     private var tableOfContentsDrawer: some View {
         GeometryReader { geometry in
@@ -2212,6 +2289,7 @@ struct ReaderView: View {
                 } else {
                     List(contentSearchResults) { paragraph in
                         Button {
+                            rememberReturnPoint()
                             readerPosition = paragraph.id
                             readerJumpPosition = nil
                             DispatchQueue.main.async { readerJumpPosition = paragraph.id }
@@ -2227,7 +2305,7 @@ struct ReaderView: View {
             }
             .navigationTitle("正文搜索")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $contentSearchQuery, prompt: "搜索本章")
+            .readingSearchable(text: $contentSearchQuery, prompt: "搜索本章")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { showsContentSearch = false }
@@ -2264,7 +2342,6 @@ struct ReaderView: View {
         let filtered = query.isEmpty ? eligible : eligible.filter { $0.title.localizedCaseInsensitiveContains(query) }
         return tocDescending ? Array(filtered.reversed()) : filtered
     }
-
 
     private var bookmarksSheet: some View {
         ReadingNavigationStack {
@@ -2338,6 +2415,33 @@ struct ReaderView: View {
         showsBookmarks = false
     }
 
+    /// 只在拖进度条、正文搜索这类"临时跳过去看看"的操作后记录；目录和书签属于明确跳转，不提供返回。
+    private func rememberReturnPoint() {
+        if returnPoint == nil {
+            returnPoint = .init(chapter: model.currentIndex, position: readerPosition)
+        }
+        returnPointGeneration &+= 1
+    }
+
+    private func returnToPreviousPosition() {
+        guard let point = returnPoint, model.chapters.indices.contains(point.chapter) else { return }
+        returnPoint = nil
+        stopSpeechIfNeeded()
+        pendingChapter = nil
+        saveProgress(immediate: true)
+        showsReaderMenu = false
+        if point.chapter == model.currentIndex, model.hasLoadedCurrentChapter {
+            readerPosition = point.position
+            readerJumpPosition = nil
+            DispatchQueue.main.async { readerJumpPosition = point.position }
+        } else {
+            spreadStarts[point.chapter] = point.position
+            previousSpreads[point.chapter] = nil
+            model.select(index: point.chapter, position: point.position)
+            readerPosition = point.position
+            readerJumpPosition = nil
+        }
+    }
 
     private func saveProgress(immediate: Bool = false) {
         guard !isStylePreview else { return }
@@ -2356,10 +2460,9 @@ struct ReaderView: View {
         }
     }
 
-
     private func stopSpeechIfNeeded() {
         speechStartGeneration &+= 1
-        if speech.isSpeaking || speech.isPaused { speech.toggle(text: "") }
+        speech.stop()
     }
 
     private func restartSpeechAfterReaderLayoutChange() {
@@ -2379,12 +2482,56 @@ struct ReaderView: View {
         if speech.isSpeaking || speech.isPaused {
             speechStartGeneration &+= 1
             speech.stop()
+            showsParagraphPlayback = false
             speechTimerTask?.cancel()
             speechTimerRemaining = 0
             return
         }
+        showsParagraphPlayback = true
+        followsSpeechPosition = true
         scheduleSpeechTimer()
         startConfiguredSpeech()
+    }
+
+    private var speechParagraphRange: NSRange? {
+        guard speech.currentRange != nil, speech.isSpeaking || speech.isPaused, !model.content.isEmpty else { return nil }
+        let source = model.content as NSString
+        return source.paragraphRange(for: NSRange(location: min(max(speech.currentCharacterPosition, 0), source.length - 1), length: 0))
+    }
+
+    private var paragraphSpeechAction: ((Int, Int) -> Void)? {
+        guard showsParagraphPlayback else { return nil }
+        return { chapter, position in
+            if chapter == model.currentIndex, speechParagraphRange?.location == position {
+                handleTapAction(13)
+            } else {
+                startParagraphSpeech(chapter: chapter, position: position)
+            }
+        }
+    }
+
+    private func startParagraphSpeech(chapter: Int, position: Int) {
+        stopSpeechIfNeeded()
+        followsSpeechPosition = true
+        showsParagraphPlayback = true
+        showsReaderMenu = false
+        isAutoReading = false
+        let generation = speechStartGeneration
+        Task {
+            await loadHTTPEngines()
+            guard generation == speechStartGeneration else { return }
+            scheduleSpeechTimer()
+            if chapter != model.currentIndex {
+                saveProgress(immediate: true)
+                resumesSpeechAfterChapterLoad = true
+                readerJumpPosition = nil
+                model.select(index: chapter, position: position)
+            } else {
+                readerPosition = position
+                configureSpeech()
+                startConfiguredSpeech()
+            }
+        }
     }
 
     private func startConfiguredSpeech(startsPaused: Bool = false) {
@@ -2475,7 +2622,7 @@ struct ReaderView: View {
                 rules: model.usesReplaceRules ? replaceRules.rules : []
             ), selectedHTTPEngine?.id == engine.id, generation == speechStartGeneration,
                chapter == model.chapterLoadGeneration, speech.isSpeaking || speech.isPaused else { return }
-            speech.prefetchHTTP(engine: engine, text: content, limit: 10)
+            speech.prefetchHTTP(engine: engine, text: content)
         }
     }
 

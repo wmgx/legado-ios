@@ -21,13 +21,17 @@ private final class CacheManagementModel: ObservableObject {
         } catch { errorMessage = error.localizedDescription }
     }
 
-    func clear() async {
+    func clear(temporaryOnly: Bool) async {
         isWorking = true
         defer { isWorking = false }
-        BookDownloadModel.shared.pauseAll()
         do {
-            try await cache.removeAll()
-            BookDownloadModel.shared.reset()
+            if temporaryOnly {
+                try await cache.removeTemporaryCache()
+            } else {
+                BookDownloadModel.shared.pauseAll()
+                try await cache.removeAll()
+                BookDownloadModel.shared.reset()
+            }
             await load()
         } catch { errorMessage = error.localizedDescription }
     }
@@ -36,6 +40,7 @@ private final class CacheManagementModel: ObservableObject {
 struct CacheManagementView: View {
     @StateObject private var model = CacheManagementModel()
     @State private var confirmsClear = false
+    @State private var temporaryOnly = true
     @State private var settings = ApplicationSettingsStore.shared.settings
 
     var body: some View {
@@ -65,15 +70,24 @@ struct CacheManagementView: View {
                 NavigationLink("存储维护") { StorageMaintenanceView() }
             }
             Section {
-                Button("清空下载和缓存", role: .destructive) { confirmsClear = true }
+                Button("仅清理临时缓存") { temporaryOnly = true; confirmsClear = true }
+                    .disabled(model.entries <= model.downloadedEntries || model.isWorking)
+                Button("清空下载和缓存", role: .destructive) { temporaryOnly = false; confirmsClear = true }
                     .disabled(model.entries == 0 || model.isWorking)
-                    .confirmationDialog("清空下载和缓存？", isPresented: $confirmsClear, titleVisibility: .visible) {
-                        Button("清空", role: .destructive) { Task { await model.clear() } }
-                        Button("取消", role: .cancel) {}
-                    } message: { Text("网络正文需要重新下载，本地导入的文件会保留。") }
+            } footer: {
+                Text("仅清理临时缓存会保留主动下载的章节，继续阅读时会按需重新缓存。")
             }
+
         }
         .navigationTitle("存储空间")
+        .confirmationDialog(temporaryOnly ? "仅清理临时缓存？" : "清空下载和缓存？", isPresented: $confirmsClear, titleVisibility: .visible) {
+            Button(temporaryOnly ? "清理临时缓存" : "清空", role: .destructive) {
+                Task { await model.clear(temporaryOnly: temporaryOnly) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(temporaryOnly ? "已下载章节、本地文件和阅读进度会保留。" : "离线下载也会被删除，网络正文需要重新下载。本地文件与阅读进度会保留。")
+        }
         .task { await model.load() }
         .overlay { if model.isWorking { ProgressView() } }
         .alert("存储操作失败", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {

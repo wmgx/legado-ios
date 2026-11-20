@@ -68,7 +68,7 @@ struct ReplaceRuleManagementView: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle("净化规则")
-        .searchable(text: $query, prompt: "名称、匹配内容或分组")
+        .readingSearchable(text: $query, prompt: "名称、匹配内容或分组")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { EditButton().disabled(library.rules.isEmpty || group != nil || !query.isEmpty) }
             ToolbarItem(placement: .primaryAction) {
@@ -81,7 +81,7 @@ struct ReplaceRuleManagementView: View {
                 }
             }
         }
-        .sheet(item: $editingRule) { ReplaceRuleEditorView(rule: $0, startsWithTest: startsWithTest).environmentObject(library) }
+        .fullScreenCover(item: $editingRule) { ReplaceRuleEditorView(rule: $0, startsWithTest: startsWithTest).environmentObject(library) }
         .sheet(isPresented: $showsQRImporter) { QRCodeImportView { value in Task { await library.importText(value) } } }
         .sheet(isPresented: $showsTextImporter) { ReplaceRuleTextImportView().environmentObject(library) }
         .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in

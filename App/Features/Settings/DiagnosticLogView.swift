@@ -51,7 +51,7 @@ struct DiagnosticLogView: View {
         }
         .navigationTitle("日志与诊断")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "搜索内容或分类")
+        .readingSearchable(text: $query, prompt: "搜索内容或分类")
         .task { reload() }
         .refreshable { reload() }
         .toolbar {

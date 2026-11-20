@@ -100,7 +100,7 @@ struct LocalBookDetailView: View {
             }
         }
         .task { await model.load(book: book) }
-        .sheet(isPresented: $showsTableOfContents) {
+        .readingSelectionSheet(isPresented: $showsTableOfContents) {
             LocalBookTableOfContentsView(book: book, chapters: model.chapters)
         }
         .confirmationDialog("从书架移除《\(book.name)》？", isPresented: $showsRemoveConfirmation) {
@@ -142,7 +142,7 @@ private struct LocalBookTableOfContentsView: View {
                     }
                 }
             }
-            .searchable(text: $query, prompt: "搜索目录")
+            .readingSearchable(text: $query, prompt: "搜索目录")
             .navigationTitle("目录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -10,7 +10,6 @@ struct ReadingStatisticsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                ReadingPageHeader(title: "阅读统计") { EmptyView() }
                 VStack(spacing: 16) {
                     todayCard
                     overviewGrid
@@ -18,11 +17,12 @@ struct ReadingStatisticsView: View {
                     historyLink
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, 32)
-            }
+                .padding(.vertical, 20)
+            }.frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
         .background(ReadingTheme.canvas)
-        .navigationBarHidden(true)
+        .navigationTitle("阅读统计")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var todayCard: some View {
@@ -128,7 +128,7 @@ struct ReadingStatisticsView: View {
                     Image(systemName: "clock.arrow.circlepath").font(.title3)
                     Text("阅读记录").font(.subheadline.weight(.medium))
                     Spacer()
-                    Image(systemName: "arrow.up.right").font(.subheadline)
+                    Image(systemName: "chevron.right").font(.subheadline)
                 }
                 .foregroundStyle(ReadingTheme.accent)
                 .frame(minHeight: 24)

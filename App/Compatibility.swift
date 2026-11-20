@@ -409,6 +409,28 @@ extension View {
     }
 
     @ViewBuilder
+    func readingSelectionSheet<Selection: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Selection) -> some View {
+        // 选择类页面：iPad 为表单弹窗；iPhone 为可下滑关闭的大面板，选完即走，不占用全屏。
+        sheet(isPresented: isPresented) { content().readingModalPresentation() }
+    }
+
+    @ViewBuilder
+    func readingSelectionSheet<Item: Identifiable, Selection: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Selection) -> some View {
+        sheet(item: item) { content($0).readingModalPresentation() }
+    }
+
+    @ViewBuilder
+    func readingModalPresentation() -> some View {
+        if #available(iOS 18.0, *), !ReadingCompatibility.usesLegacyUI {
+            presentationSizing(.form).presentationDetents([.large]).presentationDragIndicator(.visible)
+        } else if #available(iOS 16.0, *), !ReadingCompatibility.usesLegacyUI {
+            presentationDetents([.large]).presentationDragIndicator(.visible)
+        } else {
+            readingPresentationDetents([.large])
+        }
+    }
+
+    @ViewBuilder
     func readingFormPresentation() -> some View {
         if #available(iOS 18.0, *), !ReadingCompatibility.usesLegacyUI {
             presentationSizing(.page).presentationDetents([.large])
