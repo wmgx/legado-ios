@@ -32,10 +32,8 @@ extension ReaderView {
         showsParagraphPlayback = false
         followsSpeechPosition = false
         resumesSpeechAfterChapterLoad = false
-        speechTimerTask?.cancel()
-        speechTimerTask = nil
-        speechTimerRemaining = 0
-        sleepTimerMinutes = 0
+        setSpeechTimer(nil)
+        showsSpeechTimer = false
     }
 
     func restartSpeechAfterReaderLayoutChange() {
@@ -58,26 +56,255 @@ extension ReaderView {
         }
         showsParagraphPlayback = true
         followsSpeechPosition = true
-        scheduleSpeechTimer()
         startConfiguredSpeech()
     }
 
-    var sleepTimerMenu: some View {
-        Menu {
-            Picker("定时停止", selection: $sleepTimerMinutes) {
-                Text("不定时").tag(0)
-                ForEach([15, 30, 45, 60, 90], id: \.self) { Text("\($0) 分钟后停止").tag($0) }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: sleepTimerMinutes > 0 ? "moon.fill" : "moon")
-                if speechTimerRemaining > 0 { Text("\(speechTimerRemaining) 分").monospacedDigit() }
-            }
-            .frame(minWidth: 44, minHeight: 44)
+    var speechTimerLabel: String {
+        guard let speechTimer else { return "定时" }
+        if speechTimer.stopsAfterChapter || speechTimer.chaptersLeft == 1 { return "本章后" }
+        if let chapters = speechTimer.chaptersLeft { return "剩\(chapters)章" }
+        let seconds = speechTimer.secondsLeft
+        if seconds >= 3600 {
+            return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
         }
-        .accessibilityLabel("定时停止")
-        .accessibilityValue(speechTimerRemaining > 0 ? "还剩 \(speechTimerRemaining) 分钟" : "未开启")
+        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+
+    var sleepTimerButton: some View {
+        Button {
+            showsCustomSpeechTimer = false
+            speechTimerDrag = 0
+            showsSpeechTimer = true
+        } label: {
+            let active = speechTimer != nil
+            VStack(spacing: 2) {
+                Image(systemName: "timer")
+                    .font(.system(size: 19, weight: active ? .semibold : .regular))
+                Text(speechTimerLabel)
+                    .font(.system(size: 11, weight: active ? .semibold : .regular).monospacedDigit())
+            }
+            .foregroundStyle(active ? .primary : .secondary)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 52, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("定时关闭")
+        .accessibilityValue(speechTimer == nil ? "未开启" : speechTimerLabel)
         .accessibilityIdentifier("reader.sleepTimer")
+    }
+
+    var speechTimerAnimation: Animation { .spring(response: 0.3, dampingFraction: 0.9) }
+
+    var speechTimerIsDark: Bool { resolvedStyle.id == "night" || appColorScheme == .dark }
+
+    var speechTimerOverlay: some View {
+        ZStack(alignment: .bottom) {
+            if showsSpeechTimer {
+                Color.black.opacity(0.4)
+                    .ignoresSafeArea()
+                    .onTapGesture { showsSpeechTimer = false }
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                VStack(spacing: 0) {
+                    if showsCustomSpeechTimer {
+                        speechTimerCustomPanel.transition(.opacity)
+                    } else {
+                        speechTimerMainPanel.transition(.opacity)
+                    }
+                }
+                .padding(.bottom, 16)
+                .frame(maxWidth: horizontalSizeClass == .regular ? 520 : .infinity)
+                .background {
+                    RoundedRectangle(cornerRadius: 20)
+                        .fill(Color(uiColor: speechTimerIsDark ? .secondarySystemBackground : .systemBackground))
+                        .padding(.bottom, -20)
+                        .ignoresSafeArea(edges: .bottom)
+                }
+                .contentShape(Rectangle())
+                .simultaneousGesture(DragGesture(coordinateSpace: .named("speechTimerPanel"))
+                    .onChanged { value in
+                        // The wheel owns vertical gestures in its 180-point viewport.
+                        let startY = value.startLocation.y
+                        guard !showsCustomSpeechTimer || startY < 56 || startY >= 236 else { return }
+                        speechTimerDrag = max(0, value.translation.height)
+                    }
+                    .onEnded { _ in
+                        withAnimation(speechTimerAnimation) {
+                            if speechTimerDrag > 80 { showsSpeechTimer = false }
+                            speechTimerDrag = 0
+                        }
+                    })
+                .coordinateSpace(name: "speechTimerPanel")
+                .offset(y: speechTimerDrag)
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
+                .accessibilityAction(.escape) { showsSpeechTimer = false }
+                .transition(.move(edge: .bottom))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .ignoresSafeArea(.container, edges: .horizontal)
+        .animation(speechTimerAnimation, value: showsSpeechTimer)
+        .animation(speechTimerAnimation, value: showsCustomSpeechTimer)
+    }
+
+    func speechTimerTitleBar(custom: Bool) -> some View {
+        ZStack {
+            Text(custom ? "自定义时长" : "定时关闭")
+                .font(.system(size: 17, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Button {
+                    if custom { showsCustomSpeechTimer = false }
+                    else { showsSpeechTimer = false }
+                } label: {
+                    Image(systemName: custom ? "chevron.left" : "chevron.down")
+                        .font(.system(size: 17, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(custom ? "返回" : "关闭面板")
+                Spacer()
+                if custom {
+                    Button("确定") {
+                        lastCustomSpeechTimerMinutes = customSpeechTimerMinutes
+                        selectSpeechTimer(.customMinutes(customSpeechTimerMinutes))
+                    }
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(minHeight: 44)
+                    .padding(.trailing, 8)
+                } else {
+                    Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 8)
+            .buttonStyle(.plain)
+        }
+        .frame(height: 56)
+    }
+
+    var speechTimerStatus: String {
+        if speechTimer?.stopsAfterChapter == true || speechTimer?.chaptersLeft == 1 {
+            return "本章结束后停止"
+        }
+        if let chapters = speechTimer?.chaptersLeft { return "再播 \(chapters) 章后停止" }
+        return speechTimerFinishChapter ? "\(speechTimerLabel) 后读完当前章停止" : "将在 \(speechTimerLabel) 后停止"
+    }
+
+    var speechTimerMainPanel: some View {
+        let selectedCustomMinutes: Int? = {
+            if case .customMinutes(let minutes) = speechTimer?.selection { return minutes }
+            return nil
+        }()
+        return VStack(spacing: 0) {
+            speechTimerTitleBar(custom: false)
+            VStack(alignment: .leading, spacing: 0) {
+                if speechTimer != nil {
+                    HStack {
+                        Text(speechTimerStatus).foregroundStyle(.secondary).monospacedDigit()
+                        Spacer()
+                        Button("关闭定时") { selectSpeechTimer(nil) }
+                            .foregroundStyle(Color.red)
+                            .buttonStyle(.plain)
+                    }
+                    .font(.system(size: 14))
+                    .frame(height: 36)
+                }
+                Text("按章节")
+                    .font(.system(size: 17, weight: .semibold))
+                    .padding(.top, 8)
+                HStack(spacing: 12) {
+                    speechTimerOption("播完本章", selection: .chapters(1))
+                    speechTimerOption("播完3章", selection: .chapters(3))
+                    speechTimerOption("播完5章", selection: .chapters(5))
+                }
+                .padding(.top, 12)
+                HStack {
+                    Text("按时间").font(.system(size: 17, weight: .semibold))
+                    Spacer()
+                    Button {
+                        speechTimerFinishChapter.toggle()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: speechTimerFinishChapter ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 18))
+                                .foregroundStyle(speechTimerFinishChapter ? .primary : .secondary)
+                            Text("播完整章").font(.system(size: 15))
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("播完整章")
+                    .accessibilityAddTraits(speechTimerFinishChapter ? .isSelected : [])
+                }
+                .padding(.top, 28)
+                HStack(spacing: 10) {
+                    ForEach([10, 30, 60, 90], id: \.self) { minutes in
+                        speechTimerOption("\(minutes)分钟", selection: .minutes(minutes))
+                    }
+                }
+                .padding(.top, 12)
+                Button {
+                    customSpeechTimerMinutes = lastCustomSpeechTimerMinutes
+                    showsCustomSpeechTimer = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(selectedCustomMinutes.map { "自定义时长 · \($0)分钟" } ?? "自定义时长")
+                            .font(.system(size: 16, weight: selectedCustomMinutes == nil ? .regular : .semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 24)
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+
+    var speechTimerCustomPanel: some View {
+        VStack(spacing: 0) {
+            speechTimerTitleBar(custom: true)
+            Picker("自定义时长", selection: $customSpeechTimerMinutes) {
+                ForEach(Array(stride(from: 5, through: 180, by: 5)), id: \.self) { minutes in
+                    Text("\(minutes) 分钟").tag(minutes)
+                }
+            }
+            .pickerStyle(.wheel)
+            .frame(height: 180)
+            .clipped()
+            Text(speechTimerFinishChapter ? "时间到后读完当前章再停止" : "时间到后停止朗读")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    func speechTimerOption(_ title: String, selection: ReaderSpeechTimer.Selection) -> some View {
+        let selected = speechTimer?.selection == selection
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            selectSpeechTimer(selection)
+        } label: {
+            Text(title)
+                .font(.system(size: 16, weight: selected ? .semibold : .regular))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46)
+                .background(Color(uiColor: speechTimerIsDark ? .tertiarySystemBackground : .secondarySystemBackground),
+                            in: Capsule())
+                .overlay {
+                    if selected { Capsule().strokeBorder(Color.primary, lineWidth: 1.5) }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     var speechParagraphRange: NSRange? {
@@ -107,7 +334,6 @@ extension ReaderView {
         Task {
             await loadHTTPEngines()
             guard generation == speechStartGeneration else { return }
-            scheduleSpeechTimer()
             if chapter != model.currentIndex {
                 saveProgress(immediate: true)
                 resumesSpeechAfterChapterLoad = true
@@ -218,7 +444,8 @@ extension ReaderView {
 
     func continueSpeechToNextChapter() {
         pendingChapter = nil
-        guard model.canGoNext else {
+        let timerFinished = speechTimer?.chapterFinished(now: Date(), finishChapter: speechTimerFinishChapter) == true
+        guard !timerFinished, model.canGoNext else {
             stopSpeechIfNeeded()
             return
         }
@@ -245,24 +472,33 @@ extension ReaderView {
         readerPosition = model.requestedPosition
     }
 
-    func scheduleSpeechTimer() {
+    func selectSpeechTimer(_ selection: ReaderSpeechTimer.Selection?) {
+        setSpeechTimer(selection)
+        showsSpeechTimer = false
+    }
+
+    func setSpeechTimer(_ selection: ReaderSpeechTimer.Selection?) {
         speechTimerTask?.cancel()
-        speechTimerRemaining = sleepTimerMinutes
-        guard speechTimerRemaining > 0 else { return }
+        speechTimerTask = nil
+        speechTimer = selection.map { ReaderSpeechTimer($0, now: Date(), running: !speech.isPaused && chapterScrub == nil) }
+        guard let speechTimer, speechTimer.chaptersLeft == nil else { return }
         speechTimerTask = Task { @MainActor in
             do {
-                while speechTimerRemaining > 0 {
-                    try await Task.sleep(nanoseconds: 60 * 1_000_000_000)
-                    if !speech.isSpeaking && !speech.isPaused && !resumesSpeechAfterChapterLoad && chapterScrub?.resumeSpeechPaused == nil {
-                        speechTimerRemaining = 0
-                        break
-                    }
-                    if !speech.isPaused, chapterScrub == nil { speechTimerRemaining -= 1 }
-                    if speechTimerRemaining == 0 {
-                        stopSpeechIfNeeded()
-                    }
+                while !Task.isCancelled {
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                    updateSpeechTimer()
                 }
             } catch { }
+        }
+    }
+
+    func updateSpeechTimer() {
+        guard var timer = speechTimer else { return }
+        if timer.update(now: Date(), running: !speech.isPaused && chapterScrub == nil,
+                        finishChapter: speechTimerFinishChapter) {
+            stopSpeechIfNeeded()
+        } else if timer != speechTimer {
+            speechTimer = timer
         }
     }
 

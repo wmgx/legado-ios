@@ -182,7 +182,7 @@ extension ReaderView {
                 .font(.caption)
                 .background { Capsule().fill(readerChromeTint.opacity(0.08)).padding(.vertical, 5) }
             }
-            sleepTimerMenu
+            sleepTimerButton
             Button { showsSpeechSettings = true } label: {
                 Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
             }

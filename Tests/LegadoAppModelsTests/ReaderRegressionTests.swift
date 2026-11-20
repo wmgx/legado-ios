@@ -5,6 +5,41 @@ import LegadoCore
 
 @MainActor
 struct ReaderRegressionTests {
+    @Test func speechTimerUsesDeadlineAndFreezesWhilePaused() {
+        let start = Date(timeIntervalSince1970: 0)
+        var timer = ReaderSpeechTimer(.minutes(10), now: start, running: true)
+        let stoppedOnPause = timer.update(now: start.addingTimeInterval(40.5), running: false, finishChapter: false)
+        #expect(!stoppedOnPause)
+        #expect(timer.secondsLeft == 560)
+        let stoppedOnResume = timer.update(now: start.addingTimeInterval(120), running: true, finishChapter: false)
+        #expect(!stoppedOnResume)
+        let stoppedEarly = timer.update(now: start.addingTimeInterval(679), running: true, finishChapter: false)
+        #expect(!stoppedEarly)
+        #expect(timer.secondsLeft == 1)
+        let stoppedAtDeadline = timer.update(now: start.addingTimeInterval(680), running: true, finishChapter: false)
+        #expect(stoppedAtDeadline)
+    }
+
+    @Test func speechTimerStopsAtTheSelectedChapterBoundary() {
+        let start = Date(timeIntervalSince1970: 0)
+        var timer = ReaderSpeechTimer(.chapters(3), now: start, running: true)
+        let stoppedAfterFirst = timer.chapterFinished(now: start, finishChapter: false)
+        #expect(!stoppedAfterFirst)
+        #expect(timer.chaptersLeft == 2)
+        let stoppedAfterSecond = timer.chapterFinished(now: start, finishChapter: false)
+        #expect(!stoppedAfterSecond)
+        let stoppedAfterThird = timer.chapterFinished(now: start, finishChapter: false)
+        #expect(stoppedAfterThird)
+
+        timer = ReaderSpeechTimer(.customMinutes(1), now: start, running: true)
+        let deadline = start.addingTimeInterval(60)
+        let stoppedAtDeadline = timer.update(now: deadline, running: true, finishChapter: true)
+        #expect(!stoppedAtDeadline)
+        #expect(timer.stopsAfterChapter)
+        let stoppedAtChapterEnd = timer.chapterFinished(now: deadline.addingTimeInterval(30), finishChapter: true)
+        #expect(stoppedAtChapterEnd)
+    }
+
     @Test func downloadsTrackFailuresAndRetryOnlyUnfinishedChapters() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

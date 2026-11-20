@@ -11,6 +11,7 @@ struct ReaderView: View {
     @Environment(\.scenePhase) var scenePhase
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @Environment(\.colorScheme) var appColorScheme
+    @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @EnvironmentObject var library: BookLibraryModel
     @EnvironmentObject var sourceLibrary: SourceLibraryModel
     @EnvironmentObject var replaceRules: ReplaceRuleLibraryModel
@@ -89,7 +90,6 @@ struct ReaderView: View {
     @State var progressSaveTask: Task<Void, Never>?
     @State var progressSaveGeneration = 0
     @State var speechStartGeneration = 0
-    @State var speechTimerRemaining = 0
     @State var isSavingBookmark = false
     @ScaledMetric(relativeTo: .body) var toolbarIconSize = 21
     @AppStorage("textSize") var fontSize = 20.0
@@ -140,7 +140,13 @@ struct ReaderView: View {
     @AppStorage("pauseReadAloudWhilePhoneCalls") var pauseReadAloudWhilePhoneCalls = false
     @AppStorage("mediaButtonPerNext") var mediaButtonPerNext = false
     /// 睡眠定时只对本次朗读生效，不持久化：默认不定时，在朗读控制条上按需开启。
-    @State var sleepTimerMinutes = 0
+    @State var speechTimer: ReaderSpeechTimer?
+    @State var showsSpeechTimer = false
+    @State var showsCustomSpeechTimer = false
+    @State var speechTimerDrag: CGFloat = 0
+    @State var customSpeechTimerMinutes = 45
+    @AppStorage("lastCustomSpeechTimerMinutes") var lastCustomSpeechTimerMinutes = 45
+    @AppStorage("speechTimerFinishChapter") var speechTimerFinishChapter = false
     @AppStorage("readerFullJustify") var fullJustify = true
     @AppStorage("readerKeepScreenOn") var keepScreenOn = false
     @AppStorage("readerTapX1") var tapX1 = 1.0 / 3
@@ -508,9 +514,8 @@ struct ReaderView: View {
                 if followsSpeechPosition, speechStartGeneration == generation { readerJumpPosition = position }
             }
         }
-        .onChange(of: sleepTimerMinutes) { _ in
-            if speech.isSpeaking || speech.isPaused { scheduleSpeechTimer() }
-        }
+        .onChange(of: speech.isPaused) { _ in updateSpeechTimer() }
+        .onChange(of: chapterScrub != nil) { _ in updateSpeechTimer() }
         .onChange(of: ttsSpeechRate) { _ in restartSpeechAfterReaderLayoutChange() }
         .onChange(of: ttsFollowSystem) { _ in restartSpeechAfterReaderLayoutChange() }
         .onChange(of: systemTTSVoice) { _ in restartSpeechAfterReaderLayoutChange() }
@@ -562,6 +567,7 @@ struct ReaderView: View {
             let updatedBook = model.useGlobalPageAnimation()
             Task { await library.addOrUpdate(updatedBook) }
         }
+        .overlay { speechTimerOverlay }
         .environment(\.colorScheme, resolvedStyle.isDark ? .dark : appColorScheme)
         .preference(key: ReaderDarkAppearanceKey.self, value: resolvedStyle.isDark)
     }
