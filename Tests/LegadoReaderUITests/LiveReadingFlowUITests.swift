@@ -175,6 +175,18 @@ final class LiveReadingFlowUITests: XCTestCase {
         attach("09-resumed-reading")
     }
 
+    func testBookshelfPullToRefreshReportsUpdate() throws {
+        app.launchArguments = ["-defaultHomePage", "bookshelf", "-themeMode", "1"]
+        app.launch()
+        XCTAssertTrue(app.buttons["bookshelf.continue"].waitForExistence(timeout: 30))
+        let top = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.3))
+        top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.85)))
+        let alert = app.alerts["书架更新"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 120), "Pull to refresh must run a manual update and report it")
+        attach("bookshelf-pull-refresh")
+        alert.buttons["好"].tap()
+    }
+
     func testRealBookSpreadTapsAndLiveChapterScrubbing() throws {
         guard ProcessInfo.processInfo.environment["LEGADO_LIVE_UI_TESTS"] == "1" else {
             throw XCTSkip("Use the imported real book with the LegadoLiveReadingUITests scheme")
