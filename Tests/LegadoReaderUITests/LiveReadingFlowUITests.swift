@@ -410,11 +410,17 @@ final class LiveReadingFlowUITests: XCTestCase {
             }
         }
         waitForSpeechProgress()
+        XCTAssertFalse(app.buttons["返回"].exists, "Speech following must leave the top of the text visible")
+        if mode == "3" {
+            playback.tap()
+            XCTAssertTrue(app.buttons["继续朗读"].waitForExistence(timeout: 5))
+        }
         app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.35)).tap()
         XCTAssertFalse(app.buttons["reader.speechPause"].exists, "Speech controls must hide with the reader menu")
         let paragraphButtons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "reader.paragraph."))
         let candidate = try XCTUnwrap(paragraphButtons.allElementsBoundByIndex.first {
-            $0.isHittable && $0.frame.minY > 80 && $0.frame.maxY < self.app.frame.maxY - 140
+            let frame = $0.frame
+            return frame.minY > 80 && frame.maxY < self.app.frame.maxY - 140 && $0.isHittable
         })
         let target = app.buttons[candidate.identifier]
         XCTAssertFalse((target.value as? String ?? "").isEmpty)
@@ -439,9 +445,8 @@ final class LiveReadingFlowUITests: XCTestCase {
         let before = visiblePosition()
         XCTAssertFalse(before.isEmpty)
         if mode == "3" {
-            let start = continuous.coordinate(withNormalizedOffset: .init(dx: 0.65, dy: 0.8))
-            let end = continuous.coordinate(withNormalizedOffset: .init(dx: 0.65, dy: 0.2))
-            start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+            app.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap()
+            waitUntil("Tap scrolls while speaking", timeout: 5) { visiblePosition() != before }
         }
         else {
             app.swipeLeft()
@@ -458,7 +463,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["reader.speechPause"].exists)
         XCTAssertFalse(app.buttons["朗读上一段"].exists)
         XCTAssertFalse(app.buttons["朗读下一段"].exists)
-        XCTAssertFalse(app.buttons["停止朗读"].exists)
+        XCTAssertTrue(app.buttons["reader.speechStop"].exists)
         XCTAssertFalse(app.staticTexts["reader.speechParagraph"].exists)
         XCTAssertFalse(app.staticTexts["reader.speechStatus"].exists)
         XCTAssertTrue(app.buttons["reader.returnToSpeech"].exists)
@@ -476,7 +481,14 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["暂停朗读"].waitForExistence(timeout: 5))
         app.buttons["朗读设置"].tap()
         XCTAssertTrue(app.navigationBars["朗读设置"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["speech.preview"].exists)
+        let preview = app.buttons["speech.preview"]
+        if mode == "3" {
+            for _ in 0..<4 {
+                if preview.exists { break }
+                app.swipeUp()
+            }
+        }
+        XCTAssertTrue(preview.exists)
         app.buttons["完成"].tap()
         app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.35)).tap()
         if mode == "3" {
@@ -490,6 +502,10 @@ final class LiveReadingFlowUITests: XCTestCase {
         waitForSpeechProgress()
         XCTAssertFalse(app.buttons["reader.returnToSpeech"].exists)
         attach("guide-\(theme)-speech-from-page")
+        app.buttons["reader.speechStop"].tap()
+        waitUntil("Ending speech clears playback controls", timeout: 5) {
+            !playback.exists && paragraphButtons.count == 0
+        }
         app.terminate()
     }
 
@@ -1149,7 +1165,7 @@ final class LiveReadingFlowUITests: XCTestCase {
     }
 
     private func showReaderMenu() {
-        if !app.buttons["返回"].exists {
+        if !app.buttons["换源"].exists {
             if app.buttons["reader.failureMenu"].exists {
                 app.buttons["reader.failureMenu"].tap()
             } else {
@@ -1158,8 +1174,7 @@ final class LiveReadingFlowUITests: XCTestCase {
                 surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             }
         }
-        XCTAssertTrue(app.buttons["返回"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["换源"].exists)
+        XCTAssertTrue(app.buttons["换源"].waitForExistence(timeout: 10))
     }
 
     private func waitUntil(_ name: String, timeout: TimeInterval, condition: @escaping () -> Bool) {

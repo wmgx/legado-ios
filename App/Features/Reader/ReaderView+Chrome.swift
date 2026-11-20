@@ -5,7 +5,9 @@ import UniformTypeIdentifiers
 // 阅读页顶部 / 底部菜单栏、更多菜单与朗读控制条
 extension ReaderView {
     var readerTopChrome: some View {
-        HStack(spacing: 4) {
+        let progress = bookProgress
+        let progressText = progress.formatted(.percent.precision(.fractionLength(progress > 0 && progress < 0.005 ? 1 : 0)))
+        return HStack(spacing: 4) {
             readerChromeIconButton("chevron.backward", label: "返回") { dismiss() }
             VStack(alignment: .leading, spacing: 3) {
                 Text(book.name)
@@ -18,10 +20,10 @@ extension ReaderView {
                             .accessibilityLabel("已缓存")
                     }
                     Spacer(minLength: 4)
-                    Text("全书 \(bookProgress.formatted(.percent.precision(.fractionLength(0))))")
+                    Text("全书 \(progressText)")
                         .monospacedDigit().fixedSize()
                         .accessibilityLabel("全书进度")
-                        .accessibilityValue(bookProgress.formatted(.percent.precision(.fractionLength(0))))
+                        .accessibilityValue(progressText)
                         .accessibilityIdentifier("reader.bookProgress")
                 }
                 .font(.caption)
@@ -114,7 +116,12 @@ extension ReaderView {
                     .accessibilityValue(book.originName)
                 }
                 readerChromeAction("headphones", "朗读", isActive: speech.isSpeaking) {
-                    Task { await loadHTTPEngines(); handleTapAction(13) }
+                    let generation = speechStartGeneration
+                    Task {
+                        await loadHTTPEngines()
+                        guard generation == speechStartGeneration else { return }
+                        handleTapAction(13)
+                    }
                 }
                 readerChromeAction("gearshape", "设置") {
                     showsReaderMenu = false
@@ -180,6 +187,8 @@ extension ReaderView {
                 Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
             }
             .accessibilityLabel("朗读设置")
+            readerChromeIconButton("xmark", label: "结束朗读") { stopSpeechIfNeeded() }
+                .accessibilityIdentifier("reader.speechStop")
         }
         .font(.subheadline)
         .buttonStyle(.plain)

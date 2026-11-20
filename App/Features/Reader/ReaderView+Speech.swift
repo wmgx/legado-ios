@@ -21,9 +21,21 @@ extension ReaderView {
         }
     }
 
-    func stopSpeechIfNeeded() {
+    func stopSpeechIfNeeded(endingSession: Bool = true) {
+        if endingSession { resetSpeechSessionUI() }
+        else { speechStartGeneration &+= 1 }
+        speech.stop(clearsError: endingSession)
+    }
+
+    func resetSpeechSessionUI() {
         speechStartGeneration &+= 1
-        speech.stop()
+        showsParagraphPlayback = false
+        followsSpeechPosition = false
+        resumesSpeechAfterChapterLoad = false
+        speechTimerTask?.cancel()
+        speechTimerTask = nil
+        speechTimerRemaining = 0
+        sleepTimerMinutes = 0
     }
 
     func restartSpeechAfterReaderLayoutChange() {
@@ -41,11 +53,7 @@ extension ReaderView {
         isAutoReading = false
         configureSpeech()
         if speech.isSpeaking || speech.isPaused {
-            speechStartGeneration &+= 1
-            speech.stop()
-            showsParagraphPlayback = false
-            speechTimerTask?.cancel()
-            speechTimerRemaining = 0
+            stopSpeechIfNeeded()
             return
         }
         showsParagraphPlayback = true
@@ -90,7 +98,7 @@ extension ReaderView {
     }
 
     func startParagraphSpeech(chapter: Int, position: Int) {
-        stopSpeechIfNeeded()
+        stopSpeechIfNeeded(endingSession: false)
         followsSpeechPosition = true
         showsParagraphPlayback = true
         showsReaderMenu = false
@@ -211,8 +219,7 @@ extension ReaderView {
     func continueSpeechToNextChapter() {
         pendingChapter = nil
         guard model.canGoNext else {
-            speechTimerTask?.cancel()
-            speechTimerRemaining = 0
+            stopSpeechIfNeeded()
             return
         }
         saveProgress(immediate: true)
@@ -252,9 +259,7 @@ extension ReaderView {
                     }
                     if !speech.isPaused, chapterScrub == nil { speechTimerRemaining -= 1 }
                     if speechTimerRemaining == 0 {
-                        sleepTimerMinutes = 0
-                        speech.stop()
-                        resumesSpeechAfterChapterLoad = false
+                        stopSpeechIfNeeded()
                     }
                 }
             } catch { }

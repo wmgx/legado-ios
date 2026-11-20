@@ -236,8 +236,9 @@ final class ReaderSpeechController: NSObject, ObservableObject, @preconcurrency 
         speakHTTP(engine: engine, text: text, continuesAcrossChapters: continuesAcrossChapters)
     }
 
-    func stop(preservingHTTPPrefetch: Bool = false) {
+    func stop(preservingHTTPPrefetch: Bool = false, clearsError: Bool = false) {
         sessionID = UUID()
+        if clearsError { errorMessage = nil }
         currentUtterance = nil
         synthesizer.stopSpeaking(at: .word)
         stopCurrentHTTPPlayback()
@@ -805,8 +806,7 @@ final class ReaderSpeechController: NSObject, ObservableObject, @preconcurrency 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         guard utterance === currentUtterance else { return }
         guard !synthesizer.isSpeaking else { return }
-        isSpeaking = false
-        isPaused = false
-        updateNowPlaying()
+        stop()
+        onRemoteStop?()
     }
 }

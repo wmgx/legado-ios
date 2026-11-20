@@ -379,7 +379,20 @@ struct ReaderScrollView: UIViewRepresentable {
             let column = index % 3
             let actions = parent.configuration.clickActions
             let action = index == 4 || (parent.configuration.usesTwoPages && column == 1) ? 0 : (actions.indices.contains(index) ? actions[index] : 0)
-            if action != 1, action != 2, action != -1 { parent.configuration.onTapAction(action) }
+            if action == 1 || action == 2 {
+                let bounds = view.bounds
+                let distance = max(bounds.height - CGFloat(c.fontSize + c.lineSpacing), 1)
+                let maximum = max(view.contentSize.height - bounds.height, 0)
+                let target = min(max(view.contentOffset.y + (action == 1 ? distance : -distance), 0), maximum)
+                if abs(target - view.contentOffset.y) > 0.5 {
+                    c.onManualNavigation?()
+                    view.setContentOffset(CGPoint(x: 0, y: target), animated: !UIAccessibility.isReduceMotionEnabled)
+                } else {
+                    scheduleReport()
+                }
+            } else if action != -1 {
+                c.onTapAction(action)
+            }
         }
 
         @objc private func step(_ link: CADisplayLink) {

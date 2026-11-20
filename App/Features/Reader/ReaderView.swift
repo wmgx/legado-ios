@@ -253,7 +253,7 @@ struct ReaderView: View {
         .statusBarHidden(hideStatusBar)
         .readingHomeIndicatorHidden(hideHomeIndicator)
         .overlay(alignment: .top) {
-            if showsReaderMenu {
+            if showsReaderMenu && !(followsSpeechPosition && (speech.isSpeaking || speech.isPaused)) {
                 readerTopChrome
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -268,11 +268,7 @@ struct ReaderView: View {
             model.resumePreloading()
             speech.onNextChapter = { moveSpeechToChapter(direction: 1) }
             speech.onPreviousChapter = { moveSpeechToChapter(direction: -1) }
-            speech.onRemoteStop = {
-                speechTimerTask?.cancel()
-                speechTimerRemaining = 0
-                resumesSpeechAfterChapterLoad = false
-            }
+            speech.onRemoteStop = { resetSpeechSessionUI() }
             UIDevice.current.isBatteryMonitoringEnabled = true
             brightnessBeforeReading = Double(UIScreen.main.brightness)
             if storedReaderBrightness >= 0.05 {
@@ -301,7 +297,7 @@ struct ReaderView: View {
             model.cancelPreloading()
             isAutoReading = false
             UIApplication.shared.isIdleTimerDisabled = false
-            speech.stop()
+            stopSpeechIfNeeded()
             saveProgress(immediate: true)
             ReaderScreenOrientation.restoreApplicationDefault()
             activity.cancelReading(book)
@@ -309,8 +305,6 @@ struct ReaderView: View {
             if !followsSystemBrightness {
                 UIScreen.main.brightness = CGFloat(brightnessBeforeReading)
             }
-            speechTimerTask?.cancel()
-            speechTimerRemaining = 0
             speech.onNextChapter = nil
             speech.onPreviousChapter = nil
             speech.onRemoteStop = nil
@@ -449,10 +443,14 @@ struct ReaderView: View {
                 visitedChapters.insert(chapter.title)
                 await library.updateProgress(for: book, chapter: chapter, position: readerPosition)
             }
-            if resumesSpeechAfterChapterLoad, !model.content.isEmpty {
+            if resumesSpeechAfterChapterLoad {
                 resumesSpeechAfterChapterLoad = false
-                configureSpeech()
-                startConfiguredSpeech()
+                if model.content.isEmpty {
+                    stopSpeechIfNeeded()
+                } else {
+                    configureSpeech()
+                    startConfiguredSpeech()
+                }
             }
         }
         .task(id: "\(model.chapterLoadGeneration):\(pageAnimation == 3):\(model.hasLoadedCurrentChapter):\(model.scrollRevision)") {
@@ -491,6 +489,9 @@ struct ReaderView: View {
         .onChange(of: speech.isSpeaking) { _ in
             updateIdleTimer()
         }
+        .onChange(of: speech.errorMessage) { error in
+            if error != nil { resetSpeechSessionUI() }
+        }
         .onChange(of: speech.completionCount) { _ in
             if readAloudByPage {
                 continueSpeechToNextPage()
@@ -501,8 +502,11 @@ struct ReaderView: View {
         .onChange(of: speech.currentCharacterPosition) { position in
             guard followsSpeechPosition, speech.isSpeaking || speech.isPaused else { return }
             let position = min(max(position, 0), model.content.utf16.count)
+            let generation = speechStartGeneration
             readerJumpPosition = nil
-            DispatchQueue.main.async { if followsSpeechPosition { readerJumpPosition = position } }
+            DispatchQueue.main.async {
+                if followsSpeechPosition, speechStartGeneration == generation { readerJumpPosition = position }
+            }
         }
         .onChange(of: sleepTimerMinutes) { _ in
             if speech.isSpeaking || speech.isPaused { scheduleSpeechTimer() }
@@ -964,13 +968,17 @@ struct ReaderView: View {
     }
 
     func readerTipRow(_ values: [Int], date: Date, showDivider: Bool, isHeader: Bool) -> some View {
-        HStack(spacing: 8) {
+        let middle = readerTipText(values[1], date: date)
+        return HStack(spacing: 8) {
             Text(readerTipText(values[0], date: date))
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(readerTipText(values[1], date: date))
-                .frame(maxWidth: .infinity, alignment: .center)
+            if !middle.isEmpty {
+                Text(middle)
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
             Text(readerTipText(values[2], date: date))
-                .frame(maxWidth: .infinity, alignment: .trailing)
+                .fixedSize(horizontal: middle.isEmpty, vertical: false)
+                .frame(maxWidth: middle.isEmpty ? nil : .infinity, alignment: .trailing)
                 .accessibilityIdentifier(isHeader ? "reader.headerRight" : "reader.footerRight")
         }
         .font(.system(size: 12))
@@ -1049,7 +1057,7 @@ struct ReaderView: View {
             let paused: Bool? = speech.isSpeaking || speech.isPaused ? speech.isPaused : nil
             let scrub = ChapterScrub(generation: model.chapterLoadGeneration, fraction: chapterReadingProgress, resumeSpeechPaused: paused)
             isAutoReading = false
-            stopSpeechIfNeeded()
+            stopSpeechIfNeeded(endingSession: false)
             pendingChapter = nil
             progressSaveTask?.cancel()
             chapterScrub = scrub
@@ -1073,7 +1081,7 @@ struct ReaderView: View {
         let paused = resumeSpeechPaused ?? (speech.isSpeaking || speech.isPaused ? speech.isPaused : nil)
         pendingChapter = nil
         isAutoReading = false
-        stopSpeechIfNeeded()
+        stopSpeechIfNeeded(endingSession: false)
         readerJumpPosition = nil
         let generation = model.chapterLoadGeneration
         let speechGeneration = speechStartGeneration
