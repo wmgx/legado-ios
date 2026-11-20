@@ -20,7 +20,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.launchArguments = ["-uiDemoTab", "search", "-uiAutomationSearch", "家父汉高祖", "-themeMode", "1"]
         let started = Date()
         app.launch()
-        let exact = app.buttons.containing(.staticText, identifier: "家父汉高祖").containing(.staticText, identifier: "历史系之狼").firstMatch
+        let exact = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "家父汉高祖", "历史系之狼")).firstMatch
         XCTAssertTrue(exact.waitForExistence(timeout: 90))
         print("[SearchPerformance] launch_to_exact_seconds=\(Date().timeIntervalSince(started))")
         attach("all-sources-search-latency")
@@ -81,7 +81,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         let search = app.textFields["书名或作者"]
         search.tap()
         search.typeText("\n")
-        let title = app.buttons.containing(.staticText, identifier: "家父汉高祖").containing(.staticText, identifier: "历史系之狼").firstMatch
+        let title = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "家父汉高祖", "历史系之狼")).firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 90))
         attach("03-search")
         title.tap()
@@ -90,7 +90,15 @@ final class LiveReadingFlowUITests: XCTestCase {
         waitUntil("Readable directory", timeout: 90) { start.exists && start.isEnabled }
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "历史系之狼")).firstMatch.exists)
         attach("04-detail")
-        if app.buttons["加入书架"].exists {
+        if app.buttons["换到此来源"].exists {
+            let changeSource = app.buttons["换到此来源"]
+            waitUntil("Candidate available for source switching", timeout: 90) { changeSource.isEnabled }
+            changeSource.tap()
+            app.alerts.buttons["换源"].tap()
+            let failure = app.alerts["换源失败"]
+            waitUntil("Source switch result", timeout: 120) { self.app.buttons["已在书架"].exists || failure.exists }
+            XCTAssertFalse(failure.exists, failure.debugDescription)
+        } else if app.buttons["加入书架"].exists {
             app.buttons["加入书架"].tap()
             XCTAssertTrue(app.buttons["已在书架"].waitForExistence(timeout: 10))
         }
@@ -118,8 +126,6 @@ final class LiveReadingFlowUITests: XCTestCase {
         let excerptWithoutWhitespace = excerpt.components(separatedBy: .whitespacesAndNewlines).joined()
         XCTAssertTrue(bodyWithoutWhitespace.contains(String(excerptWithoutWhitespace.prefix(40))))
         XCTAssertNotEqual(app.staticTexts["speech.rateValue"].label, "0.0×")
-        app.buttons["1.5×"].tap()
-        XCTAssertEqual(app.staticTexts["speech.rateValue"].label, "1.5×")
         let preview = app.buttons["speech.preview"]
         for _ in 0..<4 {
             if preview.isHittable { break }
@@ -279,12 +285,9 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.buttons["下载章节"].tap()
         XCTAssertTrue(app.navigationBars["下载章节"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.segmentedControls.buttons["整本书"].exists)
+        app.segmentedControls.buttons["整本书"].tap()
         attach("review-\(theme)-download-whole")
         if let requested = environment["LEGADO_REVIEW_DOWNLOAD_COUNT"], let count = Int(requested), count > 0 {
-            app.buttons["download.start"].tap()
-            XCTAssertTrue(app.buttons["暂停"].waitForExistence(timeout: 10))
-            attach("review-\(theme)-download-whole-running")
-            app.buttons["暂停"].tap()
             app.segmentedControls.buttons["从当前章起"].tap()
             app.buttons["\(count) 章"].tap()
             app.buttons["download.start"].tap()

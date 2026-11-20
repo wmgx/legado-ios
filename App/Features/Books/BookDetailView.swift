@@ -10,18 +10,27 @@ struct BookDetailView: View {
     @State private var showsSourceSwitch = false
     @State private var showsRemoveConfirmation = false
     @State private var showsTableOfContents = false
+    @State private var showsShelfSwitchConfirmation = false
+    @State private var isSwitchingShelfSource = false
+    @State private var switchError: String?
+    private let searchResult: SearchBook?
 
-    init(searchBook: SearchBook, source: BookSource) {
+    init(searchBook: SearchBook, source: BookSource, fromSearch: Bool = false) {
+        searchResult = fromSearch ? searchBook : nil
         _model = StateObject(wrappedValue: BookDetailViewModel(searchBook: searchBook, source: source))
     }
 
     init(book: Book, source: BookSource) {
+        searchResult = nil
         _model = StateObject(wrappedValue: BookDetailViewModel(book: book, source: source))
     }
 
     init(demoBook: Book, source: BookSource, chapters: [BookChapter]) {
+        searchResult = nil
         _model = StateObject(wrappedValue: BookDetailViewModel(demoBook: demoBook, source: source, chapters: chapters))
     }
+
+    private var shelfBook: Book? { searchResult.flatMap(library.matchingSearchBook) }
 
     var body: some View {
         ScrollView {
@@ -86,6 +95,10 @@ struct BookDetailView: View {
             }
         }
         .task {
+            if let shelfBook, shelfBook.origin != model.source.id {
+                await model.load(sources: sourceLibrary.sources)
+                return
+            }
             model.restoreSourceAfterReading(from: library.books, sources: sourceLibrary.sources)
             let oldURL = model.book.bookUrl
             let shouldPersistUpdate = library.contains(model.book)
@@ -99,6 +112,7 @@ struct BookDetailView: View {
                     model.restoreReadingProgress(from: stored)
                 }
                 if oldURL != model.book.bookUrl {
+                    guard shelfBook == nil else { return }
                     await library.replace(oldBookURL: oldURL, with: model.book)
                 } else {
                     await saveCurrentBook()
@@ -127,6 +141,22 @@ struct BookDetailView: View {
             }
             Button("取消", role: .cancel) { }
         }
+        .alert("换到「\(model.source.bookSourceName)」？", isPresented: $showsShelfSwitchConfirmation, presenting: shelfBook) { book in
+            Button("取消", role: .cancel) { }
+            Button("换源") { Task { await switchShelfSource(from: book) } }
+        } message: { book in
+            let chapter = book.durChapterIndex + 1
+            let title = book.durChapterTitle?.replacingOccurrences(of: #"^第\s*0*\#(chapter)\s*章\s*"#,
+                                                                   with: "", options: .regularExpression) ?? ""
+            Text("书架中的《\(book.name)》目前使用「\(book.originName)」，读到第 \(chapter) 章\(title.isEmpty ? "" : "「\(title)」")。换源后会按章节名匹配，尽量保留阅读位置。")
+        }
+        .alert("换源失败", isPresented: Binding(
+            get: { switchError != nil }, set: { if !$0 { switchError = nil } }
+        )) {
+            Button("好") { switchError = nil }
+        } message: {
+            Text(switchError ?? "")
+        }
     }
 
     private var hero: some View {
@@ -143,12 +173,23 @@ struct BookDetailView: View {
                     Text(model.book.name).font(.title2.weight(.semibold)).lineLimit(3)
                     Text(model.book.author.isEmpty ? "未知作者" : model.book.author)
                         .font(.subheadline).foregroundStyle(.secondary)
-                    if let kind = model.book.kind, !kind.isEmpty {
-                        Text(kind.replacingOccurrences(of: #"(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}(?::\d{2})?"#, with: "$1", options: .regularExpression))
+                    if let kind = BookDetailViewModel.displayedKind(model.book.kind) {
+                        Text(kind)
                             .font(.caption).foregroundStyle(.secondary).lineLimit(3)
                     }
-                    Text(model.source.bookSourceName)
-                        .font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(model.source.bookSourceName)
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let shelfBook {
+                            HStack(spacing: 6) {
+                                Image(systemName: "books.vertical").font(.system(size: 12))
+                                    .accessibilityHidden(true)
+                                Text("书架中：\(shelfBook.originName) · 读到第 \(shelfBook.durChapterIndex + 1) 章")
+                                    .font(.system(size: 13)).lineLimit(1)
+                            }
+                            .foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -170,30 +211,66 @@ struct BookDetailView: View {
 
     @ViewBuilder
     private var readingActions: some View {
+        let onShelf = library.contains(model.book)
+        let sameSource = shelfBook?.origin == model.source.id
         BookReadingLink {
-            readingDestination
+            if let shelfBook {
+                BookshelfReadView(book: shelfBook, source: sourceLibrary.sources.first { $0.id == shelfBook.origin })
+            } else {
+                readingDestination
+            }
         } label: {
-            Text(model.book.durChapterIndex > 0 || model.book.durChapterPos > 0 ? "继续阅读" : "开始阅读")
+            Text(shelfBook != nil || model.book.durChapterIndex > 0 || model.book.durChapterPos > 0 ? "继续阅读" : "开始阅读")
                 .font(.body.weight(.medium))
                 .frame(maxWidth: .infinity, minHeight: 28)
         }
         .readingProminentButtonStyle()
-        .disabled(model.chapters.isEmpty)
+        .disabled(isSwitchingShelfSource || (shelfBook == nil && model.chapters.isEmpty))
         Button {
-            if library.contains(model.book) {
+            if shelfBook != nil {
+                showsShelfSwitchConfirmation = true
+            } else if onShelf {
                 showsRemoveConfirmation = true
             } else {
                 Task { await saveCurrentBook() }
             }
         } label: {
             Label(
-                library.contains(model.book) ? "已在书架" : "加入书架",
-                systemImage: library.contains(model.book) ? "checkmark" : "plus"
+                shelfBook != nil && !sameSource ? "换到此来源" : (sameSource || onShelf ? "已在书架" : "加入书架"),
+                systemImage: shelfBook != nil && !sameSource ? "arrow.triangle.2.circlepath" : (sameSource || onShelf ? "checkmark" : "plus")
             )
             .font(.subheadline)
             .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 28)
         }
         .readingSecondaryButtonStyle()
+        .disabled(sameSource || isSwitchingShelfSource || (shelfBook != nil && model.state != .ready))
+    }
+
+    private func switchShelfSource(from book: Book) async {
+        isSwitchingShelfSource = true
+        defer { isSwitchingShelfSource = false }
+        let source = model.source
+        let service = BookSourceSwitchService()
+        guard let report = await service.prepareSwitch(current: book, candidate: model.sourceSwitchCandidate,
+                                                       source: source, persistsDirectory: false) else {
+            switchError = "无法读取目标书源的目录或当前章节正文，请稍后重试。"
+            return
+        }
+        do { try await service.saveDirectory(for: report) }
+        catch {
+            switchError = "换源目录保存失败，已保留当前书源和进度。\(error.localizedDescription)"
+            return
+        }
+        guard shelfBook == book else {
+            switchError = "书架条目已更新，请重试。"
+            return
+        }
+        guard await library.replace(oldBookURL: book.bookUrl, with: report.book) else {
+            switchError = library.errorMessage ?? "无法保存到书架，请重试。"
+            library.clearError()
+            return
+        }
+        model.applySourceSwitch(report, source: source)
     }
 
     @ViewBuilder

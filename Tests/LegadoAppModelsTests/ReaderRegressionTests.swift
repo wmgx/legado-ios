@@ -49,7 +49,8 @@ struct ReaderRegressionTests {
         let book = Book(bookUrl: "download-book", name: "书", origin: "source")
         var chapters = (0..<4).map { BookChapter(url: "d\($0)", title: "章\($0)", bookUrl: book.bookUrl, index: $0) }
         chapters[1].isVolume = true
-        model.start(book: book, source: .init(bookSourceUrl: "source", bookSourceName: "源"), chapters: chapters, startIndex: 0, limit: nil)
+        model.start(book: book, source: .init(bookSourceUrl: "source", bookSourceName: "源"),
+                    jobs: ChapterCachePlanner.plan(chapters: chapters, startIndex: 0))
         await model.tasks[book.bookUrl]?.value
         #expect(model.progress[book.bookUrl]?.total == 3)
         #expect(model.progress[book.bookUrl]?.succeeded.count == 2)

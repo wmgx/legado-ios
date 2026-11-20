@@ -45,8 +45,7 @@ final class BookDownloadModel: ObservableObject {
         }
     }
 
-    func start(book: Book, source: BookSource, chapters: [BookChapter], startIndex: Int, limit: Int?) {
-        let jobs = ChapterCachePlanner.plan(chapters: chapters, startIndex: startIndex, limit: limit)
+    func start(book: Book, source: BookSource, jobs: [ChapterCacheJob]) {
         guard !jobs.isEmpty else { return }
         pause(book.bookUrl)
         requests[book.bookUrl] = (book, source, jobs)

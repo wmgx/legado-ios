@@ -9,14 +9,26 @@ struct BookDownloadView: View {
     @EnvironmentObject private var library: BookLibraryModel
     @State private var startError: String?
     @ObservedObject private var downloads = BookDownloadModel.shared
-    @State private var wholeBook = true
+    @State private var wholeBook: Bool
     @State private var count = "50"
 
     private var readable: [BookChapter] { chapters.filter { !$0.isVolume } }
-    private var number: Int { min(max(Int(count) ?? 0, 0), readable.count) }
     private var cachedCount: Int { readable.filter { downloads.cachedURLs[book.bookUrl]?.contains($0.url) == true }.count }
 
+    init(book: Book, chapters: [BookChapter], source: BookSource, startIndex: Int) {
+        self.book = book
+        self.chapters = chapters
+        self.source = source
+        self.startIndex = startIndex
+        _wholeBook = State(initialValue: chapters.prefix(max(0, startIndex)).allSatisfy(\.isVolume))
+    }
+
     var body: some View {
+        let jobs = ChapterCachePlanner.plan(chapters: chapters, startIndex: wholeBook ? 0 : startIndex,
+                                            limit: wholeBook ? nil : (Int(count) ?? 0))
+        let downloaded = downloads.cachedURLs[book.bookUrl] ?? []
+        let remaining = jobs.filter { !downloaded.contains($0.chapter.url) }
+        let downloadedCount = jobs.count - remaining.count
         ReadingNavigationStack {
             Form {
                 Section {
@@ -53,14 +65,28 @@ struct BookDownloadView: View {
                                 }
                             }.buttonStyle(.borderless)
                         }
-                        Button("开始下载") {
+                        HStack(alignment: .top) {
+                            Text("范围").font(.system(size: 17))
+                            Spacer(minLength: 12)
+                            VStack(alignment: .trailing, spacing: 2) {
+                                if let first = jobs.first?.chapter, let last = jobs.last?.chapter {
+                                    Text(first.title)
+                                    Text("至 \(last.title)")
+                                }
+                                Text(downloadedCount > 0 ? "共 \(jobs.count) 章，其中已下载 \(downloadedCount) 章" : "共 \(jobs.count) 章")
+                                    .font(.system(size: 13))
+                            }
+                            .font(.system(size: 15))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                        }
+                        Button(remaining.isEmpty ? "已全部下载" : "下载 \(remaining.count) 章") {
                             Task {
                                 if !library.contains(book) { await library.addOrUpdate(book) }
                                 guard library.contains(book) else { startError = library.errorMessage ?? "无法保存到书架"; return }
-                                downloads.start(book: book, source: source, chapters: chapters,
-                                                startIndex: wholeBook ? 0 : startIndex, limit: wholeBook ? nil : number)
+                                downloads.start(book: book, source: source, jobs: remaining)
                             }
-                        }.disabled(readable.isEmpty || (!wholeBook && number == 0))
+                        }.disabled(remaining.isEmpty)
                             .accessibilityIdentifier("download.start")
                     } header: { Text("下载范围") } footer: { Text("跳过已有正文，已下载章节不会被自动清理。") }
                 }

@@ -140,7 +140,17 @@ final class BookLibraryModel: ObservableObject {
 
     /// 书架上同一本书（书名 + 规范化作者相同）只保留一条。
     private static func isSameBook(_ lhs: Book, _ rhs: Book) -> Bool {
-        lhs.name == rhs.name && MetadataTextSanitizer.author(lhs.author) == MetadataTextSanitizer.author(rhs.author)
+        isSameBook(lhs, name: rhs.name, normalizedAuthor: MetadataTextSanitizer.author(rhs.author))
+    }
+
+    private static func isSameBook(_ book: Book, name: String, normalizedAuthor: String) -> Bool {
+        book.name == name && MetadataTextSanitizer.author(book.author) == normalizedAuthor
+    }
+
+    func matchingSearchBook(_ result: SearchBook) -> Book? {
+        let author = MetadataTextSanitizer.author(result.author)
+        guard !author.isEmpty else { return nil }
+        return books.first { Self.isSameBook($0, name: result.name, normalizedAuthor: author) }
     }
 
     /// 旧版本存下的作者可能带「作者：」等前缀；规范化后若会与其他条目重复则保留原样，不自动删书。
@@ -197,10 +207,11 @@ final class BookLibraryModel: ObservableObject {
         }
     }
 
-    func replace(oldBookURL: String, with book: Book) async {
+    @discardableResult
+    func replace(oldBookURL: String, with book: Book) async -> Bool {
         guard let oldBook = books.first(where: { $0.bookUrl == oldBookURL }) else {
             await addOrUpdate(book)
-            return
+            return contains(book) && errorMessage == nil
         }
         var book = book
         // 书架按书名 + 作者唯一（数据库有唯一索引）：换到的新源若与书架上另一条同名同作者，一并替换，否则写盘失败会回滚到旧源。
@@ -215,12 +226,12 @@ final class BookLibraryModel: ObservableObject {
         }
         let duplicateURLs = Set(duplicates.map(\.bookUrl))
         var updated = books.filter { !duplicateURLs.contains($0.bookUrl) }
-        guard let index = updated.firstIndex(where: { $0.bookUrl == oldBookURL }) else { return }
+        guard let index = updated.firstIndex(where: { $0.bookUrl == oldBookURL }) else { return false }
         updated[index] = book
         let removed = duplicateURLs.union([oldBookURL]).subtracting([book.bookUrl])
-        if await persist(updated), !removed.isEmpty {
-            await cleanupRemovedBooks(removed)
-        }
+        guard await persist(updated) else { return false }
+        if !removed.isEmpty { await cleanupRemovedBooks(removed) }
+        return true
     }
 
     func updateProgress(for book: Book, chapter: BookChapter, position: Int = 0, epubLocation: String? = nil, markRead: Bool = true) async {

@@ -18,6 +18,13 @@ final class BookDetailViewModel: ObservableObject {
     private let updateCoordinator: BookUpdateCoordinator
     private let sourceSwitchService: BookSourceSwitchService
 
+    static func displayedKind(_ value: String?) -> String? {
+        guard let value, !value.isEmpty,
+              value.range(of: #"\A\p{Nd}{7,}\z"#, options: .regularExpression) == nil else { return nil }
+        return value.replacingOccurrences(of: #"(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}(?::\d{2})?"#,
+                                          with: "$1", options: .regularExpression)
+    }
+
     init(
         searchBook: SearchBook,
         source: BookSource,
@@ -126,6 +133,19 @@ final class BookDetailViewModel: ObservableObject {
         diagnostics = report.diagnostics
         self.source = source
         state = .ready
+    }
+
+    var sourceSwitchCandidate: SearchBook {
+        if let searchBook, searchBook.bookURL == book.bookUrl { return searchBook }
+        var candidate = SearchBook(bookURL: book.bookUrl, origin: source.id, originName: source.bookSourceName,
+                                   type: book.type, name: book.name, author: book.author)
+        candidate.tocURL = book.tocUrl
+        candidate.coverURL = book.coverUrl
+        candidate.intro = book.intro
+        candidate.kind = book.kind
+        candidate.wordCount = book.wordCount
+        candidate.variable = book.variable
+        return candidate
     }
 
     func toggleCanUpdate() { book.canUpdate.toggle() }

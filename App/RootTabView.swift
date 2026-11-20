@@ -405,6 +405,7 @@ private struct BookshelfBookLink: View {
     let compact: Bool
     let grid: Bool
     @State private var showsGroupSelector = false
+    @State private var showsDownload = false
 
     private var source: BookSource? { sources.sources.first { $0.bookSourceUrl == book.origin } }
 
@@ -423,6 +424,9 @@ private struct BookshelfBookLink: View {
             } label: {
                 Label("书籍信息", systemImage: "info.circle")
             }
+            if book.origin != "local" {
+                Button("下载", systemImage: "arrow.down.circle") { showsDownload = true }
+            }
             Button("移至分组", systemImage: "rectangle.3.group") { showsGroupSelector = true }
             Button("移出书架", systemImage: "trash", role: .destructive) {
                 Task { await library.remove(bookURL: book.bookUrl) }
@@ -430,6 +434,49 @@ private struct BookshelfBookLink: View {
         }
         .readingSelectionSheet(isPresented: $showsGroupSelector) {
             BookGroupSelectView(book: book).environmentObject(library)
+        }
+        .readingSelectionSheet(isPresented: $showsDownload) {
+            BookshelfDownloadView(book: book, source: source)
+        }
+    }
+}
+
+private struct BookshelfDownloadView: View {
+    let book: Book
+    let source: BookSource?
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var model = BookshelfReadViewModel()
+
+    var body: some View {
+        Group {
+            if let source, let resolvedBook = model.resolvedBook, !model.chapters.isEmpty {
+                BookDownloadView(book: resolvedBook, chapters: model.chapters, source: source,
+                                 startIndex: resolvedBook.durChapterIndex)
+            } else {
+                ReadingNavigationStack {
+                    Group {
+                        if source == nil {
+                            ReadingUnavailableView("无法打开下载", systemImage: "arrow.down.circle",
+                                                   description: Text("当前书籍的书源不存在。"))
+                        } else if let error = model.errorMessage {
+                            ReadingUnavailableView {
+                                Label("无法打开下载", systemImage: "arrow.down.circle")
+                            } description: {
+                                Text(error)
+                            } actions: {
+                                Button("重试") { Task { await model.load(book: book, source: source) } }
+                            }
+                        } else {
+                            ProgressView("正在打开…")
+                        }
+                    }
+                    .navigationTitle("下载章节").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+                }
+            }
+        }
+        .task {
+            if let source { await model.load(book: book, source: source) }
         }
     }
 }
@@ -863,6 +910,7 @@ private struct BookshelfRow: View {
 
 struct SearchView: View {
     @EnvironmentObject private var library: SourceLibraryModel
+    @EnvironmentObject private var shelf: BookLibraryModel
     let fixedSource: BookSource?
     private let initialKeyword: String
     @State private var keyword: String
@@ -1050,16 +1098,17 @@ struct SearchView: View {
             .padding(.vertical, 4)
 
             ForEach(model.books) { book in
+                let shelfSource = shelf.matchingSearchBook(book)?.originName
                 if let source = library.sources.first(where: { $0.bookSourceUrl == book.origin }) {
                     NavigationLink {
-                        BookDetailView(searchBook: book, source: source)
+                        BookDetailView(searchBook: book, source: source, fromSearch: true)
                     } label: {
-                        SearchBookRow(book: book)
+                        SearchBookRow(book: book, shelfSource: shelfSource)
                     }
                     .buttonStyle(.plain)
                     .onAppear { loadMoreIfNeeded(book) }
                 } else {
-                    SearchBookRow(book: book)
+                    SearchBookRow(book: book, shelfSource: shelfSource)
                         .onAppear { loadMoreIfNeeded(book) }
                 }
             }
@@ -1256,6 +1305,10 @@ private struct SearchStateCard<Actions: View>: View {
 
 private struct SearchBookRow: View {
     let book: SearchBook
+    let shelfSource: String?
+
+    private var author: String { book.author.isEmpty ? "作者信息缺失" : book.author }
+    private var sources: String { book.origins.count > 1 ? "\(book.origins.count) 个候选来源" : book.originName }
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
@@ -1268,14 +1321,24 @@ private struct SearchBookRow: View {
             )
             VStack(alignment: .leading, spacing: 6) {
                 Text(book.name).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
-                Text(book.author.isEmpty ? "作者信息缺失" : book.author)
-                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text(author).font(.caption).foregroundStyle(.secondary).layoutPriority(-1)
+                    if let shelfSource {
+                        Text("在书架 · \(shelfSource)")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Capsule().fill(Color(uiColor: .tertiarySystemFill)))
+                            .fixedSize()
+                    }
+                }
+                .lineLimit(1)
                 if let latest = book.latestChapterTitle, !latest.isEmpty {
                     Text(latest)
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 HStack(spacing: 6) {
-                    Text(book.origins.count > 1 ? "\(book.origins.count) 个候选来源" : book.originName)
+                    Text(sources)
                         .lineLimit(1)
                     if let wordCount = book.wordCount, !wordCount.isEmpty {
                         Text("·")
@@ -1295,6 +1358,11 @@ private struct SearchBookRow: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(
+            [book.name, author, book.latestChapterTitle, sources, book.wordCount]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "，")
+                + (shelfSource.map { "，已在书架，来源\($0)" } ?? "")
+        ))
     }
 }
 
@@ -1347,10 +1415,12 @@ private struct SettingsView: View {
                     Text("E-Ink 模式").tag("3")
                 }
             } label: {
-                settingRow("应用外观", icon: "circle.lefthalf.filled", value: appearanceTitle, showsValuePill: true)
+                settingRow("应用外观", icon: "circle.lefthalf.filled", subtitle: appearanceDescription,
+                           value: appearanceTitle, showsValuePill: true)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("应用外观")
+            .accessibilityHint(appearanceDescription)
             .accessibilityValue(appearanceTitle)
             .accessibilityIdentifier("profile.appearance")
             settingLink("启动与书架", icon: "gearshape") { StartupSettingsView() }
@@ -1395,6 +1465,12 @@ private struct SettingsView: View {
         }
     }
 
+    private var appearanceDescription: String {
+        themeMode == "3"
+            ? "E-Ink：浅色界面、减少动画，正文使用黑白样式并隐藏背景图。"
+            : "只影响书架、找书、我的等界面；正文颜色在阅读页「设置 → 外观」调整。"
+    }
+
     private func settingSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
@@ -1423,6 +1499,7 @@ private struct SettingsView: View {
     private func settingRow(
         _ title: String,
         icon: String,
+        subtitle: String? = nil,
         value: String? = nil,
         showsValuePill: Bool = false,
         isExternal: Bool = false,
@@ -1432,29 +1509,38 @@ private struct SettingsView: View {
             ProfileSettingIcon(systemName: icon)
                 .frame(width: 26, height: 24)
                 .accessibilityHidden(true)
-            Text(title)
-                .font(.body)
-                .foregroundStyle(ProfileTheme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if let value {
-                Text(value)
-                    .font(.footnote)
-                    .foregroundStyle(ProfileTheme.secondary)
-                    .multilineTextAlignment(.trailing)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, showsValuePill ? 10 : 0)
-                    .padding(.vertical, showsValuePill ? 4 : 0)
-                    .overlay {
-                        if showsValuePill {
-                            Capsule().strokeBorder(ProfileTheme.separator, lineWidth: 0.5)
-                        }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 18) {
+                    Text(title)
+                        .font(.body)
+                        .foregroundStyle(ProfileTheme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if let value {
+                        Text(value)
+                            .font(.footnote)
+                            .foregroundStyle(ProfileTheme.secondary)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, showsValuePill ? 10 : 0)
+                            .padding(.vertical, showsValuePill ? 4 : 0)
+                            .overlay {
+                                if showsValuePill {
+                                    Capsule().strokeBorder(ProfileTheme.separator, lineWidth: 0.5)
+                                }
+                            }
                     }
+                    Image(systemName: isExternal ? "arrow.up.right" : "chevron.right")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(ProfileTheme.secondary.opacity(0.65))
+                        .accessibilityHidden(true)
+                }
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            Image(systemName: isExternal ? "arrow.up.right" : "chevron.right")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(ProfileTheme.secondary.opacity(0.65))
-                .accessibilityHidden(true)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)

@@ -29,17 +29,24 @@ struct StartupSettingsView: View {
     @AppStorage("defaultHomePage") private var defaultHomePage = "bookshelf"
     var body: some View {
         Form {
-            Section("启动与书架") {
+            Section {
                 Picker("启动页面", selection: $defaultHomePage) {
                     Text("书架").tag("bookshelf")
                     Text("找书").tag("explore")
                     Text("我的 · 阅读统计").tag("statistics")
                     Text("我的").tag("settings")
                 }
+            } header: {
+                Text("启动与书架")
+            } footer: {
+                Text("下次启动 App 时生效。")
+            }
+            Section {
                 Toggle("启动时更新书架", isOn: $autoRefresh)
                 Toggle("自动更新仅检查读过的书", isOn: $onlyUpdateRead).disabled(!autoRefresh)
+            } footer: {
+                Text("需先开启“启动时更新书架”。")
             }
-            Section { Text("修改后立即生效。").font(.footnote).foregroundStyle(.secondary) }
         }
         .navigationTitle("启动与书架")
         .navigationBarTitleDisplayMode(.inline)

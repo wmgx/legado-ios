@@ -5,6 +5,13 @@ import LegadoCore
 
 @MainActor
 struct BookDetailRegressionTests {
+    @Test func hidesLongNumericKindAndPreservesDetailsMetadata() {
+        #expect(BookDetailViewModel.displayedKind("1142822816") == nil)
+        #expect(BookDetailViewModel.displayedKind("1234567") == nil)
+        #expect(BookDetailViewModel.displayedKind("123456") == "123456")
+        #expect(BookDetailViewModel.displayedKind("历史 2026-11-21T04:03:00") == "历史 2026-11-21")
+    }
+
     @Test func restoringShelfSourceWithSameURLKeepsSourceAndMetadataConsistent() async {
         let oldSource = BookSource(bookSourceUrl: "https://old-detail.test", bookSourceName: "旧源")
         var newSource = BookSource(bookSourceUrl: "https://new-detail.test", bookSourceName: "新源")
