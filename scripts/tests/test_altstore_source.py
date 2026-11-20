@@ -47,15 +47,15 @@ class AltStoreSourceTests(unittest.TestCase):
             "state": "uploaded",
             "size": self.ipa.stat().st_size,
             "digest": "sha256:" + hashlib.sha256(self.ipa.read_bytes()).hexdigest(),
-            "browser_download_url": "https://github.com/Aminark/legado-ios/releases/download/v1.2.3/reader-unsigned.ipa",
+            "browser_download_url": "https://github.com/wmgx/legado-ios/releases/download/v1.2.3/reader-unsigned.ipa",
         }]
 
     def generate(self):
-        return altstore_source.make_source(self.ipa, self.release, "Aminark/legado-ios", "main")
+        return altstore_source.make_source(self.ipa, self.release, "wmgx/legado-ios", "main")
 
     def test_metadata_permissions_and_legacy_fields_match_ipa(self):
         source = self.generate()
-        self.assertEqual(source["sourceURL"], "https://raw.githubusercontent.com/Aminark/legado-ios/main/docs/altstore.json")
+        self.assertEqual(source["sourceURL"], "https://raw.githubusercontent.com/wmgx/legado-ios/main/docs/altstore.json")
         app = source["apps"][0]
         version = app["versions"][0]
         self.assertEqual(app["bundleIdentifier"], self.info["CFBundleIdentifier"])

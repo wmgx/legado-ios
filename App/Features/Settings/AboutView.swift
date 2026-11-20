@@ -3,8 +3,8 @@ import UIKit
 
 enum AppIdentity {
     static let name = "小浣熊阅读"
-    static let authorURL = URL(string: "https://github.com/Aminark")!
-    static let projectURL = URL(string: "https://github.com/Aminark/legado-ios")!
+    static let authorURL = URL(string: "https://github.com/wmgx")!
+    static let projectURL = URL(string: "https://github.com/wmgx/legado-ios")!
 }
 
 struct AboutView: View {
@@ -34,7 +34,7 @@ struct AboutView: View {
             }
             Section {
                 Link(destination: AppIdentity.authorURL) {
-                    Label("开发者 · Aminark", systemImage: "person.crop.circle")
+                    Label("维护者 · wmgx", systemImage: "person.crop.circle")
                 }
                 Link(destination: AppIdentity.projectURL) {
                     Label("项目源码 · legado-ios", systemImage: "chevron.left.forwardslash.chevron.right")
@@ -44,6 +44,9 @@ struct AboutView: View {
                 }
                 ReadingLabeledContent("许可证", value: "GPL-3.0")
                 ReadingLabeledContent("安装方式", value: "IPA 自行签名")
+                Text("本应用基于 [Aminark/legado-ios](https://github.com/Aminark/legado-ios) 二次开发，遵循 GPL-3.0 开源协议；兼容 Android 阅读（gedoor/legado）书源格式。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             } header: {
                 Text("项目与开发者")
             } footer: {

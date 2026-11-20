@@ -110,7 +110,7 @@ python3 scripts/export-open-source.py /tmp/legado-ios-open-source
 `docs/altstore.json` 是 AltStore Classic、SideStore 和 LiveContainer 共用的应用源，固定地址为：
 
 ```text
-https://raw.githubusercontent.com/Aminark/legado-ios/main/docs/altstore.json
+https://raw.githubusercontent.com/wmgx/legado-ios/main/docs/altstore.json
 ```
 
 源仅列出最新正式版，同时提供 `versions` 和旧客户端使用的顶层版本字段。版本号、构建号、最低 iOS 版本和隐私权限从实际 IPA 的 `Info.plist` 读取，下载地址、发布日期和更新说明来自 GitHub Release。目前由维护者在发布正式版后手动运行生成脚本并提交源文件。
@@ -123,9 +123,9 @@ https://raw.githubusercontent.com/Aminark/legado-ios/main/docs/altstore.json
 
 ```sh
 source_update_dir=$(mktemp -d)
-gh api repos/Aminark/legado-ios/releases/latest > "$source_update_dir/release.json"
+gh api repos/wmgx/legado-ios/releases/latest > "$source_update_dir/release.json"
 source_release_tag=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$source_update_dir/release.json")
-gh release download "$source_release_tag" --repo Aminark/legado-ios \
+gh release download "$source_release_tag" --repo wmgx/legado-ios \
   --pattern '*.ipa' --dir "$source_update_dir"
 python3 scripts/update-altstore-source.py \
   --ipa "$source_update_dir/legado-ios-v0.1.14-build20-unsigned.ipa" \

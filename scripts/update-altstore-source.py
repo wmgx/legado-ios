@@ -102,7 +102,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ipa", required=True, type=Path)
     parser.add_argument("--release", required=True, type=Path, help="GitHub REST release JSON")
-    parser.add_argument("--repository", default="Aminark/legado-ios")
+    parser.add_argument("--repository", default="wmgx/legado-ios")
     parser.add_argument("--branch", default="main", help="Branch hosting the source and images")
     parser.add_argument("--output", type=Path, default=Path("docs/altstore.json"))
     args = parser.parse_args()
