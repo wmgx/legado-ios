@@ -142,49 +142,40 @@ extension ReaderView {
     }
 
     var speechPlaybackControls: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 1) {
             if let error = speech.errorMessage {
                 Text(error).font(.caption).foregroundStyle(.red).lineLimit(2)
                 Button("重试朗读") { readerPosition = speech.currentCharacterPosition; toggleSpeech() }
             } else {
                 Button { handleTapAction(13) } label: {
-                    Image(systemName: speech.isPaused ? "play.fill" : "pause.fill").frame(width: 44, height: 44)
+                    Group {
+                        if speech.isBuffering { ProgressView() }
+                        else { Image(systemName: speech.isPaused ? "play.fill" : "pause.fill") }
+                    }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                 }
                 .accessibilityLabel(speech.isPaused ? "继续朗读" : "暂停朗读")
                 .accessibilityIdentifier("reader.speechPause")
                 .accessibilityValue(speech.isBuffering ? "正在准备音频" : String(format: "本章 %.1f%%", Double(speech.currentCharacterPosition) / Double(max(model.content.utf16.count, 1)) * 100))
-                if speech.isBuffering { ProgressView().accessibilityLabel("正在准备音频") }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
             if speech.errorMessage == nil, !followsSpeechPosition {
-                HStack(spacing: 0) {
-                    Button {
-                        followsSpeechPosition = true
-                        readerPosition = speech.currentCharacterPosition
-                        readerJumpPosition = nil
-                        DispatchQueue.main.async { readerJumpPosition = speech.currentCharacterPosition }
-                        showsReaderMenu = false
-                    } label: {
-                        Label("原进度", systemImage: "arrow.uturn.backward")
-                            .padding(.horizontal, 12).frame(height: 44)
+                if #available(iOS 16.0, *) {
+                    ViewThatFits(in: .horizontal) {
+                        speechPositionCapsule(iconOnly: false).fixedSize(horizontal: true, vertical: false)
+                        speechPositionCapsule(iconOnly: true)
                     }
-                    .accessibilityLabel("回到朗读位置")
-                    .accessibilityIdentifier("reader.returnToSpeech")
-                    Rectangle().fill(readerChromeTint.opacity(0.2)).frame(width: 0.5, height: 16)
-                    Button {
-                        startParagraphSpeech(chapter: model.currentIndex, position: readerPosition)
-                    } label: {
-                        Label("从本页听", systemImage: "headphones")
-                            .padding(.horizontal, 12).frame(height: 44)
-                    }
-                    .accessibilityIdentifier("reader.speechFromPage")
+                } else {
+                    speechPositionCapsule(iconOnly: true)
                 }
-                .font(.caption)
-                .background { Capsule().fill(readerChromeTint.opacity(0.08)).padding(.vertical, 5) }
             }
+            speechRateButton
             sleepTimerButton
             Button { showsSpeechSettings = true } label: {
-                Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
+                Image(systemName: "slider.horizontal.3")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("朗读设置")
             readerChromeIconButton("xmark", label: "结束朗读") { stopSpeechIfNeeded() }
@@ -192,6 +183,45 @@ extension ReaderView {
         }
         .font(.subheadline)
         .buttonStyle(.plain)
+    }
+
+    func speechPositionCapsule(iconOnly: Bool) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                followsSpeechPosition = true
+                readerPosition = speech.currentCharacterPosition
+                readerJumpPosition = nil
+                DispatchQueue.main.async { readerJumpPosition = speech.currentCharacterPosition }
+                showsReaderMenu = false
+            } label: {
+                speechPositionLabel("原进度", icon: "arrow.uturn.backward", iconOnly: iconOnly)
+            }
+            .accessibilityLabel("回到朗读位置")
+            .accessibilityIdentifier("reader.returnToSpeech")
+            Rectangle().fill(readerChromeTint.opacity(0.2)).frame(width: 0.5, height: 16)
+            Button {
+                startParagraphSpeech(chapter: model.currentIndex, position: readerPosition)
+            } label: {
+                speechPositionLabel("从本页听", icon: "headphones", iconOnly: iconOnly)
+            }
+            .accessibilityLabel("从本页听")
+            .accessibilityIdentifier("reader.speechFromPage")
+        }
+        .font(.caption)
+        .background { Capsule().fill(readerChromeTint.opacity(0.08)).padding(.vertical, 5) }
+    }
+
+    @ViewBuilder
+    func speechPositionLabel(_ title: String, icon: String, iconOnly: Bool) -> some View {
+        if iconOnly {
+            Image(systemName: icon).frame(width: 44, height: 44).contentShape(Rectangle())
+        } else {
+            Label(title, systemImage: icon)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .frame(height: 44)
+                .contentShape(Rectangle())
+        }
     }
 
     var readerToolbarColumns: [GridItem] {

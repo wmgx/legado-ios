@@ -19,7 +19,7 @@ struct ReaderView: View {
     @StateObject var model: ReaderViewModel
     var book: Book { model.book }
     @State var sourceSwitchBook: Book?
-    @StateObject var speech = ReaderSpeechController()
+    @StateObject var speech = ReaderSpeechController(publishesNowPlaying: true)
     @ObservedObject var downloads = BookDownloadModel.shared
     @State var showsDownloads = false
     @State var tocFilter = 0
@@ -143,7 +143,7 @@ struct ReaderView: View {
     @State var speechTimer: ReaderSpeechTimer?
     @State var showsSpeechTimer = false
     @State var showsCustomSpeechTimer = false
-    @State var speechTimerDrag: CGFloat = 0
+    @State var showsSpeechRate = false
     @State var customSpeechTimerMinutes = 45
     @AppStorage("lastCustomSpeechTimerMinutes") var lastCustomSpeechTimerMinutes = 45
     @AppStorage("speechTimerFinishChapter") var speechTimerFinishChapter = false
@@ -455,7 +455,7 @@ struct ReaderView: View {
                     stopSpeechIfNeeded()
                 } else {
                     configureSpeech()
-                    startConfiguredSpeech()
+                    startConfiguredSpeech(startsPaused: speech.isPaused)
                 }
             }
         }
@@ -500,7 +500,7 @@ struct ReaderView: View {
         }
         .onChange(of: speech.completionCount) { _ in
             if readAloudByPage {
-                continueSpeechToNextPage()
+                continueSpeechToNextPage(startsPaused: speech.isPaused)
             } else {
                 continueSpeechToNextChapter()
             }
@@ -516,8 +516,8 @@ struct ReaderView: View {
         }
         .onChange(of: speech.isPaused) { _ in updateSpeechTimer() }
         .onChange(of: chapterScrub != nil) { _ in updateSpeechTimer() }
-        .onChange(of: ttsSpeechRate) { _ in restartSpeechAfterReaderLayoutChange() }
-        .onChange(of: ttsFollowSystem) { _ in restartSpeechAfterReaderLayoutChange() }
+        .onChange(of: effectiveSpeechRate) { speech.updateRate($0) }
+        .onChange(of: mediaButtonPerNext) { speech.updateChapterCommands($0) }
         .onChange(of: systemTTSVoice) { _ in restartSpeechAfterReaderLayoutChange() }
         .onChange(of: appTTSEngine) { _ in restartSpeechAfterReaderLayoutChange() }
         .onChange(of: streamReadAloudAudio) { _ in restartSpeechAfterReaderLayoutChange() }
@@ -568,6 +568,7 @@ struct ReaderView: View {
             Task { await library.addOrUpdate(updatedBook) }
         }
         .overlay { speechTimerOverlay }
+        .overlay { speechRateOverlay }
         .environment(\.colorScheme, resolvedStyle.isDark ? .dark : appColorScheme)
         .preference(key: ReaderDarkAppearanceKey.self, value: resolvedStyle.isDark)
     }

@@ -7,7 +7,8 @@ extension ReaderView {
     func saveProgress(immediate: Bool = false) {
         guard !isStylePreview else { return }
         guard let chapter = model.currentChapter else { return }
-        let position = (speech.isSpeaking || speech.isPaused) ? speech.currentCharacterPosition : readerPosition
+        let position = !speech.isBetweenSegments && (speech.isSpeaking || speech.isPaused)
+            ? speech.currentCharacterPosition : readerPosition
         let markRead = !model.content.isEmpty && model.hasLoadedCurrentChapter
         if markRead { visitedChapters.insert(chapter.title) }
         let currentBook = book
@@ -34,6 +35,7 @@ extension ReaderView {
         resumesSpeechAfterChapterLoad = false
         setSpeechTimer(nil)
         showsSpeechTimer = false
+        showsSpeechRate = false
     }
 
     func restartSpeechAfterReaderLayoutChange() {
@@ -73,7 +75,6 @@ extension ReaderView {
     var sleepTimerButton: some View {
         Button {
             showsCustomSpeechTimer = false
-            speechTimerDrag = 0
             showsSpeechTimer = true
         } label: {
             let active = speechTimer != nil
@@ -93,94 +94,146 @@ extension ReaderView {
         .accessibilityIdentifier("reader.sleepTimer")
     }
 
-    var speechTimerAnimation: Animation { .spring(response: 0.3, dampingFraction: 0.9) }
-
-    var speechTimerIsDark: Bool { resolvedStyle.id == "night" || appColorScheme == .dark }
+    var speechPanelIsDark: Bool { resolvedStyle.id == "night" || appColorScheme == .dark }
 
     var speechTimerOverlay: some View {
-        ZStack(alignment: .bottom) {
-            if showsSpeechTimer {
-                Color.black.opacity(0.4)
-                    .ignoresSafeArea()
-                    .onTapGesture { showsSpeechTimer = false }
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-                VStack(spacing: 0) {
-                    if showsCustomSpeechTimer {
-                        speechTimerCustomPanel.transition(.opacity)
-                    } else {
-                        speechTimerMainPanel.transition(.opacity)
-                    }
+        ReaderBottomPanel(isPresented: $showsSpeechTimer, isDark: speechPanelIsDark,
+                          maxWidth: horizontalSizeClass == .regular ? 520 : .infinity,
+                          dragExclusion: showsCustomSpeechTimer ? 56..<236 : nil) {
+            VStack(spacing: 0) {
+                if showsCustomSpeechTimer {
+                    speechTimerCustomPanel.transition(.opacity)
+                } else {
+                    speechTimerMainPanel.transition(.opacity)
                 }
-                .padding(.bottom, 16)
-                .frame(maxWidth: horizontalSizeClass == .regular ? 520 : .infinity)
-                .background {
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(Color(uiColor: speechTimerIsDark ? .secondarySystemBackground : .systemBackground))
-                        .padding(.bottom, -20)
-                        .ignoresSafeArea(edges: .bottom)
-                }
-                .contentShape(Rectangle())
-                .simultaneousGesture(DragGesture(coordinateSpace: .named("speechTimerPanel"))
-                    .onChanged { value in
-                        // The wheel owns vertical gestures in its 180-point viewport.
-                        let startY = value.startLocation.y
-                        guard !showsCustomSpeechTimer || startY < 56 || startY >= 236 else { return }
-                        speechTimerDrag = max(0, value.translation.height)
-                    }
-                    .onEnded { _ in
-                        withAnimation(speechTimerAnimation) {
-                            if speechTimerDrag > 80 { showsSpeechTimer = false }
-                            speechTimerDrag = 0
-                        }
-                    })
-                .coordinateSpace(name: "speechTimerPanel")
-                .offset(y: speechTimerDrag)
-                .accessibilityElement(children: .contain)
-                .accessibilityAddTraits(.isModal)
-                .accessibilityAction(.escape) { showsSpeechTimer = false }
-                .transition(.move(edge: .bottom))
             }
+            .animation(readerBottomPanelAnimation, value: showsCustomSpeechTimer)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .ignoresSafeArea(.container, edges: .horizontal)
-        .animation(speechTimerAnimation, value: showsSpeechTimer)
-        .animation(speechTimerAnimation, value: showsCustomSpeechTimer)
     }
 
-    func speechTimerTitleBar(custom: Bool) -> some View {
+    var effectiveSpeechRate: Int { ttsFollowSystem ? 5 : ttsSpeechRate }
+
+    func speechRateText(_ rate: Int) -> String {
+        String(format: "%.1f", Double(rate + 5) / 10)
+    }
+
+    var speechRateButton: some View {
+        Button { showsSpeechRate = true } label: {
+            VStack(spacing: 2) {
+                Text("\(speechRateText(effectiveSpeechRate))×")
+                    .font(.system(size: 17, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                Text("倍速").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 52, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("朗读倍速")
+        .accessibilityValue("\(speechRateText(effectiveSpeechRate)) 倍")
+        .accessibilityIdentifier("reader.speechRate")
+    }
+
+    var speechRateOverlay: some View {
+        ReaderBottomPanel(isPresented: $showsSpeechRate, isDark: speechPanelIsDark,
+                          maxWidth: horizontalSizeClass == .regular ? 520 : .infinity) {
+            VStack(spacing: 0) {
+                speechPanelTitleBar("朗读倍速", close: { showsSpeechRate = false })
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("当前 \(speechRateText(effectiveSpeechRate))×").monospacedDigit()
+                        Spacer()
+                        Text("所有书籍")
+                    }
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                    .frame(height: 36)
+                    VStack(spacing: 10) {
+                        speechRateChips([3, 5, 7])
+                        speechRateChips([10, 13, 15])
+                    }
+                    HStack {
+                        speechRateAdjustment("minus", label: "降低朗读倍速", amount: -1)
+                            .disabled(effectiveSpeechRate <= 0)
+                        Slider(value: Binding(get: { Double(min(effectiveSpeechRate, 25) + 5) / 10 },
+                                              set: { selectSpeechRate(Int(($0 * 10).rounded()) - 5) }),
+                               in: 0.5...3, step: 0.1)
+                            .accessibilityLabel("细调朗读倍速")
+                        speechRateAdjustment("plus", label: "提高朗读倍速", amount: 1)
+                            .disabled(effectiveSpeechRate >= 45)
+                    }
+                    .padding(.top, 16)
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+
+    func speechRateChips(_ rates: [Int]) -> some View {
+        HStack(spacing: 10) {
+            ForEach(rates, id: \.self) { rate in
+                speechPanelChip("\(speechRateText(rate))×", selected: effectiveSpeechRate == rate) {
+                    selectSpeechRate(rate)
+                }
+            }
+        }
+    }
+
+    func speechRateAdjustment(_ image: String, label: String, amount: Int) -> some View {
+        Button { selectSpeechRate(effectiveSpeechRate + amount) } label: {
+            Image(systemName: image)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+    }
+
+    func selectSpeechRate(_ rate: Int) {
+        ttsSpeechRate = rate
+        ttsFollowSystem = false
+    }
+
+    func speechPanelTitleBar(_ title: String, close: @escaping () -> Void) -> some View {
+        speechPanelTitleBar(title, icon: "chevron.down", label: "关闭面板", close: close) {
+            Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+        }
+    }
+
+    func speechPanelTitleBar<Trailing: View>(_ title: String, icon: String, label: String, close: @escaping () -> Void,
+                                              @ViewBuilder trailing: () -> Trailing) -> some View {
         ZStack {
-            Text(custom ? "自定义时长" : "定时关闭")
+            Text(title)
                 .font(.system(size: 17, weight: .semibold))
                 .accessibilityAddTraits(.isHeader)
             HStack {
-                Button {
-                    if custom { showsCustomSpeechTimer = false }
-                    else { showsSpeechTimer = false }
-                } label: {
-                    Image(systemName: custom ? "chevron.left" : "chevron.down")
+                Button(action: close) {
+                    Image(systemName: icon)
                         .font(.system(size: 17, weight: .medium))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel(custom ? "返回" : "关闭面板")
+                .accessibilityLabel(label)
                 Spacer()
-                if custom {
-                    Button("确定") {
-                        lastCustomSpeechTimerMinutes = customSpeechTimerMinutes
-                        selectSpeechTimer(.customMinutes(customSpeechTimerMinutes))
-                    }
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(minHeight: 44)
-                    .padding(.trailing, 8)
-                } else {
-                    Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
-                }
+                trailing()
             }
             .padding(.horizontal, 8)
             .buttonStyle(.plain)
         }
         .frame(height: 56)
+    }
+
+    var customSpeechTimerTitleBar: some View {
+        speechPanelTitleBar("自定义时长", icon: "chevron.left", label: "返回", close: { showsCustomSpeechTimer = false }) {
+            Button("确定") {
+                lastCustomSpeechTimerMinutes = customSpeechTimerMinutes
+                selectSpeechTimer(.customMinutes(customSpeechTimerMinutes))
+            }
+            .font(.system(size: 17, weight: .semibold))
+            .frame(minHeight: 44)
+            .padding(.trailing, 8)
+        }
     }
 
     var speechTimerStatus: String {
@@ -197,7 +250,7 @@ extension ReaderView {
             return nil
         }()
         return VStack(spacing: 0) {
-            speechTimerTitleBar(custom: false)
+            speechPanelTitleBar("定时关闭", close: { showsSpeechTimer = false })
             VStack(alignment: .leading, spacing: 0) {
                 if speechTimer != nil {
                     HStack {
@@ -269,7 +322,7 @@ extension ReaderView {
 
     var speechTimerCustomPanel: some View {
         VStack(spacing: 0) {
-            speechTimerTitleBar(custom: true)
+            customSpeechTimerTitleBar
             Picker("自定义时长", selection: $customSpeechTimerMinutes) {
                 ForEach(Array(stride(from: 5, through: 180, by: 5)), id: \.self) { minutes in
                     Text("\(minutes) 分钟").tag(minutes)
@@ -286,17 +339,20 @@ extension ReaderView {
     }
 
     func speechTimerOption(_ title: String, selection: ReaderSpeechTimer.Selection) -> some View {
-        let selected = speechTimer?.selection == selection
-        return Button {
+        speechPanelChip(title, selected: speechTimer?.selection == selection) { selectSpeechTimer(selection) }
+    }
+
+    func speechPanelChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            selectSpeechTimer(selection)
+            action()
         } label: {
             Text(title)
                 .font(.system(size: 16, weight: selected ? .semibold : .regular))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46)
-                .background(Color(uiColor: speechTimerIsDark ? .tertiarySystemBackground : .secondarySystemBackground),
+                .background(Color(uiColor: speechPanelIsDark ? .tertiarySystemBackground : .secondarySystemBackground),
                             in: Capsule())
                 .overlay {
                     if selected { Capsule().strokeBorder(Color.primary, lineWidth: 1.5) }
@@ -325,7 +381,8 @@ extension ReaderView {
     }
 
     func startParagraphSpeech(chapter: Int, position: Int) {
-        stopSpeechIfNeeded(endingSession: false)
+        speechStartGeneration &+= 1
+        speech.stop(preservingNowPlaying: true)
         followsSpeechPosition = true
         showsParagraphPlayback = true
         showsReaderMenu = false
@@ -339,6 +396,7 @@ extension ReaderView {
                 resumesSpeechAfterChapterLoad = true
                 readerJumpPosition = nil
                 model.select(index: chapter, position: position)
+                configureSpeech()
             } else {
                 readerPosition = position
                 configureSpeech()
@@ -355,9 +413,8 @@ extension ReaderView {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                     guard generation == speechStartGeneration,
                           readAloudByPage,
-                          !speech.isSpeaking,
-                          !speech.isPaused else { return }
-                    startConfiguredSpeech(startsPaused: startsPaused)
+                          speech.isBetweenSegments || (!speech.isSpeaking && !speech.isPaused) else { return }
+                    startConfiguredSpeech(startsPaused: speech.isBetweenSegments ? speech.isPaused : startsPaused)
                 }
                 return
             }
@@ -410,7 +467,7 @@ extension ReaderView {
         }
     }
 
-    func continueSpeechToNextPage() {
+    func continueSpeechToNextPage(startsPaused: Bool = false) {
         guard readAloudByPage, readerPageRanges.indices.contains(speechPageIndex) else {
             continueSpeechToNextChapter()
             return
@@ -427,7 +484,7 @@ extension ReaderView {
             readerPosition = nextPosition
             readerJumpPosition = nextPosition
         }
-        speakPage(at: speechPageIndex)
+        speakPage(at: speechPageIndex, startsPaused: startsPaused)
     }
 
     func prefetchNextChapterSpeech(engine: HttpTTS) {
@@ -453,6 +510,7 @@ extension ReaderView {
         resumesSpeechAfterChapterLoad = true
         readerJumpPosition = nil
         model.goNext()
+        configureSpeech()
         previousSpreads[model.currentIndex] = nil
         spreadStarts[model.currentIndex] = 0
         readerPosition = model.requestedPosition
@@ -462,11 +520,12 @@ extension ReaderView {
         pendingChapter = nil
         let canMove = direction < 0 ? model.canGoPrevious : model.canGoNext
         guard canMove else { return }
-        speech.stop()
         saveProgress(immediate: true)
+        speech.stop(preservingNowPlaying: true)
         resumesSpeechAfterChapterLoad = true
         readerJumpPosition = nil
         if direction < 0 { model.goPrevious() } else { model.goNext() }
+        configureSpeech()
         previousSpreads[model.currentIndex] = nil
         spreadStarts[model.currentIndex] = 0
         readerPosition = model.requestedPosition
@@ -514,7 +573,8 @@ extension ReaderView {
             mediaButtonPerNext: mediaButtonPerNext,
             bookName: model.book.name,
             chapterTitle: model.title,
-            author: model.book.author
+            author: model.book.author,
+            coverURL: model.book.customCoverUrl ?? model.book.coverUrl
         )
     }
 
@@ -567,5 +627,63 @@ extension ReaderView {
         }
         httpTTSEngines = values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         if !appTTSEngine.isEmpty, !values.contains(where: { String($0.id) == appTTSEngine }) { appTTSEngine = "" }
+    }
+}
+
+
+private let readerBottomPanelAnimation = Animation.spring(response: 0.3, dampingFraction: 0.9)
+
+private struct ReaderBottomPanel<Content: View>: View {
+    @Binding var isPresented: Bool
+    let isDark: Bool
+    let maxWidth: CGFloat
+    var dragExclusion: Range<CGFloat>? = nil
+    @ViewBuilder let content: () -> Content
+    @GestureState private var drag: CGFloat = 0
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if isPresented {
+                Color.black.opacity(0.4)
+                    .ignoresSafeArea()
+                    .onTapGesture { isPresented = false }
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                content()
+                    .padding(.bottom, 16)
+                    .frame(maxWidth: maxWidth)
+                    .background {
+                        RoundedRectangle(cornerRadius: 20)
+                            .fill(Color(uiColor: isDark ? .secondarySystemBackground : .systemBackground))
+                            .padding(.bottom, -20)
+                            .ignoresSafeArea(edges: .bottom)
+                    }
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(DragGesture(coordinateSpace: .named("readerBottomPanel"))
+                        .updating($drag) { value, drag, _ in
+                            guard acceptsDrag(value) else { return }
+                            drag = max(0, value.translation.height)
+                        }
+                        .onEnded { value in
+                            if acceptsDrag(value), value.translation.height > 80 { isPresented = false }
+                        })
+                    .coordinateSpace(name: "readerBottomPanel")
+                    .offset(y: drag)
+                    .animation(drag == 0 ? readerBottomPanelAnimation : nil, value: drag)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityAddTraits(.isModal)
+                    .accessibilityAction(.escape) { isPresented = false }
+                    .transition(.move(edge: .bottom))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .ignoresSafeArea(.container, edges: .horizontal)
+        .animation(readerBottomPanelAnimation, value: isPresented)
+        .allowsHitTesting(isPresented)
+    }
+
+    private func acceptsDrag(_ value: DragGesture.Value) -> Bool {
+        abs(value.translation.height) > abs(value.translation.width)
+            && dragExclusion?.contains(value.startLocation.y) != true
     }
 }

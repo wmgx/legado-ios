@@ -1,3 +1,4 @@
+import MediaPlayer
 import ImageIO
 import SwiftUI
 import UIKit
@@ -1147,5 +1148,24 @@ final class ReaderScrollGeometryTests: XCTestCase {
               onReachedEnd: { _ in }, onReachedStart: reachedStart, onEnteredPrevious: { _ in },
               onEnteredContinuation: enteredContinuation, onDeferredRender: {}, onCancelNextLoading: {},
               onPageChanged: {}, onTapAction: { _ in })
+    }
+}
+
+
+final class ReaderNowPlayingTests: XCTestCase {
+    func testNowPlayingInfoUsesChapterMetadataAndPlaybackState() {
+        let image = UIImage(systemName: "book")!
+        let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        for isPlaying in [true, false] {
+            let info = ReaderSpeechController.nowPlayingInfo(
+                book: "家父汉高祖", author: "历史系之狼", chapter: "第2章", isPlaying: isPlaying, artwork: artwork
+            )
+            XCTAssertEqual(info[MPMediaItemPropertyTitle] as? String, "第2章")
+            XCTAssertEqual(info[MPMediaItemPropertyArtist] as? String, "历史系之狼")
+            XCTAssertEqual(info[MPMediaItemPropertyAlbumTitle] as? String, "家父汉高祖")
+            XCTAssertTrue(info[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork === artwork)
+            XCTAssertEqual(info[MPNowPlayingInfoPropertyPlaybackRate] as? Int, isPlaying ? 1 : 0)
+            XCTAssertEqual(info.count, 5)
+        }
     }
 }
