@@ -178,11 +178,16 @@ final class BookLibraryModel: ObservableObject {
             await addOrUpdate(book)
             return
         }
-        var updated = books.filter { $0.bookUrl == oldBookURL || $0.bookUrl != book.bookUrl }
+        // 书架按书名 + 作者唯一（数据库有唯一索引）：换到的新源若与书架上另一条同名同作者，一并替换，否则写盘失败会回滚到旧源。
+        let duplicates = books.filter {
+            $0.bookUrl != oldBookURL && ($0.bookUrl == book.bookUrl || ($0.name == book.name && $0.author == book.author))
+        }.map(\.bookUrl)
+        var updated = books.filter { !duplicates.contains($0.bookUrl) }
         guard let index = updated.firstIndex(where: { $0.bookUrl == oldBookURL }) else { return }
         updated[index] = book
-        if await persist(updated), oldBookURL != book.bookUrl {
-            await cleanupRemovedBooks([oldBookURL])
+        let removed = ([oldBookURL] + duplicates).filter { $0 != book.bookUrl }
+        if await persist(updated), !removed.isEmpty {
+            await cleanupRemovedBooks(Set(removed))
         }
     }
 
@@ -344,7 +349,7 @@ final class BookLibraryModel: ObservableObject {
         var updated = books
         updated.remove(atOffsets: offsets)
         let removed = Set(books.map(\.bookUrl)).subtracting(updated.map(\.bookUrl))
-        if await persist(updated) { await cleanupRemovedBooks(removed) }
+        if await persist(updated) { await cleanupRemovedBooks(Set(removed)) }
     }
 
     var visibleGroups: [BookGroup] {
@@ -593,3 +598,4 @@ final class BookLibraryModel: ObservableObject {
         return succeeded
     }
 }
+

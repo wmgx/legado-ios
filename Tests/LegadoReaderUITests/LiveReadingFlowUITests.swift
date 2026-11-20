@@ -623,8 +623,10 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(service.waitForExistence(timeout: 10)); service.tap()
         XCTAssertTrue(app.navigationBars["声音与连接"].waitForExistence(timeout: 10))
         let advanced = app.buttons["高级规则"]
+        // 只“可点”不够：贴着底部时会点到 Home 指示条，滑到离底部有余量再点。
+        let bottomLimit = app.windows.firstMatch.frame.maxY - 120
         for _ in 0..<6 {
-            if advanced.exists && advanced.isHittable { break }
+            if advanced.exists && advanced.isHittable && advanced.frame.maxY < bottomLimit { break }
             app.swipeUp()
         }
         advanced.tap()
