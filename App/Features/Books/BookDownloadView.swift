@@ -145,6 +145,7 @@ struct BookChapterStatusRow: View {
     let isCurrent: Bool
     let isRead: Bool
     let isDownloaded: Bool
+    var compactDownloadStatus = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -159,7 +160,17 @@ struct BookChapterStatusRow: View {
             HStack {
                 Text(isCurrent ? "正在阅读" : (isRead ? "已读" : "未读"))
                 Spacer()
-                Label(isDownloaded ? "已下载" : "可下载", systemImage: isDownloaded ? "checkmark.circle" : "arrow.down.circle")
+                if compactDownloadStatus {
+                    if isDownloaded {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark.circle.fill").font(.system(size: 13))
+                            Text("已下载").font(.system(size: 12))
+                        }
+                        .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Label(isDownloaded ? "已下载" : "可下载", systemImage: isDownloaded ? "checkmark.circle" : "arrow.down.circle")
+                }
             }.font(.caption2).foregroundStyle(Color.primary.opacity(0.68))
         }
         .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)

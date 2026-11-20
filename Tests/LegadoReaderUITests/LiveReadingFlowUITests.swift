@@ -247,6 +247,139 @@ final class LiveReadingFlowUITests: XCTestCase {
         }
     }
 
+    func testRealBookBookmarkDrawerJumpsToSavedPage() throws {
+        guard ProcessInfo.processInfo.environment["LEGADO_LIVE_UI_TESTS"] == "1" else { throw XCTSkip("Requires the imported real book") }
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let drawer = app.otherElements["reader.toc.drawer"]
+        let toc = drawer.buttons["reader.contents.tab.toc"]
+        let bookmarks = drawer.buttons["reader.contents.tab.bookmarks"]
+        let second = "第002章 隔壁家的太子"
+        let third = "第003章 大小无赖"
+        let body = app.textViews["reader.text"].firstMatch
+        let footer = app.staticTexts["reader.footerRight"]
+        let bookmark = app.buttons["书签"]
+        let close = drawer.buttons["关闭"]
+
+        func launch(light: Bool = false) {
+            app.launchArguments = ["-defaultHomePage", "bookshelf", "-screenOrientation", "1",
+                                   "-pageAnim", "0", "-tipFooterRight", "4",
+                                   "-themeMode", light ? "1" : "2", "-readerTheme", light ? "preset1" : "night"]
+            app.launch()
+            let resume = app.buttons["bookshelf.continue"]
+            XCTAssertTrue(resume.waitForExistence(timeout: 20))
+            resume.tap()
+            XCTAssertTrue(body.waitForExistence(timeout: 30))
+        }
+
+        func openDrawer() {
+            showReaderMenu()
+            XCTAssertEqual(app.buttons["reader.changeSource"].value as? String, "笔趣阁")
+            app.buttons["目录"].tap()
+            XCTAssertTrue(drawer.waitForExistence(timeout: 5))
+            XCTAssertTrue(toc.isSelected)
+        }
+
+        func row(_ chapter: String) -> XCUIElement {
+            drawer.buttons.containing(.staticText, identifier: chapter).firstMatch
+        }
+
+        func selectChapter(_ chapter: String) {
+            openDrawer()
+            row(chapter).tap()
+            waitForBody(containing: chapter)
+        }
+
+        func addBookmark() {
+            showReaderMenu()
+            XCTAssertEqual(bookmark.value as? String, "添加当前位置")
+            bookmark.tap()
+            waitUntil("Bookmark saved", timeout: 5) { bookmark.value as? String == "已添加" }
+        }
+
+        launch()
+        selectChapter(second)
+        openDrawer()
+        XCTAssertFalse(drawer.staticTexts["可下载"].exists)
+        if !row(second).staticTexts["已下载"].exists {
+            drawer.buttons["下载章节"].tap()
+            app.segmentedControls.buttons["从当前章起"].tap()
+            let count = app.textFields["download.chapterCount"]
+            count.tap()
+            count.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (count.value as? String ?? "").count) + "1")
+            app.buttons["收起键盘"].tap()
+            app.buttons["download.start"].tap()
+            waitUntil("Chapter downloaded", timeout: 90) {
+                self.app.descendants(matching: .any)["download.progress"].value as? String == "1/1"
+            }
+            app.buttons["完成"].tap()
+            openDrawer()
+        }
+        XCTAssertTrue(row(second).staticTexts["已下载"].exists)
+        attach("toc-tab")
+        bookmarks.tap()
+        XCTAssertTrue(bookmarks.isSelected)
+        XCTAssertTrue(drawer.staticTexts["还没有书签"].exists, "Run with no saved bookmarks for this test book")
+        XCTAssertFalse(drawer.textFields["搜索章节"].exists)
+        XCTAssertFalse(drawer.buttons["筛选章节"].exists)
+        close.tap()
+        addBookmark()
+
+        selectChapter(third)
+        app.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.45)).tap()
+        waitUntil("Chapter three, page two", timeout: 10) { footer.exists && footer.label.hasPrefix("2/") }
+        let savedPage = footer.label
+        addBookmark()
+        selectChapter(second)
+
+        app.terminate()
+        launch(light: true)
+        openDrawer()
+        bookmarks.tap()
+        XCTAssertTrue(drawer.staticTexts["2 个书签"].exists)
+        Thread.sleep(forTimeInterval: 0.25) // 等待 0.2 秒的标签切换动画完成后截图。
+        attach("bm-list-light")
+
+        app.terminate()
+        launch()
+        openDrawer()
+        bookmarks.tap()
+        XCTAssertTrue(drawer.staticTexts["2 个书签"].exists)
+        XCTAssertTrue(row(second).staticTexts["· 本章"].exists)
+        XCTAssertLessThan(row(second).frame.minY, row(third).frame.minY)
+        attach("bm-list")
+        drawer.swipeLeft()
+        XCTAssertFalse(drawer.exists)
+        openDrawer()
+        bookmarks.tap()
+        row(third).tap()
+        XCTAssertFalse(drawer.exists)
+        waitUntil("Jump to the bookmarked page of chapter three", timeout: 30) {
+            footer.exists && footer.label == savedPage && (body.value as? String ?? "").contains(third)
+        }
+        attach("bm-jump")
+        showReaderMenu()
+        XCTAssertEqual(bookmark.value as? String, "已添加")
+        openDrawer()
+        bookmarks.tap()
+        for (chapter, remaining) in [(third, "1 个书签"), (second, "暂无书签")] {
+            row(chapter).press(forDuration: 1)
+            let delete = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "删除书签")).firstMatch
+            XCTAssertTrue(delete.waitForExistence(timeout: 5))
+            if chapter == third { attach("bm-delete") }
+            delete.tap()
+            XCTAssertTrue(drawer.staticTexts[remaining].waitForExistence(timeout: 5))
+        }
+        XCTAssertTrue(drawer.staticTexts["还没有书签"].exists)
+        attach("bm-empty")
+        app.coordinate(withNormalizedOffset: .init(dx: 0.96, dy: 0.5)).tap()
+        XCTAssertFalse(drawer.exists)
+        showReaderMenu()
+        XCTAssertEqual(bookmark.value as? String, "添加当前位置")
+        selectChapter(second)
+        XCTAssertTrue(footer.label.hasPrefix("1/"))
+    }
+
     func testDownloadAndMainInterfaceReview() throws {
         guard ProcessInfo.processInfo.environment["LEGADO_LIVE_UI_TESTS"] == "1" else { throw XCTSkip("Requires the real book and catalog") }
         continueAfterFailure = false

@@ -124,11 +124,15 @@ extension ReaderView {
     var tableOfContents: some View {
         let read = readChapterTitles
         let cached = downloads.cachedURLs[book.bookUrl] ?? []
+        let bookmarks = showsDrawerBookmarks ? activity.bookmarks(for: book) : []
         return ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("目录").font(.title3.weight(.semibold))
+                        HStack(alignment: .firstTextBaseline, spacing: 20) {
+                            contentsTab("目录", identifier: "reader.contents.tab.toc", bookmarks: false)
+                            contentsTab("书签", identifier: "reader.contents.tab.bookmarks", bookmarks: true)
+                        }
                         Spacer()
                         Button { showsTableOfContents = false } label: {
                             Image(systemName: "xmark").frame(width: 36, height: 36)
@@ -137,94 +141,103 @@ extension ReaderView {
                     HStack {
                         Text(book.name).lineLimit(1)
                         Spacer(minLength: 8)
-                        Text("\(tocReadableChapterCount) 章").monospacedDigit()
+                        Text(showsDrawerBookmarks
+                             ? (bookmarks.isEmpty ? "暂无书签" : "\(bookmarks.count) 个书签")
+                             : "\(tocReadableChapterCount) 章").monospacedDigit()
                     }
                     .font(.caption).foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField("搜索章节", text: $tocSearch)
-                            .textInputAutocapitalization(.never).disableAutocorrection(true)
-                            .submitLabel(.search)
-                        if !tocSearch.isEmpty {
-                            Button { tocSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
-                                .accessibilityLabel("清除章节搜索")
-                        }
-                    }
-                    .font(.subheadline).padding(10)
-                    .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
-                    HStack(spacing: 4) {
-                        Button {
-                            tocSearch = ""; tocFilter = 0
-                            if let chapter = model.currentChapter { proxy.scrollTo(chapter.id, anchor: .center) }
-                        } label: { Image(systemName: "location").frame(width: 40, height: 40) }
-                        .accessibilityLabel("定位当前章节").disabled(model.currentChapter == nil)
-                        Menu {
-                            Picker("章节状态", selection: $tocFilter) {
-                                Text("全部章节").tag(0)
-                                Text("未读").tag(1)
-                                Text("已读").tag(2)
-                                Text("已下载").tag(3)
-                                Text("可下载").tag(4)
+                    if !showsDrawerBookmarks {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                            TextField("搜索章节", text: $tocSearch)
+                                .textInputAutocapitalization(.never).disableAutocorrection(true)
+                                .submitLabel(.search)
+                            if !tocSearch.isEmpty {
+                                Button { tocSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                    .accessibilityLabel("清除章节搜索")
                             }
-                        } label: {
-                            Label(["全部章节", "未读", "已读", "已下载", "可下载"][tocFilter], systemImage: "line.3.horizontal.decrease")
-                        }.accessibilityLabel("筛选章节")
-                        Spacer(minLength: 0)
-                        Button { tocDescending.toggle() } label: {
-                            Image(systemName: "arrow.up.arrow.down").frame(width: 40, height: 40)
-                        }.accessibilityLabel(tocDescending ? "切换为正序" : "切换为倒序")
-                        if book.origin != "local" {
-                            Button { showsTableOfContents = false; showsDownloads = true } label: {
-                                Image(systemName: "arrow.down.circle").frame(width: 40, height: 40)
-                            }.accessibilityLabel("下载章节")
-                                .disabled(!sourceLibrary.sources.contains(where: { $0.id == book.origin }))
                         }
+                        .font(.subheadline).padding(10)
+                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                        HStack(spacing: 4) {
+                            Button {
+                                tocSearch = ""; tocFilter = 0
+                                if let chapter = model.currentChapter { proxy.scrollTo(chapter.id, anchor: .center) }
+                            } label: { Image(systemName: "location").frame(width: 40, height: 40) }
+                            .accessibilityLabel("定位当前章节").disabled(model.currentChapter == nil)
+                            Menu {
+                                Picker("章节状态", selection: $tocFilter) {
+                                    Text("全部章节").tag(0)
+                                    Text("未读").tag(1)
+                                    Text("已读").tag(2)
+                                    Text("已下载").tag(3)
+                                    Text("可下载").tag(4)
+                                }
+                            } label: {
+                                Label(["全部章节", "未读", "已读", "已下载", "可下载"][tocFilter], systemImage: "line.3.horizontal.decrease")
+                            }.accessibilityLabel("筛选章节")
+                            Spacer(minLength: 0)
+                            Button { tocDescending.toggle() } label: {
+                                Image(systemName: "arrow.up.arrow.down").frame(width: 40, height: 40)
+                            }.accessibilityLabel(tocDescending ? "切换为正序" : "切换为倒序")
+                            if book.origin != "local" {
+                                Button { showsTableOfContents = false; showsDownloads = true } label: {
+                                    Image(systemName: "arrow.down.circle").frame(width: 40, height: 40)
+                                }.accessibilityLabel("下载章节")
+                                    .disabled(!sourceLibrary.sources.contains(where: { $0.id == book.origin }))
+                            }
+                        }
+                        .font(.subheadline)
                     }
-                    .font(.subheadline)
                 }
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
                 Divider()
-                List(tocChapters) { chapter in
-                    if chapter.isVolume {
-                        Text(chapter.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                if showsDrawerBookmarks {
+                    drawerBookmarks(bookmarks)
+                } else {
+                    List(tocChapters) { chapter in
+                        if chapter.isVolume {
+                            Text(chapter.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                                .id(chapter.id)
+                        } else {
+                            let isCurrent = chapter.id == model.currentChapter?.id
+                            let isRead = read.contains(chapter.title)
+                            let isDownloaded = book.origin == "local" || cached.contains(chapter.url)
+                            Button {
+                                guard let index = model.chapters.firstIndex(where: { $0.id == chapter.id }) else { return }
+                                stopSpeechIfNeeded()
+                                saveProgress(immediate: true)
+                                readerJumpPosition = nil
+                                pendingChapter = nil
+                                spreadStarts[index] = 0
+                                previousSpreads[index] = nil
+                                model.select(index: index)
+                                readerPosition = 0
+                                showsTableOfContents = false
+                            } label: {
+                                BookChapterStatusRow(chapter: chapter, isCurrent: isCurrent, isRead: isRead,
+                                                     isDownloaded: isDownloaded, compactDownloadStatus: true)
+                            }
+                            .buttonStyle(.plain)
                             .id(chapter.id)
-                    } else {
-                        let isCurrent = chapter.id == model.currentChapter?.id
-                        let isRead = read.contains(chapter.title)
-                        let isDownloaded = book.origin == "local" || cached.contains(chapter.url)
-                        Button {
-                            guard let index = model.chapters.firstIndex(where: { $0.id == chapter.id }) else { return }
-                            stopSpeechIfNeeded()
-                            saveProgress(immediate: true)
-                            readerJumpPosition = nil
-                            pendingChapter = nil
-                            spreadStarts[index] = 0
-                            previousSpreads[index] = nil
-                            model.select(index: index)
-                            readerPosition = 0
-                            showsTableOfContents = false
-                        } label: {
-                            BookChapterStatusRow(chapter: chapter, isCurrent: isCurrent, isRead: isRead, isDownloaded: isDownloaded)
+                            .accessibilityIdentifier(isCurrent ? "reader.toc.current" : "reader.toc.chapter.\(chapter.index)")
+                            .listRowBackground(isCurrent ? ReadingTheme.accent.opacity(0.08) : Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(.init(top: 0, leading: 16, bottom: 0, trailing: 16))
                         }
-                        .buttonStyle(.plain)
-                        .id(chapter.id)
-                        .accessibilityIdentifier(isCurrent ? "reader.toc.current" : "reader.toc.chapter.\(chapter.index)")
-                        .listRowBackground(isCurrent ? ReadingTheme.accent.opacity(0.08) : Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(.init(top: 0, leading: 16, bottom: 0, trailing: 16))
                     }
-                }
-                .listStyle(.plain).readingScrollContentBackgroundHidden()
-                .id(tocFilter)
-                .overlay {
-                    if tocChapters.isEmpty { Text("没有符合条件的章节").font(.subheadline).foregroundStyle(.secondary) }
-                }
-                .readingScrollDismissesKeyboard()
-                .task(id: "\(model.currentChapter?.id ?? "")|\(tocDescending)|\(tocSearch.isEmpty)|\(model.chapters.count)") {
-                    guard tocSearch.isEmpty, tocFilter == 0, let chapter = model.currentChapter else { return }
-                    await Task.yield()
-                    guard !Task.isCancelled else { return }
-                    proxy.scrollTo(chapter.id, anchor: .center)
+                    .listStyle(.plain).readingScrollContentBackgroundHidden()
+                    .id(tocFilter)
+                    .overlay {
+                        if tocChapters.isEmpty { Text("没有符合条件的章节").font(.subheadline).foregroundStyle(.secondary) }
+                    }
+                    .readingScrollDismissesKeyboard()
+                    .task(id: "\(model.currentChapter?.id ?? "")|\(tocDescending)|\(tocSearch.isEmpty)|\(model.chapters.count)") {
+                        guard tocSearch.isEmpty, tocFilter == 0, let chapter = model.currentChapter else { return }
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        proxy.scrollTo(chapter.id, anchor: .center)
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -234,6 +247,67 @@ extension ReaderView {
             }
             .foregroundStyle(.primary).tint(.primary)
             .background(ReadingTheme.canvas)
+        }
+    }
+
+    private func contentsTab(_ title: String, identifier: String, bookmarks: Bool) -> some View {
+        let isSelected = showsDrawerBookmarks == bookmarks
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) { showsDrawerBookmarks = bookmarks }
+        } label: {
+            Text(title)
+                .font(isSelected ? .title3.weight(.bold) : .system(size: 18))
+                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
+    }
+
+    @ViewBuilder private func drawerBookmarks(_ bookmarks: [Bookmark]) -> some View {
+        if bookmarks.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "bookmark").font(.system(size: 32)).accessibilityHidden(true)
+                Text("还没有书签").font(.system(size: 15))
+                Text("阅读时点顶部的书签图标即可添加")
+                    .font(.system(size: 13)).foregroundStyle(Color(uiColor: .tertiaryLabel))
+            }
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            List(bookmarks) { bookmark in
+                Button { jump(to: bookmark) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 4) {
+                            Text(bookmark.chapterName.isEmpty ? "第 \(bookmark.chapterIndex + 1) 章" : bookmark.chapterName)
+                                .font(.system(size: 15, weight: .semibold))
+                                .lineLimit(1)
+                            if bookmark.resolvedChapterIndex(in: model.chapters) == model.currentIndex {
+                                Text("· 本章").font(.system(size: 12)).foregroundStyle(.secondary)
+                                    .fixedSize()
+                            }
+                        }
+                        Text(bookmark.bookText.isEmpty ? "章内书签" : bookmark.bookText)
+                            .font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                    .overlay(alignment: .bottom) { Rectangle().fill(ReadingTheme.separator).frame(height: 0.5) }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button("删除书签", systemImage: "trash", role: .destructive) {
+                        Task { await activity.removeBookmark(bookmark) }
+                    }
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(.init(top: 0, leading: 16, bottom: 0, trailing: 16))
+            }
+            .listStyle(.plain).readingScrollContentBackgroundHidden()
         }
     }
 
@@ -375,6 +449,7 @@ extension ReaderView {
         readerPosition = bookmark.chapterPosition
         readerJumpPosition = nil
         showsBookmarks = false
+        showsTableOfContents = false
     }
 
     /// 只在拖进度条、正文搜索这类"临时跳过去看看"的操作后记录；目录和书签属于明确跳转，不提供返回。

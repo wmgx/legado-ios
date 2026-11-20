@@ -25,6 +25,7 @@ struct ReaderView: View {
     @State var tocFilter = 0
     @State var visitedChapters = Set<String>()
     @State var showsTableOfContents = false
+    @State var showsDrawerBookmarks = false
     @State var tocDrag: CGFloat = 0
     @State var showsBookmarks = false
     @State var illustrationChapter: BookChapter?
@@ -358,6 +359,7 @@ struct ReaderView: View {
         .onChange(of: showsTableOfContents) { shown in
             if shown {
                 tocSearch = ""; tocDrag = 0
+                showsDrawerBookmarks = false
                 Task { await downloads.refresh(book: book) }
             }
         }
