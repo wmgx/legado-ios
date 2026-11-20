@@ -174,7 +174,7 @@ private struct BookshelfView: View {
             .first
     }
 
-    var body: some View {
+    private var shelfScrollView: some View {
         ScrollView {
             VStack(spacing: 0) {
                 ReadingPageHeader(title: "书架") {
@@ -203,6 +203,7 @@ private struct BookshelfView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("继续阅读，\(book.name)，\(BookReadingPresentation.position(book))")
+                                .accessibilityValue(book.totalChapterNum > 0 ? BookReadingPresentation.progressLabel(book, includesPrefix: false) : "")
                                 .accessibilityIdentifier("bookshelf.continue")
                             }
                             .frame(maxWidth: 600, alignment: .leading)
@@ -231,6 +232,18 @@ private struct BookshelfView: View {
             }
             .frame(maxWidth: 1000)
             .frame(maxWidth: .infinity)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if #available(iOS 16.0, *) {
+                shelfScrollView.refreshable {
+                    await library.checkForUpdates(sources: sources.sources)
+                }
+            } else {
+                shelfScrollView
+            }
         }
         .background(ReadingTheme.canvas)
         .navigationBarHidden(true)
@@ -498,7 +511,7 @@ private struct ContinueReadingCard: View {
                 if book.totalChapterNum > 0 {
                     HStack(spacing: 10) {
                         ReadingProgressLine(value: BookReadingPresentation.progress(book))
-                        Text("\(Int((BookReadingPresentation.progress(book) * 100).rounded()))%")
+                        Text(BookReadingPresentation.progressLabel(book, includesPrefix: false))
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -800,16 +813,6 @@ private struct BookshelfRow: View {
     var compact = false
     @ScaledMetric(relativeTo: .body) private var coverWidth = 52
 
-    private var readingPosition: String {
-        if let title = book.durChapterTitle, !title.isEmpty { return title }
-        if book.durChapterIndex > 0 || book.durChapterPos > 0 || book.durChapterTime > 0 {
-            return book.totalChapterNum > 0
-                ? "第 \(book.durChapterIndex + 1) 章 / 共 \(book.totalChapterNum) 章"
-                : "已读至第 \(book.durChapterIndex + 1) 章"
-        }
-        return "尚未阅读"
-    }
-
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             BookCoverArtwork(
@@ -834,10 +837,16 @@ private struct BookshelfRow: View {
                             .accessibilityLabel("更新 \(book.lastCheckCount) 章")
                     }
                 }
-                Text(book.author.isEmpty ? "作者信息缺失" : book.author)
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                if !compact {
-                    Text(readingPosition)
+                HStack {
+                    Text(book.author.isEmpty ? "作者信息缺失" : book.author)
+                    Spacer(minLength: 0)
+                    Text(BookReadingPresentation.progressLabel(book))
+                        .fixedSize()
+                }
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if !compact, book.totalChapterNum > 0 || !BookReadingPresentation.hasStarted(book),
+                   let title = book.durChapterTitle, !title.isEmpty {
+                    Text(title)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

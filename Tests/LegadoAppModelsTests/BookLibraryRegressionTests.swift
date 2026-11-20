@@ -26,7 +26,7 @@ struct BookLibraryRegressionTests {
             updateCoordinator: .init(repository: InMemoryBookChapterRepository(), loader: loader)
         )
         await model.load()
-        let update = Task { await model.checkForUpdates(sources: [source]) }
+        let update = Task { await model.checkForUpdates(sources: [source], reportsResult: false) }
         await loader.waitForRequest()
         await model.updateProgress(for: book, chapter: chapters[1], position: 123)
         await model.setBook(book, groupIDs: [8])
@@ -40,6 +40,7 @@ struct BookLibraryRegressionTests {
         #expect(stored.group == 8)
         #expect(stored.totalChapterNum == 3)
         #expect(stored.latestChapterTitle == "第三章")
+        #expect(model.updateMessage == nil)
         #expect(try await repository.load() == model.books)
     }
 
@@ -62,6 +63,7 @@ struct BookLibraryRegressionTests {
         await update.value
 
         #expect(model.books == [added])
+        #expect(model.updateMessage == "更新完成，已是最新目录。")
         #expect(try await repository.load() == [added])
     }
 
@@ -140,6 +142,27 @@ struct BookLibraryRegressionTests {
 
         #expect(model.books.map(\.bookUrl) == [switched.bookUrl])
         #expect(try await repository.load().map(\.bookUrl) == [switched.bookUrl])
+    }
+
+    @Test func sourceSwitchMergesReadChaptersFromDuplicateShelfEntries() async throws {
+        var old = fixture().0
+        old.readConfig = BookReadConfig()
+        old.readConfig?.readChapterTitles = ["第一章"]
+        var duplicate = Book(bookUrl: "https://other.test/book", name: old.name, origin: "other")
+        duplicate.readConfig = BookReadConfig()
+        duplicate.readConfig?.readChapterTitles = ["第一章", "第二章"]
+        let repository = InMemoryBookRepository(books: [old, duplicate])
+        let model = BookLibraryModel(repository: repository, chapterRepository: InMemoryBookChapterRepository())
+        await model.load()
+
+        let replacement = Book(bookUrl: "https://new.test/book", name: old.name, origin: "new")
+        await model.replace(oldBookURL: old.bookUrl, with: replacement)
+
+        let books = await repository.load()
+        #expect(books.count == 1)
+        let stored = try #require(books.first)
+        #expect(stored.bookUrl == replacement.bookUrl)
+        #expect(stored.readConfig?.readChapterTitles == ["第一章", "第二章"])
     }
 
     @Test func addingSameBookFromAnotherSourceReplacesShelfEntry() async throws {

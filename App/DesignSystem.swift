@@ -235,10 +235,12 @@ enum BookReadingPresentation {
             : "已读至第\(book.durChapterIndex + 1)章"
     }
 
-    static func progressLabel(_ book: Book) -> String {
+    static func progressLabel(_ book: Book, includesPrefix: Bool = true) -> String {
         guard hasStarted(book) else { return "尚未阅读" }
         guard book.totalChapterNum > 0 else { return position(book) }
-        return "已读\(Int((progress(book) * 100).rounded()))%"
+        let percentage = Int((progress(book) * 100).rounded())
+        if percentage == 0 { return "\(max(1, book.durChapterIndex + 1))/\(book.totalChapterNum) 章" }
+        return (includesPrefix ? "已读" : "") + "\(percentage)%"
     }
 }
 

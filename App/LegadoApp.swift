@@ -63,7 +63,11 @@ struct LegadoApp: App {
                             rss: rssLibrary, subscriptions: ruleSubscriptions, activity: readingActivity)
                     }
                     if UserDefaults.standard.bool(forKey: "auto_refresh") {
-                        await bookLibrary.checkForUpdates(sources: sourceLibrary.sources, onlyRead: UserDefaults.standard.bool(forKey: "onlyUpdateRead"))
+                        await bookLibrary.checkForUpdates(
+                            sources: sourceLibrary.sources,
+                            onlyRead: UserDefaults.standard.bool(forKey: "onlyUpdateRead"),
+                            reportsResult: false
+                        )
                     }
                     await ruleSubscriptions.checkAutomaticUpdates(bookSources: sourceLibrary, rssSources: rssLibrary, replaceRules: replaceRuleLibrary)
                 }

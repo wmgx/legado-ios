@@ -198,26 +198,28 @@ final class BookLibraryModel: ObservableObject {
     }
 
     func replace(oldBookURL: String, with book: Book) async {
+        guard let oldBook = books.first(where: { $0.bookUrl == oldBookURL }) else {
+            await addOrUpdate(book)
+            return
+        }
         var book = book
-        if let read = books.first(where: { $0.bookUrl == oldBookURL })?.readConfig?.readChapterTitles, !read.isEmpty {
+        // 书架按书名 + 作者唯一（数据库有唯一索引）：换到的新源若与书架上另一条同名同作者，一并替换，否则写盘失败会回滚到旧源。
+        let duplicates = books.filter {
+            $0.bookUrl != oldBookURL && ($0.bookUrl == book.bookUrl || Self.isSameBook($0, book))
+        }
+        let read = ([oldBook] + duplicates).flatMap { $0.readConfig?.readChapterTitles ?? [] }
+        if !read.isEmpty {
             if book.readConfig == nil { book.readConfig = BookReadConfig() }
             let merged = Set(read + (book.readConfig?.readChapterTitles ?? [])).sorted()
             book.readConfig?.readChapterTitles = merged
         }
-        guard books.contains(where: { $0.bookUrl == oldBookURL }) else {
-            await addOrUpdate(book)
-            return
-        }
-        // 书架按书名 + 作者唯一（数据库有唯一索引）：换到的新源若与书架上另一条同名同作者，一并替换，否则写盘失败会回滚到旧源。
-        let duplicates = books.filter {
-            $0.bookUrl != oldBookURL && ($0.bookUrl == book.bookUrl || Self.isSameBook($0, book))
-        }.map(\.bookUrl)
-        var updated = books.filter { !duplicates.contains($0.bookUrl) }
+        let duplicateURLs = Set(duplicates.map(\.bookUrl))
+        var updated = books.filter { !duplicateURLs.contains($0.bookUrl) }
         guard let index = updated.firstIndex(where: { $0.bookUrl == oldBookURL }) else { return }
         updated[index] = book
-        let removed = ([oldBookURL] + duplicates).filter { $0 != book.bookUrl }
+        let removed = duplicateURLs.union([oldBookURL]).subtracting([book.bookUrl])
         if await persist(updated), !removed.isEmpty {
-            await cleanupRemovedBooks(Set(removed))
+            await cleanupRemovedBooks(removed)
         }
     }
 
@@ -327,7 +329,7 @@ final class BookLibraryModel: ObservableObject {
         }
     }
 
-    func checkForUpdates(sources: [BookSource], onlyRead: Bool = false) async {
+    func checkForUpdates(sources: [BookSource], onlyRead: Bool = false, reportsResult: Bool = true) async {
         guard !isCheckingUpdates else { return }
         isCheckingUpdates = true
         updateMessage = nil
@@ -366,6 +368,7 @@ final class BookLibraryModel: ObservableObject {
             }
         }
 
+        guard reportsResult else { return }
         if checked == 0 && failed == 0 {
             updateMessage = "书架里暂时没有可更新的网络书籍。"
         } else if failed > 0 {
