@@ -27,8 +27,26 @@ final class ReplaceRuleLibraryModel: ObservableObject {
     static func live() -> ReplaceRuleLibraryModel {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Legado", isDirectory: true)
-        return ReplaceRuleLibraryModel(repository: FileReplaceRuleRepository(fileURL: base.appendingPathComponent("replace-rules.json")))
+        let fileURL = base.appendingPathComponent("replace-rules.json")
+        #if DEBUG
+        removeUITestRules(at: fileURL)
+        #endif
+        return ReplaceRuleLibraryModel(repository: FileReplaceRuleRepository(fileURL: fileURL))
     }
+
+    #if DEBUG
+    /// UI 测试会从正文选字创建净化规则；启动时按约定名称前缀清掉，避免残留规则改写真实书正文（例如删掉所有"的"）。
+    private static func removeUITestRules(at fileURL: URL) {
+        guard let prefix = ProcessInfo.processInfo.environment["LEGADO_UI_TEST_RULE_PREFIX"], !prefix.isEmpty else { return }
+        guard let data = try? Data(contentsOf: fileURL),
+              let rules = try? JSONDecoder().decode([ReplaceRule].self, from: data) else { return }
+        let kept = rules.filter { !$0.name.hasPrefix(prefix) }
+        guard kept.count != rules.count else { return }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? encoder.encode(kept).write(to: fileURL, options: .atomic)
+    }
+    #endif
 
     static func demo() -> ReplaceRuleLibraryModel {
         ReplaceRuleLibraryModel(repository: InMemoryReplaceRuleRepository())

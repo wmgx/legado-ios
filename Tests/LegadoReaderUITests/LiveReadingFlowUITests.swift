@@ -7,6 +7,8 @@ final class LiveReadingFlowUITests: XCTestCase {
         // Xcode's runtime-issue callback can crash on Network.framework's log
         // quarantine with thousands of failing hosts. Keep server testing active.
         app.launchEnvironment["OS_ACTIVITY_MODE"] = "disable"
+        // 启动时清理上一次测试从正文选字创建的净化规则，避免残留规则改写真实书正文。
+        app.launchEnvironment["LEGADO_UI_TEST_RULE_PREFIX"] = "CodexSelectedTextAcceptance"
         return app
     }()
 
