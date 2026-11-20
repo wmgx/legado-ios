@@ -895,7 +895,8 @@ final class ReaderScrollGeometryTests: XCTestCase {
         var engine = try HttpTTS.openAICompatible(id: 782344, name: "预取回归", address: "https://speech-prefetch.test")
         engine.contentType = "audio/wav"
         speech.configure(followsSystemRate: true, speechRate: 5, readByPage: false, streamsHTTPAudio: false)
-        let first = "第一段。\n第二段。\n" + String(repeating: "文", count: 989) + "。"
+        // 首段受快速起播上限约束，仍应把多个短段落合并成一次请求。
+        let first = "第一段。\n第二段。\n" + String(repeating: "文", count: 138) + "。"
         speech.speakHTTP(engine: engine, text: first + "下一段。", continuesAcrossChapters: true)
         speech.prefetchHTTP(engine: engine, text: "下一章。")
         let deadline = Date().addingTimeInterval(4)
@@ -905,10 +906,11 @@ final class ReaderScrollGeometryTests: XCTestCase {
         let earlyPrefetch = await transport.count(for: "下一章。")
         XCTAssertEqual(earlyPrefetch, 1, "Next chapter must load before the end of this chapter")
         XCTAssertEqual(speech.completionCount, 0)
-        while speech.currentRange?.location != 1000, Date() < deadline {
+        let secondStart = first.utf16.count
+        while speech.currentRange?.location != secondStart, Date() < deadline {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        XCTAssertEqual(speech.currentRange?.location, 1000)
+        XCTAssertEqual(speech.currentRange?.location, secondStart)
         XCTAssertNil(speech.errorMessage)
         let firstCount = await transport.count(for: first)
         XCTAssertEqual(firstCount, 1, "Short paragraphs must share one audio request")
@@ -949,6 +951,10 @@ final class ReaderScrollGeometryTests: XCTestCase {
         let semantic = ReaderSpeechSegment.split(combined, maximumUTF16Length: 64, byParagraph: false)
         XCTAssertEqual(semantic.first?.text, sentence, "Prefer a complete sentence and retain its closing quote")
         XCTAssertEqual(semantic.map(\.text).joined(), combined)
+        let quickStart = ReaderSpeechSegment.split(combined, maximumUTF16Length: 64, byParagraph: false, firstMaximumUTF16Length: 24)
+        XCTAssertLessThanOrEqual(quickStart.first?.range.length ?? 0, 24, "First online segment stays short for a fast start")
+        XCTAssertGreaterThan(quickStart.dropFirst().map(\.range.length).max() ?? 0, 24)
+        XCTAssertEqual(quickStart.map(\.text).joined(), combined)
 
         var config = configuration()
         let ordinary = ReaderTypography(configuration: config).bodyAttributes

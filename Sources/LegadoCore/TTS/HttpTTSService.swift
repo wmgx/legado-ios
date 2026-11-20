@@ -49,7 +49,7 @@ public struct HttpTTSAudio: Sendable {
     }
 }
 
-public struct HttpTTSVoice: Decodable, Hashable, Identifiable, Sendable {
+public struct HttpTTSVoice: Codable, Hashable, Identifiable, Sendable {
     public let name: String
     public let language: String?
     public let gender: String?

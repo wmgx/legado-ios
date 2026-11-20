@@ -7,9 +7,14 @@ struct ReaderSpeechSegment: Sendable {
     let text: String
     let range: NSRange
 
-    static func split(_ text: String, maximumUTF16Length: Int = 1000, byParagraph: Bool = true) -> [Self] {
+    /// 在线朗读首段更短：服务通常整段合成后才返回，首段越短越快出声；后续段落保持长段，减少请求与段间停顿，由预取覆盖等待。
+    static let httpMaximumLength = 1000
+    static let httpFirstMaximumLength = 150
+
+    static func split(_ text: String, maximumUTF16Length: Int = 1000, byParagraph: Bool = true,
+                      firstMaximumUTF16Length: Int? = nil) -> [Self] {
         let source = text as NSString
-        let limit = max(maximumUTF16Length, 16)
+        let regularLimit = max(maximumUTF16Length, 16)
         let boundaries: [CharacterSet] = [.newlines, CharacterSet(charactersIn: "。！？.!?"), CharacterSet(charactersIn: "；;，, \t")]
         var result: [Self] = []
         var location = 0
@@ -22,6 +27,7 @@ struct ReaderSpeechSegment: Sendable {
                 let end = NSMaxRange(last)
                 var start = first.location
                 while start < end {
+                    let limit = result.isEmpty ? max(min(firstMaximumUTF16Length ?? regularLimit, regularLimit), 16) : regularLimit
                     var next = min(start + limit, end)
                     if next < end {
                         next = source.rangeOfComposedCharacterSequence(at: next).location
@@ -314,7 +320,8 @@ final class ReaderSpeechController: NSObject, ObservableObject, @preconcurrency 
         guard activateAudioSession() else { return }
         self.continuesAcrossChapters = continuesAcrossChapters
         httpEngine = engine
-        httpSegments = ReaderSpeechSegment.split(text, byParagraph: false)
+        httpSegments = ReaderSpeechSegment.split(text, maximumUTF16Length: ReaderSpeechSegment.httpMaximumLength, byParagraph: false,
+                                                 firstMaximumUTF16Length: ReaderSpeechSegment.httpFirstMaximumLength)
         guard !httpSegments.isEmpty else { return }
         httpSegmentIndex = 0
         self.characterOffset = max(characterOffset, 0)
@@ -327,7 +334,8 @@ final class ReaderSpeechController: NSObject, ObservableObject, @preconcurrency 
 
     func prefetchHTTP(engine: HttpTTS, text: String, limit: Int = 2) {
         guard httpEngine == engine, isSpeaking || isPaused else { return }
-        nextChapterSegments = Array(ReaderSpeechSegment.split(text, byParagraph: false).prefix(min(max(limit, 0), 2)))
+        nextChapterSegments = Array(ReaderSpeechSegment.split(text, maximumUTF16Length: ReaderSpeechSegment.httpMaximumLength, byParagraph: false,
+                                                              firstMaximumUTF16Length: ReaderSpeechSegment.httpFirstMaximumLength).prefix(min(max(limit, 0), 2)))
         scheduleHTTPPrefetch()
     }
 

@@ -187,8 +187,14 @@ struct ReaderScrollView: UIViewRepresentable {
                     let layout = view.collectionViewLayout as! ReaderContinuousLayout
                     let y = offset(for: anchor, blocks: blocks, frames: layout.frames)
                     let visible = y.map { $0 >= view.bounds.minY && $0 < view.bounds.maxY - CGFloat(config.fontSize * 2) } ?? false
-                    if config.speechRange == nil || !visible {
+                    if config.speechRange == nil {
                         seek(chapter: parent.activeIndex, position: position, includeHeading: position == 0)
+                    } else if !visible, let y {
+                        // 朗读跟随：正在读的行刚滑出屏幕时，平滑滚动让它停在上方约 1/4 处，而不是瞬间跳到段首顶格。
+                        let near = y >= view.bounds.minY - view.bounds.height && y < view.bounds.maxY + view.bounds.height
+                        let maximum = max(layout.collectionViewContentSize.height - view.bounds.height, 0)
+                        let target = min(max(y - view.bounds.height * 0.25, 0), maximum)
+                        view.setContentOffset(CGPoint(x: 0, y: target), animated: near)
                     }
                 }
             } else { jumpKey = nil }

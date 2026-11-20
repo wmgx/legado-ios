@@ -24,9 +24,15 @@
 		A10000000000000000000006 /* BookLibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* BookLibraryModel.swift */; };
 		A10000000000000000000007 /* BookDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* BookDetailView.swift */; };
 		A10000000000000000000008 /* ReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* ReaderView.swift */; };
+		C1A000000000000000000001 /* ReaderView+Chrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000001 /* ReaderView+Chrome.swift */; };
+		C1A000000000000000000002 /* ReaderView+Style.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000002 /* ReaderView+Style.swift */; };
+		C1A000000000000000000003 /* ReaderView+Navigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000003 /* ReaderView+Navigation.swift */; };
+		C1A000000000000000000004 /* ReaderView+Speech.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000004 /* ReaderView+Speech.swift */; };
 		A10000000000000000000021 /* ReaderAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000028 /* ReaderAppearance.swift */; };
 		A10000000000000000000022 /* ReaderSpeechController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000029 /* ReaderSpeechController.swift */; };
 		A10000000000000000000023 /* ReaderTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002A /* ReaderTextView.swift */; };
+		C1A000000000000000000101 /* ReaderPagination.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000101 /* ReaderPagination.swift */; };
+		C1A000000000000000000102 /* ReaderSelectableTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000102 /* ReaderSelectableTextView.swift */; };
 		A10000000000000000000024 /* ReaderSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002B /* ReaderSupport.swift */; };
 		A10000000000000000000025 /* ReaderViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002C /* ReaderViewModel.swift */; };
 		A10000000000000000000026 /* ReadingStatisticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002D /* ReadingStatisticsView.swift */; };
@@ -158,9 +164,15 @@
 		A20000000000000000000007 /* BookLibraryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookLibraryModel.swift; sourceTree = "<group>"; };
 		A20000000000000000000008 /* BookDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDetailView.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* ReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderView.swift; sourceTree = "<group>"; };
+		C2A000000000000000000001 /* ReaderView+Chrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReaderView+Chrome.swift"; sourceTree = "<group>"; };
+		C2A000000000000000000002 /* ReaderView+Style.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReaderView+Style.swift"; sourceTree = "<group>"; };
+		C2A000000000000000000003 /* ReaderView+Navigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReaderView+Navigation.swift"; sourceTree = "<group>"; };
+		C2A000000000000000000004 /* ReaderView+Speech.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReaderView+Speech.swift"; sourceTree = "<group>"; };
 		A20000000000000000000028 /* ReaderAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderAppearance.swift; sourceTree = "<group>"; };
 		A20000000000000000000029 /* ReaderSpeechController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSpeechController.swift; sourceTree = "<group>"; };
 		A2000000000000000000002A /* ReaderTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTextView.swift; sourceTree = "<group>"; };
+		C2A000000000000000000101 /* ReaderPagination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderPagination.swift; sourceTree = "<group>"; };
+		C2A000000000000000000102 /* ReaderSelectableTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSelectableTextView.swift; sourceTree = "<group>"; };
 		A2000000000000000000002B /* ReaderSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSupport.swift; sourceTree = "<group>"; };
 		A2000000000000000000002C /* ReaderViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderViewModel.swift; sourceTree = "<group>"; };
 		A2000000000000000000002D /* ReadingStatisticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingStatisticsView.swift; sourceTree = "<group>"; };
@@ -377,9 +389,15 @@
 			isa = PBXGroup;
 			children = (
 				A20000000000000000000009 /* ReaderView.swift */,
+				C2A000000000000000000001 /* ReaderView+Chrome.swift */,
+				C2A000000000000000000002 /* ReaderView+Style.swift */,
+				C2A000000000000000000003 /* ReaderView+Navigation.swift */,
+				C2A000000000000000000004 /* ReaderView+Speech.swift */,
                 ED2000000000000000000001 /* EPUBReaderView.swift */,
 				A2000000000000000000002C /* ReaderViewModel.swift */,
 				A2000000000000000000002A /* ReaderTextView.swift */,
+				C2A000000000000000000101 /* ReaderPagination.swift */,
+				C2A000000000000000000102 /* ReaderSelectableTextView.swift */,
 				B20000000000000000000029 /* ReaderScrollView.swift */,
 				A20000000000000000000029 /* ReaderSpeechController.swift */,
 				A20000000000000000000028 /* ReaderAppearance.swift */,
@@ -762,10 +780,16 @@
 				B10000000000000000000027 /* BookshelfReadViewModel.swift in Sources */,
 				A10000000000000000000007 /* BookDetailView.swift in Sources */,
 				A10000000000000000000008 /* ReaderView.swift in Sources */,
+				C1A000000000000000000001 /* ReaderView+Chrome.swift in Sources */,
+				C1A000000000000000000002 /* ReaderView+Style.swift in Sources */,
+				C1A000000000000000000003 /* ReaderView+Navigation.swift in Sources */,
+				C1A000000000000000000004 /* ReaderView+Speech.swift in Sources */,
                 ED1000000000000000000001 /* EPUBReaderView.swift in Sources */,
 				A10000000000000000000021 /* ReaderAppearance.swift in Sources */,
 				A10000000000000000000022 /* ReaderSpeechController.swift in Sources */,
 				A10000000000000000000023 /* ReaderTextView.swift in Sources */,
+				C1A000000000000000000101 /* ReaderPagination.swift in Sources */,
+				C1A000000000000000000102 /* ReaderSelectableTextView.swift in Sources */,
 				B10000000000000000000029 /* ReaderScrollView.swift in Sources */,
 				A10000000000000000000024 /* ReaderSupport.swift in Sources */,
 				A10000000000000000000025 /* ReaderViewModel.swift in Sources */,

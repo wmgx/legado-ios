@@ -461,6 +461,20 @@ public final class PersistentRuntimeCache: @unchecked Sendable {
         return String(cString: value)
     }
 
+    /// 删除以指定前缀开头的键，用于清理临时写入（如试听用的密钥）。
+    public func removeKeys(withPrefix prefix: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let handle, !prefix.isEmpty else { return }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "DELETE FROM caches WHERE substr(`key`, 1, ?) = ?", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int64(statement, 1, Int64(prefix.utf8.count))
+        sqlite3_bind_text(statement, 2, prefix, -1, Self.transient)
+        sqlite3_step(statement)
+    }
+
     public func put(_ key: String, value: String, deadline: Int64 = 0) {
         lock.lock()
         defer { lock.unlock() }

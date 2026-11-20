@@ -1407,6 +1407,14 @@ public final class BookSourceRuntimeStore: @unchecked Sendable {
         persistent.put(persistentKey(sourceID: sourceID, key: key), value: value)
     }
 
+    /// 试听使用负数 ID 的临时引擎；清掉它们残留的登录信息（可能含密钥）。
+    public func removeTemporaryTTSLoginInfo() {
+        lock.lock()
+        values = values.filter { !$0.key.hasPrefix("httpTts:-") }
+        lock.unlock()
+        persistent.removeKeys(withPrefix: "v_httpTts:-")
+    }
+
     public func loginHeaders(sourceID: String) -> [String: String] {
         let value = get(sourceID: sourceID, key: "loginHeader")
         guard let data = value.data(using: .utf8),

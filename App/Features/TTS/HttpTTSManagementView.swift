@@ -7,7 +7,6 @@ struct SpeechSettingsView: View {
     var bookName: String? = nil
     var bookEngine: Binding<String>? = nil
     var sampleText = "你好，欢迎开始听书。"
-    var remainingMinutes = 0
     @StateObject private var model = HttpTTSLibraryModel()
     @StateObject private var preview = ReaderSpeechController()
     @State private var testText = ""
@@ -15,7 +14,6 @@ struct SpeechSettingsView: View {
     @AppStorage("systemTtsVoice") private var voice = ""
     @AppStorage("ttsFollowSys") private var followsRate = true
     @AppStorage("ttsSpeechRate") private var rate = 5
-    @AppStorage("ttsTimer") private var timer = 0
     @AppStorage("readAloudByPage") private var byPage = false
     @AppStorage("streamReadAloudAudio") private var streamsAudio = true
     @AppStorage("readAloudWakeLock") private var keepsScreenOn = false
@@ -86,14 +84,6 @@ struct SpeechSettingsView: View {
                 if let error = preview.errorMessage { Text(error).font(.footnote).foregroundStyle(.red) }
                 if let error = model.errorMessage { Text(error).font(.footnote).foregroundStyle(.red) }
             }
-            Section {
-                Picker("定时停止", selection: $timer) {
-                    ForEach(Array(Set([0, 15, 30, 45, 60, 90, 120, 180, timer])).sorted(), id: \.self) { value in
-                        Text(value == 0 ? "不定时" : "\(value) 分钟").tag(value)
-                    }
-                }
-                if remainingMinutes > 0 { Text("本次还剩 \(remainingMinutes) 分钟").font(.footnote).foregroundStyle(.secondary) }
-            } header: { Text("睡眠定时") } footer: { Text("修改后立即生效。") }
             Section {
                 if bookEngine != nil {
                     NavigationLink("所有书籍的默认引擎") {
@@ -688,10 +678,24 @@ private struct HttpTTSServiceSetupView: View {
         _customVoice = State(initialValue: Self.names[voice] == nil ? voice : "")
         _testText = State(initialValue: String(sampleText.prefix(160)))
         _usesAsDefault = State(initialValue: engine == nil)
+        _voices = State(initialValue: Self.cachedVoices(for: engine?.openAIServiceAddress ?? ""))
         initialValues = [engine?.name ?? "自定义 TTS", engine?.openAIServiceAddress ?? "", values["apiKey"] ?? "", voice, String(engine == nil)]
     }
 
     private var isDirty: Bool { [name, address, apiKey, voice, String(usesAsDefault)] != initialValues }
+
+    // 声音列表很少变化，按服务地址缓存上次成功的结果；服务偶发卡顿时仍可直接选择声音。
+    private static func voiceCacheKey(_ address: String) -> String {
+        "ttsVoiceCache." + address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+    private static func cachedVoices(for address: String) -> [HttpTTSVoice] {
+        guard !address.isEmpty, let data = UserDefaults.standard.data(forKey: voiceCacheKey(address)) else { return [] }
+        return (try? JSONDecoder().decode([HttpTTSVoice].self, from: data)) ?? []
+    }
+    private static func storeVoices(_ voices: [HttpTTSVoice], for address: String) {
+        guard !voices.isEmpty, let data = try? JSONEncoder().encode(voices) else { return }
+        UserDefaults.standard.set(data, forKey: voiceCacheKey(address))
+    }
 
     var body: some View {
         Form {
@@ -803,7 +807,7 @@ private struct HttpTTSServiceSetupView: View {
             }
         }
         .onChange(of: [address, apiKey]) { _ in
-            voiceTask?.cancel(); loadingVoices = false; voices = []; voiceNote = nil; resetPreview()
+            voiceTask?.cancel(); loadingVoices = false; voices = Self.cachedVoices(for: address); voiceNote = nil; resetPreview()
         }
         .onChange(of: [name, voice, testText]) { _ in resetPreview() }
         .onDisappear { voiceTask?.cancel(); resetPreview() }
@@ -859,6 +863,7 @@ private struct HttpTTSServiceSetupView: View {
                 let result = try await HttpTTSService().voices(address: address, apiKey: key)
                 guard !Task.isCancelled else { return }
                 voices = result
+                Self.storeVoices(result, for: address)
                 if result.isEmpty { voiceNote = "没有返回声音列表，可直接填写服务提供的音色 ID。" }
                 else if original == nil, !result.contains(where: { $0.id == voice }) { voiceChoice = result[0].id }
             } catch {
@@ -869,6 +874,8 @@ private struct HttpTTSServiceSetupView: View {
                     } else if response.statusCode == 401 || response.statusCode == 403 {
                         self.error = "连接被拒绝，请检查密钥或服务访问权限。"
                     } else { self.error = error.localizedDescription }
+                } else if (error as? URLError)?.code == .timedOut {
+                    voiceNote = voices.isEmpty ? "服务响应超时，可稍后重试，或直接填写音色 ID。" : "服务响应超时，已显示上次获取的声音列表。"
                 } else { self.error = error.localizedDescription }
             }
         }
