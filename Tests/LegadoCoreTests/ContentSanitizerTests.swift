@@ -12,6 +12,13 @@ struct ContentSanitizerTests {
         #expect(MetadataTextSanitizer().clean("<br><p></p>") == nil)
     }
 
+    @Test func authorDropsSourceLabelsButKeepsName() {
+        for raw in ["作者：历史系之狼", "作 者:历史系之狼", " 作者 历史系之狼 ", "历史系之狼 著", "Author: 历史系之狼", "历史系之狼"] {
+            #expect(MetadataTextSanitizer.author(raw) == "历史系之狼", "\(raw)")
+        }
+        #expect(MetadataTextSanitizer.author("作者不详") == "作者不详")
+    }
+
     @Test func appliesOrderedScopedRulesAndRemovesDuplicateTitle() {
         let book = Book(bookUrl: "https://source.test/book/1", name: "测试书", origin: "https://source.test")
         let chapter = BookChapter(url: "chapter/1", title: "第一章 开始", bookUrl: book.bookUrl, index: 0)

@@ -120,7 +120,7 @@ public struct BookExploreService: Sendable {
                     originName: source.bookSourceName,
                     type: source.bookSourceType,
                     name: name,
-                    author: fields.author ?? ""
+                    author: MetadataTextSanitizer.author(fields.author ?? "")
                 )
                 book.kind = fields.kind
                 book.coverURL = fields.coverURL.map { resolve($0, against: response.finalURL) }
@@ -224,7 +224,7 @@ public struct BookExploreService: Sendable {
         let lastChapter = await evaluate(rules.lastChapter, item: item, isHTML: isHTML, baseURL: baseURL, context: context)
         context.variables = lastChapter.variables
         result.name = name.joinedString
-        result.author = author.joinedString
+        result.author = author.joinedString.map(MetadataTextSanitizer.author)
         result.kind = kind.strings.filter { !$0.isEmpty }.joined(separator: ",").nilIfEmpty
         result.bookURL = isHTML ? bookURL.leadingString : bookURL.joinedString
         result.coverURL = cover.joinedString

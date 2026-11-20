@@ -114,6 +114,7 @@ final class BookLibraryModel: ObservableObject {
             async let storedGroups = groupRepository.load()
             books = try await storedBooks
             persistedBooks = books
+            await normalizeStoredAuthors()
             groups = try await storedGroups
             persistedGroups = groups
             if groups.isEmpty {
@@ -137,6 +138,25 @@ final class BookLibraryModel: ObservableObject {
         books.contains { $0.bookUrl == book.bookUrl }
     }
 
+    /// 书架上同一本书（书名 + 规范化作者相同）只保留一条。
+    private static func isSameBook(_ lhs: Book, _ rhs: Book) -> Bool {
+        lhs.name == rhs.name && MetadataTextSanitizer.author(lhs.author) == MetadataTextSanitizer.author(rhs.author)
+    }
+
+    /// 旧版本存下的作者可能带「作者：」等前缀；规范化后若会与其他条目重复则保留原样，不自动删书。
+    private func normalizeStoredAuthors() async {
+        var updated = books
+        for index in updated.indices {
+            let author = MetadataTextSanitizer.author(updated[index].author)
+            guard author != updated[index].author else { continue }
+            let clashes = updated.indices.contains {
+                $0 != index && updated[$0].name == updated[index].name && updated[$0].author == author
+            }
+            if !clashes { updated[index].author = author }
+        }
+        if updated != books { await persist(updated) }
+    }
+
     func addOrUpdate(_ book: Book) async {
         var book = book
         if let existing = books.first(where: { $0.bookUrl == book.bookUrl }),
@@ -154,6 +174,16 @@ final class BookLibraryModel: ObservableObject {
             if pending.durChapterTime > book.durChapterTime {
                 applyProgress(pending, to: &book)
             }
+        }
+        // 从另一个书源加入书架上已有的同一本书，按换源处理，替换原条目。
+        if !books.contains(where: { $0.bookUrl == book.bookUrl }),
+           let existing = books.first(where: { Self.isSameBook($0, book) }) {
+            await replace(oldBookURL: existing.bookUrl, with: book)
+            if pending != nil, books.contains(where: { $0.bookUrl == book.bookUrl }) {
+                pendingProgress[book.bookUrl] = nil
+                persistPendingProgress()
+            }
+            return
         }
         var updated = books
         if let index = updated.firstIndex(where: { $0.bookUrl == book.bookUrl }) {
@@ -180,7 +210,7 @@ final class BookLibraryModel: ObservableObject {
         }
         // 书架按书名 + 作者唯一（数据库有唯一索引）：换到的新源若与书架上另一条同名同作者，一并替换，否则写盘失败会回滚到旧源。
         let duplicates = books.filter {
-            $0.bookUrl != oldBookURL && ($0.bookUrl == book.bookUrl || ($0.name == book.name && $0.author == book.author))
+            $0.bookUrl != oldBookURL && ($0.bookUrl == book.bookUrl || Self.isSameBook($0, book))
         }.map(\.bookUrl)
         var updated = books.filter { !duplicates.contains($0.bookUrl) }
         guard let index = updated.firstIndex(where: { $0.bookUrl == oldBookURL }) else { return }

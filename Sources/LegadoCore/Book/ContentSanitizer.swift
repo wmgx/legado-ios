@@ -4,6 +4,17 @@ import SwiftSoup
 public struct MetadataTextSanitizer: Sendable {
     public init() {}
 
+    /// 去掉书源抓到的作者前后缀，如「作者：某某」「作 者:某某」「某某 著」，并合并多余空白。
+    public static func author(_ value: String) -> String {
+        var value = value.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        value = value.replacingOccurrences(
+            of: #"^(?:作\s*者|著\s*者|author)(?:\s*[:：]\s*|\s+)"#, with: "",
+            options: [.regularExpression, .caseInsensitive])
+        value = value.replacingOccurrences(of: #"\s*[著撰]$"#, with: "", options: .regularExpression)
+        return value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     public func clean(_ value: String?) -> String? {
         guard var value else { return nil }
         value = value.trimmingCharacters(in: .whitespacesAndNewlines)

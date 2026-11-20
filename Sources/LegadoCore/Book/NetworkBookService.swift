@@ -72,7 +72,7 @@ public struct NetworkBookService: Sendable {
         var book = Book(
             bookUrl: searchBook.bookURL,
             name: searchBook.name,
-            author: searchBook.author,
+            author: MetadataTextSanitizer.author(searchBook.author),
             origin: source.bookSourceUrl
         )
         book.originName = source.bookSourceName
@@ -138,7 +138,7 @@ public struct NetworkBookService: Sendable {
             diagnostics += evaluations.flatMap(\.diagnostics)
 
             book.name = nonempty(name.joinedString) ?? book.name
-            book.author = nonempty(author.joinedString) ?? book.author
+            book.author = nonempty(author.joinedString.map(MetadataTextSanitizer.author)) ?? book.author
             book.kind = nonempty(kind.strings.filter { !$0.isEmpty }.joined(separator: ",")) ?? book.kind
             book.intro = MetadataTextSanitizer().clean(intro.joinedString) ?? book.intro
             book.latestChapterTitle = nonempty(lastChapter.joinedString) ?? book.latestChapterTitle

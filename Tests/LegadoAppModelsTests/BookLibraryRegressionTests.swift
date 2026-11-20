@@ -142,6 +142,24 @@ struct BookLibraryRegressionTests {
         #expect(try await repository.load().map(\.bookUrl) == [switched.bookUrl])
     }
 
+    @Test func addingSameBookFromAnotherSourceReplacesShelfEntry() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = SQLiteBookRepository(database: try LegadoDatabase(url: directory.appendingPathComponent("db.sqlite3")))
+        let other = Book(bookUrl: "https://z.test/other", name: "另一本", author: "乙", origin: "z")
+        try await repository.save([Book(bookUrl: "https://a.test/book", name: "书", author: "作者：甲", origin: "a"), other])
+        let model = BookLibraryModel(repository: repository)
+        await model.load()
+        #expect(model.books.first?.author == "甲")
+
+        let added = Book(bookUrl: "https://b.test/book", name: "书", author: "甲", origin: "b")
+        await model.addOrUpdate(added)
+
+        #expect(model.books.map(\.bookUrl) == [added.bookUrl, other.bookUrl])
+        #expect(try await repository.load().map(\.bookUrl) == [added.bookUrl, other.bookUrl])
+    }
+
     @Test func failedAddPreservesPendingReadingProgressForRetry() async throws {
         let book = Book(bookUrl: "pending://\(UUID().uuidString)", name: "未入架的书")
         let chapter = BookChapter(url: "chapter", title: "第二章", bookUrl: book.bookUrl, index: 1)
