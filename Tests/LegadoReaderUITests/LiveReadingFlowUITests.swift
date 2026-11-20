@@ -102,8 +102,10 @@ final class LiveReadingFlowUITests: XCTestCase {
         waitForBody(containing: "这娃一点也不像朕")
         attach("05-reading")
         let readingText = app.textViews["reader.text"].value as? String ?? ""
+        // 朗读设置入口在朗读控制条上，"更多"菜单里没有。
         showReaderMenu()
-        app.buttons["更多"].coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
+        app.buttons["朗读"].tap()
+        XCTAssertTrue(app.buttons["朗读设置"].waitForExistence(timeout: 10))
         app.buttons["朗读设置"].tap()
         XCTAssertTrue(app.navigationBars["朗读设置"].waitForExistence(timeout: 10))
         let previewText = app.textFields["speech.previewText"]
@@ -143,7 +145,8 @@ final class LiveReadingFlowUITests: XCTestCase {
         )).firstMatch
         XCTAssertTrue(firstVerified.waitForExistence(timeout: 180))
         let replacement = app.buttons[firstVerified.identifier]
-        let replacementName = String(replacement.label.components(separatedBy: ", ").first ?? "")
+        // 候选标签以"、"或", "分隔，首段为书源名。
+        let replacementName = String(replacement.label.components(separatedBy: CharacterSet(charactersIn: "、,")).first ?? "").trimmingCharacters(in: .whitespaces)
         XCTAssertFalse(replacementName.isEmpty)
         XCTAssertTrue(replacement.isEnabled)
         attach("07-source-candidates")
@@ -153,9 +156,9 @@ final class LiveReadingFlowUITests: XCTestCase {
         }
         waitForBody(containing: "隔壁家的太子")
         showReaderMenu()
-        waitUntil("Replacement source active", timeout: 20) {
-            self.app.buttons["reader.changeSource"].value as? String == replacementName
-        }
+        let changeSource = app.buttons["reader.changeSource"]
+        for _ in 0..<20 where changeSource.value as? String != replacementName { Thread.sleep(forTimeInterval: 1) }
+        XCTAssertEqual(changeSource.value as? String, replacementName, "Replacement source active")
         attach("08-switched-reading")
         app.buttons["返回"].tap()
         app.terminate()
@@ -571,13 +574,21 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["朗读设置"].waitForExistence(timeout: 10))
         app.buttons["朗读设置"].tap()
         let configure = app.buttons["声音与连接"]
+        if !configure.waitForExistence(timeout: 5) {
+            // 本书尚未选用兼容接口声音时，先在"本书声音"中选择已配置的自定义 TTS。
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "本书声音")).firstMatch.tap()
+            let option = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@ OR label CONTAINS %@",
+                                                          "Home TTS", "自定义 TTS", "自建 TTS")).firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 5), "需要先在模拟器中配置一个兼容接口的自定义 TTS")
+            option.tap()
+        }
         XCTAssertTrue(configure.waitForExistence(timeout: 10)); configure.tap()
         let address = app.textFields["speech.serviceAddress"]
         XCTAssertTrue(address.waitForExistence(timeout: 10))
         app.buttons["清空服务地址"].tap()
         address.tap(); address.typeText("tts.wmgx.top")
         app.buttons["speech.serviceConnect"].tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "speech.serviceConnection").firstMatch.waitForExistence(timeout: 25))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "speech.serviceConnection").firstMatch.waitForExistence(timeout: 60))
         app.buttons["speech.serviceVoice"].tap()
         app.buttons["晓晓 · 女声"].tap()
         let preview = app.buttons["speech.servicePreview"]
@@ -603,7 +614,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         configure.tap()
         XCTAssertTrue(address.waitForExistence(timeout: 10))
         app.buttons["speech.serviceConnect"].tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "speech.serviceConnection").firstMatch.waitForExistence(timeout: 25))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "speech.serviceConnection").firstMatch.waitForExistence(timeout: 60))
         app.navigationBars["声音与连接"].buttons["取消"].tap()
         app.buttons["声音与服务"].tap()
         let service = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "speech.configure.")).firstMatch
@@ -726,7 +737,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.alerts.buttons["取消"].tap()
         app.navigationBars.buttons["取消"].tap()
         app.buttons["添加服务"].tap()
-        app.buttons["新建服务"].tap()
+        app.buttons["自定义 TTS"].tap()
         XCTAssertTrue(app.textFields["speech.templateAddress"].waitForExistence(timeout: 10))
         attach("tts-simple-service-form")
         app.buttons["取消"].tap()
@@ -778,10 +789,12 @@ final class LiveReadingFlowUITests: XCTestCase {
         let top = app.switches["顶部返回章首"]
         for _ in 0..<4 { if top.exists { break }; app.swipeUp() }
         XCTAssertEqual(top.value as? String, "0")
+        // 两次点击间等待状态落定，避免被系统合并为双击。
         top.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap()
-        XCTAssertEqual(top.value as? String, "1")
+        waitUntil("Top return switch turns on", timeout: 3) { self.app.switches["顶部返回章首"].value as? String == "1" }
+        Thread.sleep(forTimeInterval: 0.6)
         top.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap()
-        XCTAssertEqual(top.value as? String, "0")
+        waitUntil("Top return switch turns off", timeout: 3) { self.app.switches["顶部返回章首"].value as? String == "0" }
         app.segmentedControls.buttons["外观"].tap()
         let systemBrightness = app.switches["使用系统亮度"]
         for _ in 0..<5 {
@@ -789,15 +802,16 @@ final class LiveReadingFlowUITests: XCTestCase {
             app.collectionViews["reader.settingsForm"].swipeUp()
         }
         XCTAssertTrue(systemBrightness.exists)
-        if systemBrightness.value as? String == "1" { systemBrightness.tap() }
-        XCTAssertEqual(systemBrightness.value as? String, "0")
+        if systemBrightness.value as? String == "1" { systemBrightness.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap() }
+        waitUntil("System brightness switch turns off", timeout: 3) { self.app.switches["使用系统亮度"].value as? String == "0" }
+        let brightness = app.descendants(matching: .any)["reader.brightness"]
         for _ in 0..<3 {
-            if app.sliders["阅读亮度"].exists { break }
+            if brightness.exists { break }
             app.collectionViews["reader.settingsForm"].swipeUp()
         }
-        XCTAssertTrue(app.sliders["阅读亮度"].waitForExistence(timeout: 3))
-        systemBrightness.tap()
-        XCTAssertEqual(systemBrightness.value as? String, "1")
+        XCTAssertTrue(brightness.waitForExistence(timeout: 3))
+        systemBrightness.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap()
+        waitUntil("System brightness switch turns on", timeout: 3) { self.app.switches["使用系统亮度"].value as? String == "1" }
         attach("reader-system-brightness-settings")
         app.segmentedControls.buttons["翻页"].tap()
         app.buttons["点击区域设置"].tap()
@@ -808,19 +822,28 @@ final class LiveReadingFlowUITests: XCTestCase {
         from.press(forDuration: 0.1, thenDragTo: from.withOffset(.init(dx: 30, dy: 0)))
         attach("reader-transparent-tap-zones")
         app.buttons["恢复等分"].tap()
-        app.buttons["完成"].tap()
+        // 点击区域编辑层与阅读设置面板都有"完成"，只点当前可点的那个，直到编辑层收起。
+        for _ in 0..<3 where app.buttons["恢复等分"].exists {
+            app.buttons.matching(identifier: "完成").allElementsBoundByIndex.first(where: { $0.isHittable })?.tap()
+        }
+        XCTAssertFalse(app.buttons["恢复等分"].exists)
+        if app.staticTexts["阅读设置"].exists { app.buttons["完成"].firstMatch.tap() }
+        waitUntil("Reading settings closed", timeout: 5) { !self.app.staticTexts["阅读设置"].exists }
         let before = text.value as? String ?? ""
         app.coordinate(withNormalizedOffset: .init(dx: 0.3, dy: 0.34)).press(forDuration: 1.2)
-        let add = app.buttons["添加净化规则"]
+        // iOS 16+ 的编辑菜单项以 menuItem 暴露，不限定类型查找。
+        let add = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "添加净化规则")).firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["复制"].exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "复制")).firstMatch.exists)
         attach("reader-selection-menu")
         add.tap()
         let name = app.textFields["名称"]
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         XCTAssertEqual(app.switches["使用正则表达式"].value as? String, "0")
         let oldName = name.value as? String ?? ""
-        name.coordinate(withNormalizedOffset: .init(dx: 0.98, dy: 0.5)).tap()
+        name.tap()
+        waitUntil("Rule name focused", timeout: 3) { (self.app.keyboards.count) > 0 }
+        name.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap()
         name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: oldName.count) + "CodexSelectedTextAcceptance-20261111")
         attach("reader-selection-rule-draft")
         app.buttons["保存"].tap()

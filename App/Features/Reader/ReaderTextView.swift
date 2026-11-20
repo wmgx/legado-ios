@@ -265,6 +265,9 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
         if next != speechHighlight || missing {
             let old = speechHighlight
             speechHighlight = next
+            // 修改文本属性会触发重新排版，分页模式下可能重置 contentOffset，把用户翻到的页拉回去。
+            let offset = contentOffset
+            defer { if contentOffset != offset { setContentOffset(offset, animated: false) } }
             textStorage.beginEditing()
             if let old {
                 textStorage.removeAttribute(.backgroundColor, range: NSIntersectionRange(old, NSRange(location: 0, length: textStorage.length)))

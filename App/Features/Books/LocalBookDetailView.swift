@@ -100,7 +100,7 @@ struct LocalBookDetailView: View {
             }
         }
         .task { await model.load(book: book) }
-        .readingSelectionSheet(isPresented: $showsTableOfContents) {
+        .readingNavigationDestination(isPresented: $showsTableOfContents) {
             LocalBookTableOfContentsView(book: book, chapters: model.chapters)
         }
         .confirmationDialog("从书架移除《\(book.name)》？", isPresented: $showsRemoveConfirmation) {
@@ -127,7 +127,7 @@ private struct LocalBookTableOfContentsView: View {
     }
 
     var body: some View {
-        ReadingNavigationStack {
+        ScrollViewReader { proxy in
             List(displayed) { chapter in
                 NavigationLink {
                     ReaderView(book: book, chapters: chapters, initialIndex: chapter.index)
@@ -145,8 +145,13 @@ private struct LocalBookTableOfContentsView: View {
             .readingSearchable(text: $query, prompt: "搜索目录")
             .navigationTitle("目录")
             .navigationBarTitleDisplayMode(.inline)
+            .readingTabBarHidden()
+            .onAppear {
+                if let current = chapters.first(where: { $0.index == book.durChapterIndex }) {
+                    proxy.scrollTo(current.id, anchor: .center)
+                }
+            }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(descending ? "正序" : "倒序", systemImage: "arrow.up.arrow.down") { descending.toggle() }
                 }

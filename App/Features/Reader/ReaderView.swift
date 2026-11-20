@@ -2036,6 +2036,7 @@ struct ReaderView: View {
             if !followsSystemBrightness {
                 Slider(value: readerBrightnessBinding, in: 0.05...1) { Text("阅读亮度") }
                     .accessibilityLabel("阅读亮度")
+                    .accessibilityIdentifier("reader.brightness")
             }
         } header: { Text("亮度") } footer: {
             Text("开启后由系统控制亮度。手动调节仅在阅读时生效，退出阅读后恢复原先亮度。")
@@ -2602,15 +2603,18 @@ struct ReaderView: View {
             continueSpeechToNextChapter()
             return
         }
-        readerPosition = NSMaxRange(readerPageRanges[speechPageIndex])
+        // 用户手动翻走（不再跟随朗读）时，只推进朗读，不把画面拉回朗读页。
+        if followsSpeechPosition { readerPosition = NSMaxRange(readerPageRanges[speechPageIndex]) }
         guard readerPageRanges.indices.contains(speechPageIndex + 1) else {
             continueSpeechToNextChapter()
             return
         }
         speechPageIndex += 1
         let nextPosition = readerPageRanges[speechPageIndex].location
-        readerPosition = nextPosition
-        readerJumpPosition = nextPosition
+        if followsSpeechPosition {
+            readerPosition = nextPosition
+            readerJumpPosition = nextPosition
+        }
         speakPage(at: speechPageIndex)
     }
 

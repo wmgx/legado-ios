@@ -118,7 +118,7 @@ struct BookDetailView: View {
         .readingSelectionSheet(isPresented: $showsDownload) {
             BookDownloadView(book: model.book, chapters: model.chapters, source: model.source, startIndex: model.book.durChapterIndex)
         }
-        .readingSelectionSheet(isPresented: $showsTableOfContents) {
+        .readingNavigationDestination(isPresented: $showsTableOfContents) {
             BookTableOfContentsView(book: model.book, chapters: model.chapters, source: model.source)
         }
         .confirmationDialog("从书架移除《\(model.book.name)》？", isPresented: $showsRemoveConfirmation) {
@@ -312,7 +312,8 @@ private struct BookTableOfContentsView: View {
 
     var body: some View {
         let read = readTitles, cached = downloads.cachedURLs[book.bookUrl] ?? []
-        return ReadingNavigationStack {
+        // 以推入页面展示：目录信息量大，整页高度便于浏览，左滑返回详情。
+        return ScrollViewReader { proxy in
             List(displayedChapters) { chapter in
                 if chapter.isVolume {
                     Text(chapter.title).font(.headline).foregroundStyle(ReadingTheme.accent)
@@ -330,8 +331,13 @@ private struct BookTableOfContentsView: View {
             .readingSearchable(text: $searchText, prompt: "搜索章节")
             .navigationTitle("目录")
             .navigationBarTitleDisplayMode(.inline)
+            .readingTabBarHidden()
+            .onAppear {
+                if let current = chapters.first(where: { $0.index == book.durChapterIndex }) {
+                    proxy.scrollTo(current.id, anchor: .center)
+                }
+            }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu("章节筛选", systemImage: "line.3.horizontal.decrease") {
                         Picker("章节状态", selection: $filter) {
