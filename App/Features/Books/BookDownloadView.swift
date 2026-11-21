@@ -83,6 +83,7 @@ struct BookDownloadView: View {
                         }
                         Button {
                             guard !isStarting, downloads.progress[book.bookUrl]?.stage.continuesAutomatically != true else { return }
+                            startError = nil
                             isStarting = true
                             Task {
                                 defer { isStarting = false }
@@ -97,6 +98,7 @@ struct BookDownloadView: View {
                         }
                         .disabled(remaining.isEmpty || isStarting)
                         .accessibilityIdentifier("download.start")
+                        ReadingInlineError(startError)
                     } header: { Text("下载范围") } footer: { Text("已下载章节可离线阅读，不会被自动清理。") }
                 }
             }
@@ -111,9 +113,6 @@ struct BookDownloadView: View {
             }
         }
         .task { await downloads.refresh(book: book) }
-        .alert("无法开始下载", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {
-            Button("好") { startError = nil }
-        } message: { Text(startError ?? "请重试") }
     }
 }
 

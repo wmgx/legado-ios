@@ -148,10 +148,11 @@ struct TxtTocRuleManagementView: View {
         ) { result in
             if case .failure(let error) = result { model.message = error.localizedDescription }
         }
-        .alert("TXT目录规则", isPresented: Binding(
-            get: { model.message != nil },
-            set: { if !$0 { model.message = nil } }
-        )) { Button("好") { model.message = nil } } message: { Text(model.message ?? "") }
+        .onChange(of: model.message) { error in
+            guard let error else { return }
+            Toast.reportFailure("目录规则操作失败", category: "目录规则", subject: "TXT 目录规则", reason: error)
+            model.message = nil
+        }
     }
 }
 

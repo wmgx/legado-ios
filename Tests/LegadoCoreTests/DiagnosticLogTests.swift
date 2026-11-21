@@ -3,13 +3,28 @@ import Testing
 @testable import LegadoCore
 
 struct DiagnosticLogTests {
-    @Test func boundedJournalSurvivesRelaunchAndCanBeCleared() throws {
+    @Test func longSystemDiagnosticSurvivesRelaunchAndExport() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let log = DiagnosticLog(directory: directory, isEnabled: { true })
+        let message = "{\"callStackTree\":\"\(String(repeating: "frame ", count: 600))\"}"
+        log.record(.error, category: "系统诊断", message: message, preserveFullMessage: true)
+        log.record(category: "JS", message: message)
+
+        try await log.flush()
+        let restored = DiagnosticLog(directory: directory)
+        #expect(restored.export().contains(message))
+        #expect(restored.snapshot().first?.message.count == 2048)
+    }
+
+    @Test func boundedJournalSurvivesRelaunchAndCanBeCleared() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let log = DiagnosticLog(directory: directory, maximumEntries: 2, isEnabled: { true })
         log.record(category: "test", message: "first")
         log.record(.warning, category: "test", message: "second")
         log.record(.error, category: "test", message: "third")
+        try await log.flush()
         let restored = DiagnosticLog(directory: directory, maximumEntries: 2, isEnabled: { true })
         #expect(restored.snapshot().map(\.message) == ["third", "second"])
         #expect(restored.export().contains("[ERROR] [test] third"))
@@ -19,7 +34,25 @@ struct DiagnosticLogTests {
         #expect(DiagnosticLog(directory: directory).snapshot().isEmpty)
     }
 
-    @Test func disabledLoggingAndSensitiveRequestFields() {
+    @Test func scheduledWritePersistsEveryEntryInABurst() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let log = DiagnosticLog(directory: directory, isEnabled: { true })
+        let messages = (1...10).map { "日志 \($0)" }
+        for message in messages { log.record(category: "test", message: message) }
+
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(3)
+        var restored: [String] = []
+        repeat {
+            try await clock.sleep(for: .milliseconds(50))
+            restored = DiagnosticLog(directory: directory).snapshot().map(\.message)
+        } while restored.count < messages.count && clock.now < deadline
+
+        #expect(restored == Array(messages.reversed()))
+    }
+
+    @Test func disabledLoggingAndSensitiveRequestFields() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let disabled = DiagnosticLog(directory: directory, isEnabled: { false })
@@ -38,5 +71,6 @@ struct DiagnosticLogTests {
             #expect(!exported.contains(secret))
         }
         #expect(exported.contains("https://example.com/chapter"))
+        try await log.flush()
     }
 }

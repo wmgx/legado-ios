@@ -7,6 +7,7 @@ import LegadoCore
 final class RuleSubscriptionModel: ObservableObject {
     @Published private(set) var values: [RuleSub] = []
     @Published var errorMessage: String?
+    @Published private(set) var loadFailed = false
     @Published private(set) var pendingIDs = Set<Int64>()
     private let repository: SQLiteConfigurationRepository?
     private let transport: any HTTPTransport
@@ -20,15 +21,15 @@ final class RuleSubscriptionModel: ObservableObject {
         self.transport = transport
     }
     func load() async {
-        guard let repository else { errorMessage = "无法打开规则订阅数据库"; return }
+        guard let repository else { loadFailed = true; return }
         let generation = saveGeneration
         do {
             let loaded = try await repository.loadRuleSubs().sorted { $0.customOrder < $1.customOrder }
             guard generation == saveGeneration, saveTask == nil else { return }
             values = loaded
             persistedValues = loaded
-        }
-        catch { errorMessage = error.localizedDescription }
+            loadFailed = false
+        } catch { loadFailed = true }
     }
     func save(_ value: RuleSub) async -> Bool {
         guard !value.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { errorMessage = "URL不能为空"; return false }
@@ -46,7 +47,7 @@ final class RuleSubscriptionModel: ObservableObject {
     }
     func checkAutomaticUpdates(bookSources: SourceLibraryModel, rssSources: RSSLibraryModel, replaceRules: ReplaceRuleLibraryModel) async {
         guard !isCheckingUpdates else { return }
-        let background = ImportBackgroundTask()
+        let background = AppBackgroundTask(name: "legado-import")
         defer { background.end() }
         isCheckingUpdates = true
         defer { isCheckingUpdates = false }

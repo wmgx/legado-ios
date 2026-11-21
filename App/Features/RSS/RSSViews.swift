@@ -16,7 +16,12 @@ struct RSSHomeView: View {
 
     var body: some View {
         // 与其他页面共用搜索框样式；分段切换放在搜索框下方。
-        let content = AnyView(selectedList.safeAreaInset(edge: .top, spacing: 0) {
+        let content = AnyView(selectedList.overlay {
+            if library.loadFailed {
+                ReadingLoadError(title: "RSS 数据加载失败") { Task { await library.load() } }
+                    .background(ReadingTheme.canvas)
+            }
+        }.safeAreaInset(edge: .top, spacing: 0) {
             Picker("RSS页面", selection: $section) {
                 Text("订阅").tag(0); Text("收藏").tag(1); Text("记录").tag(2)
             }
@@ -60,9 +65,11 @@ struct RSSHomeView: View {
         })
         let status = AnyView(exporting
             .overlay { if library.isWorking { ProgressView().controlSize(.large) } }
-            .alert("RSS操作失败", isPresented: Binding(get: { library.errorMessage != nil }, set: { if !$0 { library.errorMessage = nil } })) {
-            Button("好") { library.errorMessage = nil }
-        } message: { Text(library.errorMessage ?? "") })
+            .onChange(of: library.errorMessage) { error in
+                guard let error, !showsTextImport, editingStar == nil else { return }
+                Toast.reportFailure("RSS 操作失败", category: "RSS", subject: "订阅与记录", reason: error)
+                library.errorMessage = nil
+            })
         return status.confirmationDialog(section == 1 ? "确定清空全部RSS收藏？" : "确定清空全部RSS阅读记录？", isPresented: $confirmsClear, titleVisibility: Visibility.visible) {
             Button("清空", role: .destructive) { Task { if section == 1 { await library.clearStars() } else { await library.clearRecords() } } }
             Button("取消", role: .cancel) {}
@@ -526,7 +533,6 @@ struct RSSPhotoView: View {
     let source: RssSource
     @State private var image: UIImage?
     @State private var loading = true
-    @State private var message: String?
     var body: some View {
         ReadingNavigationStack {
             GeometryReader { proxy in
@@ -534,7 +540,9 @@ struct RSSPhotoView: View {
                     Group {
                         if let image { Image(uiImage: image).resizable().scaledToFit() }
                         else if loading { ProgressView() }
-                        else { ReadingUnavailableView("图片加载失败", systemImage: "photo.badge.exclamationmark") }
+                        else {
+                            ReadingLoadError(title: "图片加载失败") { Task { await load() } }
+                        }
                     }.frame(minWidth: proxy.size.width, minHeight: proxy.size.height)
                 }
                 .background(.black)
@@ -545,12 +553,12 @@ struct RSSPhotoView: View {
             .readingNavigationBarBackground()
             .modifier(RSSPhotoToolbar(canSave: image != nil, save: save, close: { dismiss() }))
             .task(id: value) { await load() }
-            .alert("图片", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) { Button("好") { message = nil } } message: { Text(message ?? "") }
         }
         .readingTabBarHidden()
     }
 
     private func load() async {
+        loading = true
         do {
             let data: Data
             if value.lowercased().hasPrefix("data:"), let comma = value.firstIndex(of: ",") {
@@ -567,17 +575,28 @@ struct RSSPhotoView: View {
             }
             guard let decoded = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
             image = decoded; loading = false
-        } catch { loading = false; message = "加载图片失败：\(error.localizedDescription)" }
+        } catch {
+            loading = false
+            DiagnosticLog.shared.record(.warning, category: "RSS 图片", message: "\(source.sourceName)：\(error.localizedDescription)")
+        }
     }
 
     private func save() {
         guard let image else { return }
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
-            guard status == .authorized || status == .limited else { DispatchQueue.main.async { message = "没有照片写入权限" }; return }
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async {
+                    Toast.reportFailure("图片保存失败", category: "RSS 图片", subject: source.sourceName, reason: "没有照片写入权限")
+                }
+                return
+            }
             PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.creationRequestForAsset(from: image) } completionHandler: { success, error in
                 DispatchQueue.main.async {
                     if success { Toast.show("已保存图片") }
-                    else { message = "保存失败：\(error?.localizedDescription ?? "未知错误")" }
+                    else {
+                        Toast.reportFailure("图片保存失败", category: "RSS 图片", subject: source.sourceName,
+                                            reason: error?.localizedDescription ?? "未知错误")
+                    }
                 }
             }
         }

@@ -29,6 +29,10 @@
 		A10000000000000000000006 /* BookLibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* BookLibraryModel.swift */; };
 		A10000000000000000000007 /* BookDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* BookDetailView.swift */; };
 		A10000000000000000000008 /* ReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* ReaderView.swift */; };
+		F17000000000000000000002 /* ReaderBackgroundEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = F17100000000000000000002; };
+		F17000000000000000000004 /* ReaderView+Composition.swift in Sources */ = {isa = PBXBuildFile; fileRef = F17100000000000000000004; };
+		F17000000000000000000003 /* ReaderTextView+Coordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F17100000000000000000003; };
+		F17000000000000000000001 /* ReaderView+QuickSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = F17100000000000000000001; };
 		C1A000000000000000000001 /* ReaderView+Chrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000001 /* ReaderView+Chrome.swift */; };
 		C1A000000000000000000002 /* ReaderView+Style.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000002 /* ReaderView+Style.swift */; };
 		C1A000000000000000000003 /* ReaderView+Navigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000003 /* ReaderView+Navigation.swift */; };
@@ -183,6 +187,10 @@
 		A20000000000000000000007 /* BookLibraryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookLibraryModel.swift; sourceTree = "<group>"; };
 		A20000000000000000000008 /* BookDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDetailView.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* ReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderView.swift; sourceTree = "<group>"; };
+		F17100000000000000000002 /* ReaderBackgroundEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderBackgroundEffects.swift; sourceTree = "<group>"; };
+		F17100000000000000000004 /* ReaderView+Composition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReaderView+Composition.swift"; sourceTree = "<group>"; };
+		F17100000000000000000003 /* ReaderTextView+Coordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReaderTextView+Coordinator.swift"; sourceTree = "<group>"; };
+		F17100000000000000000001 /* ReaderView+QuickSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReaderView+QuickSettings.swift"; sourceTree = "<group>"; };
 		C2A000000000000000000001 /* ReaderView+Chrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReaderView+Chrome.swift"; sourceTree = "<group>"; };
 		C2A000000000000000000002 /* ReaderView+Style.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReaderView+Style.swift"; sourceTree = "<group>"; };
 		C2A000000000000000000003 /* ReaderView+Navigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReaderView+Navigation.swift"; sourceTree = "<group>"; };
@@ -424,6 +432,10 @@
 			isa = PBXGroup;
 			children = (
 				A20000000000000000000009 /* ReaderView.swift */,
+				F17100000000000000000002 /* ReaderBackgroundEffects.swift */,
+				F17100000000000000000004 /* ReaderView+Composition.swift */,
+				F17100000000000000000003 /* ReaderTextView+Coordinator.swift */,
+				F17100000000000000000001 /* ReaderView+QuickSettings.swift */,
 				C2A000000000000000000001 /* ReaderView+Chrome.swift */,
 				C2A000000000000000000002 /* ReaderView+Style.swift */,
 				C2A000000000000000000003 /* ReaderView+Navigation.swift */,
@@ -828,6 +840,10 @@
 				B10000000000000000000027 /* BookshelfReadViewModel.swift in Sources */,
 				A10000000000000000000007 /* BookDetailView.swift in Sources */,
 				A10000000000000000000008 /* ReaderView.swift in Sources */,
+				F17000000000000000000002 /* ReaderBackgroundEffects.swift in Sources */,
+				F17000000000000000000004 /* ReaderView+Composition.swift in Sources */,
+				F17000000000000000000003 /* ReaderTextView+Coordinator.swift in Sources */,
+				F17000000000000000000001 /* ReaderView+QuickSettings.swift in Sources */,
 				C1A000000000000000000001 /* ReaderView+Chrome.swift in Sources */,
 				C1A000000000000000000002 /* ReaderView+Style.swift in Sources */,
 				C1A000000000000000000003 /* ReaderView+Navigation.swift in Sources */,

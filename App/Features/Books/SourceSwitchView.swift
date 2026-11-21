@@ -124,6 +124,7 @@ struct SourceSwitchView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
+                    ReadingInlineError(model.errorMessage)
                     ForEach(model.sortedCandidates) { candidate in candidateRow(candidate) }
                 }
                 .listStyle(.insetGrouped)
@@ -141,14 +142,6 @@ struct SourceSwitchView: View {
         .task { await model.load(sources: sources) }
         .interactiveDismissDisabled(model.switchingID != nil)
         .onDisappear { model.cancelSelection() }
-        .alert("换源失败", isPresented: Binding(
-            get: { model.errorMessage != nil },
-            set: { if !$0 { model.clearError() } }
-        )) {
-            Button("好") { model.clearError() }
-        } message: {
-            Text(model.errorMessage ?? "")
-        }
     }
 
     private func candidateRow(_ candidate: BookSourceCandidate) -> some View {

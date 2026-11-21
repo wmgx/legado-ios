@@ -78,7 +78,7 @@ final class SourceLibraryModel: ObservableObject {
     }
 
     struct Notice: Identifiable {
-        enum Kind { case success, error }
+        enum Kind { case success, warning, error }
 
         let id = UUID()
         let kind: Kind
@@ -121,6 +121,8 @@ final class SourceLibraryModel: ObservableObject {
         SourceLibraryModel(repository: InMemoryBookSourceRepository(sources: sources))
     }
 
+    @Published private(set) var loadFailed = false
+
     func load(force: Bool = false) async {
         guard force || sources.isEmpty else { return }
         isWorking = true
@@ -128,13 +130,15 @@ final class SourceLibraryModel: ObservableObject {
         do {
             sources = try await repository.load()
             persistedSources = sources
+            loadFailed = false
         } catch {
-            notice = .init(kind: .error, title: "无法读取书源", detail: error.localizedDescription)
+            loadFailed = true
+            DiagnosticLog.shared.record(.warning, category: "书源", message: "书源列表：\(error.localizedDescription)")
         }
     }
 
     func importFiles(_ urls: [URL]) async {
-        let background = ImportBackgroundTask()
+        let background = AppBackgroundTask(name: "legado-import")
         defer { background.end() }
         isWorking = true
         defer { isWorking = false }
@@ -142,7 +146,6 @@ final class SourceLibraryModel: ObservableObject {
         var imported = Set<String>()
         var inserted = 0
         var replaced = 0
-        var warnings = 0
         do {
             for url in urls {
                 let granted = url.startAccessingSecurityScopedResource()
@@ -156,14 +159,9 @@ final class SourceLibraryModel: ObservableObject {
                 combined = result.sources
                 inserted += result.inserted
                 replaced += result.replaced
-                warnings += result.warnings.count
             }
             try await saveSources(combined, clearing: imported)
-            notice = .init(
-                kind: .success,
-                title: "书源导入完成",
-                detail: "已导入 \(inserted + replaced) 个书源（警告 \(warnings) 条）"
-            )
+            notice = .init(kind: .success, title: "书源导入完成", detail: "已导入 \(inserted + replaced) 个书源")
         } catch {
             notice = .init(kind: .error, title: "书源导入失败", detail: error.localizedDescription)
         }
@@ -172,7 +170,7 @@ final class SourceLibraryModel: ObservableObject {
     func importText(_ text: String) async { await importRemoteURL(text) }
 
     func importRemoteURL(_ value: String) async {
-        let background = ImportBackgroundTask()
+        let background = AppBackgroundTask(name: "legado-import")
         defer { background.end() }
         isWorking = true
         defer { isWorking = false }
@@ -207,7 +205,7 @@ final class SourceLibraryModel: ObservableObject {
     }
 
     func applySilentSubscription(_ data: Data) async throws {
-        let background = ImportBackgroundTask()
+        let background = AppBackgroundTask(name: "legado-import")
         defer { background.end() }
         let incoming = try await Task.detached(priority: .userInitiated) { [importer] in
             try importer.decode(data)
@@ -318,7 +316,7 @@ final class SourceLibraryModel: ObservableObject {
         addCustomGroup: Bool
     ) async {
         guard let pendingImport else { return }
-        let background = ImportBackgroundTask()
+        let background = AppBackgroundTask(name: "legado-import")
         defer { background.end() }
         var updated = sources
         var inserted = 0
@@ -349,11 +347,16 @@ final class SourceLibraryModel: ObservableObject {
         do {
             try await saveSources(updated, clearing: selectedIDs)
             self.pendingImport = nil
-            notice = .init(
-                kind: .success,
-                title: "书源导入完成",
-                detail: "已导入 \(inserted + replaced) 个书源"
-            )
+            if pendingImport.invalidItems.isEmpty {
+                notice = .init(kind: .success, title: "书源导入完成", detail: "已导入 \(inserted + replaced) 个书源")
+            } else {
+                for item in pendingImport.invalidItems {
+                    let reason = item.issues.map(\.message).joined(separator: "；")
+                    DiagnosticLog.shared.record(.warning, category: "书源导入",
+                                                message: "\(item.source.bookSourceName)：\(reason)")
+                }
+                notice = .init(kind: .warning, title: "\(pendingImport.invalidCount) 个书源导入失败", detail: "")
+            }
         } catch {
             notice = .init(kind: .error, title: "保存失败", detail: error.localizedDescription)
             return
@@ -465,7 +468,7 @@ final class SourceLibraryModel: ObservableObject {
         notice = .init(
             kind: .success,
             title: successTitle,
-            detail: "已导入 \(result.inserted + result.replaced) 个书源（警告 \(result.warnings.count) 条）"
+            detail: "已导入 \(result.inserted + result.replaced) 个书源"
         )
     }
 

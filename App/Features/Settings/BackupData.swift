@@ -186,7 +186,7 @@ struct BackupData {
             return BackupCategory.allCases.filter(selected.contains).map { Result(id: $0, error: "另一份备份正在导入") }
         }
         Self.restoring = true
-        let background = ImportBackgroundTask()
+        let background = AppBackgroundTask(name: "legado-import")
         defer { Self.restoring = false; background.end() }
         var results: [Result] = []
         guard let database = try? LegadoDatabase(url: LegadoDatabase.defaultURL()) else {

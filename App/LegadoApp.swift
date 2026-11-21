@@ -3,6 +3,15 @@ import OSLog
 
 @main
 struct LegadoApp: App {
+    @MainActor
+    private func flushDiagnosticsInBackground() {
+        let background = AppBackgroundTask(name: "DiagnosticLog.flush")
+        Task { @MainActor in
+            defer { background.end() }
+            try? await DiagnosticLog.shared.flush()
+        }
+    }
+
     @Environment(\.scenePhase) private var scenePhase
     @UIApplicationDelegateAdaptor(LegadoAppDelegate.self) private var appDelegate
     // Child views observe these models through their environment. The scene owns only their lifetime.
@@ -21,7 +30,6 @@ struct LegadoApp: App {
     @State private var cloudAttached = false
 
     init() {
-        ReaderStylePreset.migrateNightTheme(in: .standard)
         SourceWebViewExecutorRegistry.shared.register(WKSourceWebViewExecutor())
         let demo = ProcessInfo.processInfo.arguments.contains("-uiDemo")
         _sourceLibrary = State(initialValue: demo
@@ -145,6 +153,7 @@ struct LegadoApp: App {
                     refreshCloudConfiguration()
                 }
                 .onChange(of: scenePhase) { phase in
+                    if phase == .background { flushDiagnosticsInBackground() }
                     guard recoveredConfiguration else { return }
                     if phase == .active { BookDownloadModel.shared.foreground() }
                     if phase == .background { BookDownloadModel.shared.background() }

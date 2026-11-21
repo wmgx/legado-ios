@@ -11,11 +11,13 @@ public struct DiagnosticLogEntry: Codable, Identifiable, Sendable {
 
 public final class DiagnosticLog: @unchecked Sendable {
     public static let shared = DiagnosticLog()
-    private let lock = NSLock()
+    private let queue = DispatchQueue(label: "Legado.DiagnosticLog", qos: .utility)
     private let fileURL: URL
     private let maximumEntries: Int
     private let isEnabled: @Sendable () -> Bool
-    private var entries: [DiagnosticLogEntry]
+    private var entries: [DiagnosticLogEntry]?
+    private var dirty = false
+    private var flushScheduled = false
 
     public init(directory: URL? = nil, maximumEntries: Int = 500,
                 isEnabled: @escaping @Sendable () -> Bool = { ApplicationSettingsStore.shared.settings.recordLog }) {
@@ -23,31 +25,60 @@ public final class DiagnosticLog: @unchecked Sendable {
             .appendingPathComponent("Legado/Logs", isDirectory: true)).appendingPathComponent("diagnostics.json")
         self.maximumEntries = max(1, maximumEntries)
         self.isEnabled = isEnabled
-        entries = (try? JSONDecoder().decode([DiagnosticLogEntry].self, from: Data(contentsOf: fileURL))) ?? []
-        entries = Array(entries.suffix(self.maximumEntries))
     }
 
-    public func record(_ level: DiagnosticLogEntry.Level = .info, category: String, message: String) {
+    public func record(_ level: DiagnosticLogEntry.Level = .info, category: String, message: String, preserveFullMessage: Bool = false) {
         guard isEnabled() else { return }
-        lock.lock()
-        defer { lock.unlock() }
-        entries.append(.init(id: UUID(), date: Date(), level: level,
-                             category: String(category.prefix(80)), message: Self.redact(String(message.prefix(2048)))))
-        entries = Array(entries.suffix(maximumEntries))
-        try? persist()
+        let timestamp = Date()
+        queue.async { [self] in
+            loadIfNeeded()
+            entries?.append(.init(id: UUID(), date: timestamp, level: level,
+                                  category: String(category.prefix(80)),
+                                  message: Self.redact(preserveFullMessage ? message : String(message.prefix(2048)))))
+            if let count = entries?.count, count > maximumEntries {
+                entries?.removeFirst(count - maximumEntries)
+            }
+            dirty = true
+            scheduleFlush()
+        }
     }
 
     public func snapshot() -> [DiagnosticLogEntry] {
-        lock.lock()
-        defer { lock.unlock() }
-        return entries.reversed()
+        queue.sync {
+            loadIfNeeded()
+            return Array((entries ?? []).reversed())
+        }
     }
 
     public func clear() throws {
-        lock.lock()
-        defer { lock.unlock() }
-        if FileManager.default.fileExists(atPath: fileURL.path) { try FileManager.default.removeItem(at: fileURL) }
-        entries.removeAll()
+        try queue.sync {
+            if FileManager.default.fileExists(atPath: fileURL.path) { try FileManager.default.removeItem(at: fileURL) }
+            entries = []
+            dirty = false
+        }
+    }
+
+    public func flush() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            queue.async { [self] in
+                continuation.resume(with: Result { try persistIfDirty() })
+            }
+        }
+    }
+
+    private func loadIfNeeded() {
+        guard entries == nil else { return }
+        let stored = (try? JSONDecoder().decode([DiagnosticLogEntry].self, from: Data(contentsOf: fileURL))) ?? []
+        entries = Array(stored.suffix(maximumEntries))
+    }
+
+    private func scheduleFlush() {
+        guard !flushScheduled else { return }
+        flushScheduled = true
+        queue.asyncAfter(deadline: .now() + .milliseconds(500)) { [self] in
+            flushScheduled = false
+            try? persistIfDirty()
+        }
     }
 
     public func export() -> String {
@@ -96,8 +127,10 @@ public final class DiagnosticLog: @unchecked Sendable {
         return value
     }
 
-    private func persist() throws {
+    private func persistIfDirty() throws {
+        guard dirty, let entries else { return }
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(entries).write(to: fileURL, options: .atomic)
+        dirty = false
     }
 }

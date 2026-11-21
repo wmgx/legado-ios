@@ -37,6 +37,7 @@ struct SourceEditorView: View {
                     Text("字段编辑").tag(0)
                     Text("JSON").tag(1)
                 }.pickerStyle(.segmented).padding(.horizontal).padding(.vertical, 8)
+                ReadingInlineError(errorMessage).padding(.horizontal)
                 if mode == 1 {
                     SyntaxCodeEditor(text: $jsonText, language: .json)
                 } else {
@@ -125,9 +126,6 @@ struct SourceEditorView: View {
             )) {
                 if let debugSource { SourceDebugView(source: debugSource) }
             }
-            .alert("无法完成操作", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-                Button("好", role: .cancel) {}
-            } message: { Text(errorMessage ?? "") }
             .alert("放弃未保存的修改？", isPresented: $showsDiscard) {
                 Button("放弃修改", role: .destructive) { dismiss() }
                 Button("继续编辑", role: .cancel) {}

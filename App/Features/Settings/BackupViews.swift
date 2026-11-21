@@ -120,17 +120,22 @@ private struct BackupExportView: View {
                 Text("开启后，备份文件里会有朗读服务密钥和网站登录信息，请勿随意分享。")
             }
             Section {
-                backupButton(working ? "正在导出…" : "导出", working: working) { Task { await export() } }
-                    .disabled(selected.isEmpty || working || sizes == nil)
+                if error != nil, sizes == nil {
+                    ReadingLoadError(title: "备份数据加载失败") { Task { await load() } }
+                } else {
+                    backupButton(working ? "正在导出…" : "导出", working: working) { Task { await export() } }
+                        .disabled(selected.isEmpty || working || sizes == nil)
+                }
             }
         }
         .navigationTitle("导出备份")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .alert("导出失败", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("重试") { Task { if sizes == nil { await load() } else { await export() } } }
-            Button("取消", role: .cancel) {}
-        } message: { Text(error ?? "") }
+        .onChange(of: error) { error in
+            guard let error, sizes != nil else { return }
+            Toast.reportFailure("备份导出失败", category: "备份", subject: "备份文件", reason: error)
+            self.error = nil
+        }
         .sheet(item: $share, onDismiss: cleanExport) { item in
             if let url = item.url { BackupShare(url: url) }
         }

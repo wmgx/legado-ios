@@ -114,7 +114,7 @@ final class ReplaceRuleLibraryModel: ObservableObject {
     }
 
     func commitImport(_ review: ImportReview, selected: Set<Int64>) async -> Bool {
-        let background = ImportBackgroundTask()
+        let background = AppBackgroundTask(name: "legado-import")
         defer { background.end() }
         let incoming = (review.added + review.updated + review.existing).filter { selected.contains($0.id) }
         guard !incoming.isEmpty else { return false }
@@ -155,7 +155,7 @@ final class ReplaceRuleLibraryModel: ObservableObject {
     func remove(id: Int64) async { await persist(rules.filter { $0.id != id }) }
 
     func applySilentSubscription(_ data: Data) async throws {
-        let background = ImportBackgroundTask()
+        let background = AppBackgroundTask(name: "legado-import")
         defer { background.end() }
         let incoming = try importer.decode(data)
         let changed = incoming.filter { value in

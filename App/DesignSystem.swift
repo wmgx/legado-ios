@@ -64,6 +64,34 @@ extension ReadingUnavailableView where Label == SwiftUI.Label<Text, Image>, Desc
     }
 }
 
+struct ReadingInlineError: View {
+    let message: String?
+
+    init(_ message: String?) { self.message = message }
+
+    var body: some View {
+        if let message {
+            Text(message).font(.system(size: 13)).foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+struct ReadingLoadError: View {
+    let title: String
+    let retry: () -> Void
+
+    var body: some View {
+        ReadingUnavailableView {
+            Label(title, systemImage: "exclamationmark.circle")
+        } description: {
+            EmptyView()
+        } actions: {
+            Button("重试", action: retry).buttonStyle(.bordered)
+        }
+    }
+}
+
 private struct ReadingUnavailableLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(spacing: 12) {

@@ -182,8 +182,21 @@ private struct ReplaceRuleManagementContent: View {
             case .failure(let error): library.notice = .init(kind: .error, title: "无法选择文件", detail: error.localizedDescription)
             }
         }
-        .alert(item: $library.notice) { notice in
-            Alert(title: Text(notice.title), message: Text(notice.detail), dismissButton: .default(Text("好")))
+        .overlay {
+            if library.notice?.title == "净化规则读取失败" {
+                ReadingLoadError(title: "净化规则读取失败") {
+                    library.notice = nil
+                    Task { await library.load() }
+                }
+                .background(ReadingTheme.canvas)
+            }
+        }
+        .onChange(of: library.notice?.id) { _ in
+            guard editingRule == nil, library.pendingImport == nil, let notice = library.notice,
+                  notice.title != "净化规则读取失败" else { return }
+            library.notice = nil
+            if notice.kind == .success { Toast.show(notice.title) }
+            else { Toast.reportFailure(notice.title, category: "净化规则", subject: notice.title, reason: notice.detail) }
         }
     }
     private func edit(_ rule: ReplaceRule, test: Bool = false) { startsWithTest = test; editingRule = rule }

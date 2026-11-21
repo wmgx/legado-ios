@@ -5,7 +5,7 @@ struct ReaderOpeningSurface<Content: View>: View {
     let book: Book
     @ViewBuilder let content: () -> Content
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("readerTheme") private var readerTheme = "wechat"
+    @AppStorage("readerTheme") private var readerTheme = ReaderStylePreset.defaultTheme.id
     @AppStorage("themeMode") private var themeMode = "0"
 
     var body: some View {
@@ -312,11 +312,12 @@ struct ReadingPreviewPanel<Content: View>: View {
     }
 }
 
-private struct ReadingPanelOutline: Shape {
+struct ReadingPanelOutline: Shape {
     var bottomAnchored: Bool
+    var radius: CGFloat = 20
     func path(in rect: CGRect) -> Path {
         Path(UIBezierPath(roundedRect: rect, byRoundingCorners: bottomAnchored ? [.topLeft, .topRight] : .allCorners,
-                          cornerRadii: CGSize(width: 20, height: 20)).cgPath)
+                          cornerRadii: CGSize(width: radius, height: radius)).cgPath)
     }
 }
 

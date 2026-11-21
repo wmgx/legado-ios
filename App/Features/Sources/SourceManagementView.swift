@@ -143,6 +143,9 @@ private struct SourceManagementContent: View {
                 .background { if !showsActions { ManagementFirstFrame { showsActions = true } } }
             } else {
                 List {
+                    if library.loadFailed {
+                        ReadingLoadError(title: "书源列表读取失败") { Task { await library.load(force: true) } }
+                    }
                     SourceCheckSection(onlyFailed: $onlyFailed) { ids in
                         pendingDeletion = ids
                         confirmsDelete = true

@@ -104,24 +104,10 @@ final class AppearanceContrastTests: XCTestCase {
     }
 }
 
-final class ReaderThemeMigrationTests: XCTestCase {
-    func testMigratingNightThemeKeepsDayPresetAndPreservesEInk() throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-
-        defaults.set("night", forKey: "readerTheme")
-        defaults.set("preset2", forKey: "readerPreviousDayTheme")
-        defaults.set("0", forKey: "themeMode")
-        ReaderStylePreset.migrateNightTheme(in: defaults)
-        ReaderStylePreset.migrateNightTheme(in: defaults)
-        XCTAssertEqual(defaults.string(forKey: "readerTheme"), "preset2")
-        XCTAssertEqual(defaults.string(forKey: "themeMode"), "2")
-        XCTAssertNil(defaults.object(forKey: "readerPreviousDayTheme"))
-
-        defaults.set("dark", forKey: "readerTheme")
-        defaults.set("3", forKey: "themeMode")
-        ReaderStylePreset.migrateNightTheme(in: defaults)
-        XCTAssertEqual(defaults.string(forKey: "themeMode"), "3")
+final class ReaderThemeSelectionTests: XCTestCase {
+    func testResolvesCurrentThemesAndFallsBackForObsoleteValues() {
+        XCTAssertEqual(ReaderStylePreset.resolve("wechat", themeMode: "1", colorScheme: .light).id, "beigePaper")
+        XCTAssertEqual(ReaderStylePreset.resolve("darkGray", themeMode: "2", colorScheme: .dark).id, "darkGray")
+        XCTAssertEqual(ReaderStylePreset.resolve("pureBlack", themeMode: "3", colorScheme: .dark).id, "eink")
     }
 }

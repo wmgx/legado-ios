@@ -65,6 +65,7 @@ struct DiagnosticsSettingsView: View {
                     do { try ApplicationSettingsStore.shared.save(value); settings = value }
                     catch { message = error.localizedDescription }
                 }))
+                ReadingInlineError(message)
                 NavigationLink {
                     DiagnosticLogView()
                 } label: { Label("日志与诊断", systemImage: "doc.text.magnifyingglass") }
@@ -74,16 +75,12 @@ struct DiagnosticsSettingsView: View {
         }
         .navigationTitle("帮助与诊断")
         .navigationBarTitleDisplayMode(.inline)
-        .alert("保存失败", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("好") { message = nil }
-        } message: { Text(message ?? "") }
     }
 }
 
 struct StorageMaintenanceView: View {
     @State private var maintenance: Maintenance?
     @State private var isWorking = false
-    @State private var message: String?
 
     private enum Maintenance: String, Identifiable {
         case webCache = "清理网页缓存"
@@ -95,7 +92,7 @@ struct StorageMaintenanceView: View {
         Form {
             Section {
                 Button("清理网页缓存", systemImage: "globe") { maintenance = .webCache }
-                Button("整理数据库", systemImage: "externaldrive.badge.checkmark") { maintenance = .database }
+                Button("整理数据库", systemImage: "externaldrive.badge.checkmark") { Task { await perform(.database) } }
             }
         }
         .navigationTitle("存储维护")
@@ -110,11 +107,8 @@ struct StorageMaintenanceView: View {
             }
             Button("取消", role: .cancel) { maintenance = nil }
         } message: {
-            Text(maintenance == .webCache ? "清理网页和图片的临时缓存，保留登录 Cookie、书架和阅读进度。" : "回收数据库中的空闲空间，保留全部书籍、规则和阅读记录。")
+            Text("将清理网页和图片的临时缓存。")
         }
-        .alert("操作失败", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("好") { message = nil }
-        } message: { Text(message ?? "") }
     }
 
     @MainActor private func perform(_ operation: Maintenance) async {
@@ -133,8 +127,7 @@ struct StorageMaintenanceView: View {
             DiagnosticLog.shared.record(category: "存储", message: "\(operation.rawValue)完成")
             Toast.show("\(operation.rawValue)完成")
         } catch {
-            DiagnosticLog.shared.record(.error, category: "存储", message: error.localizedDescription)
-            message = error.localizedDescription
+            Toast.reportFailure("存储维护失败", category: "存储", subject: operation.rawValue, reason: error.localizedDescription)
         }
     }
 }
@@ -168,6 +161,7 @@ struct NetworkSettingsView: View {
                     .font(.system(.footnote, design: .monospaced)).frame(minHeight: 130)
                     .textInputAutocapitalization(.never).disableAutocorrection(true)
                     .accessibilityLabel("Hosts")
+                ReadingInlineError(errorMessage)
             } header: { Text("自定义 Hosts") } footer: {
                 Text("每行一条：IP 地址 域名，例如 192.168.1.2 books.example.com。只对应用内请求生效。")
             }
@@ -210,9 +204,6 @@ struct NetworkSettingsView: View {
             }
         }
         .disabled(isSaving)
-        .alert("保存失败", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("好") { errorMessage = nil }
-        } message: { Text(errorMessage ?? "") }
     }
 
     @MainActor private func save() async {

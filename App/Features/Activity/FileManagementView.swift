@@ -7,14 +7,18 @@ private final class FileManagementModel: ObservableObject {
     @Published var files: [LocalFileEntry] = []
     @Published var isWorking = false
     @Published var errorMessage: String?
+    @Published var loadFailed = false
     @Published var readyExport: BookFileExport?
     @Published var partialExport: BookFileExport?
     private var activeExport: BookFileExport?
     private let exporter = BookFileExporter()
 
     func reload(_ library: BookLibraryModel) async {
-        do { files = try await library.localFiles.list() }
-        catch { errorMessage = error.localizedDescription }
+        do { files = try await library.localFiles.list(); loadFailed = false }
+        catch {
+            loadFailed = true
+            DiagnosticLog.shared.record(.warning, category: "文件管理", message: "本地文件列表：\(error.localizedDescription)")
+        }
     }
 
     func run(_ library: BookLibraryModel, operation: () async throws -> Void) async {
@@ -107,7 +111,9 @@ struct FileManagementView: View {
                 .pickerStyle(.segmented)
                 .disabled(selecting)
             }
-            if tab == 0 { localFilesSection }
+            if tab == 0, model.loadFailed {
+                ReadingLoadError(title: "本地文件读取失败") { Task { await model.reload(library) } }
+            } else if tab == 0 { localFilesSection }
             else { cachedBooksSection }
             if !selecting {
                 Section {
@@ -203,7 +209,11 @@ struct FileManagementView: View {
                             catch { failures.append("\(filename(for: url))：\(error.localizedDescription)") }
                         }
                         selection.removeAll()
-                        if !failures.isEmpty { model.errorMessage = failures.joined(separator: "\n") }
+                        if failures.isEmpty { Toast.show("已删除 \(urls.count) 个文件") }
+                        else {
+                            failures.forEach { DiagnosticLog.shared.record(.warning, category: "文件删除", message: $0) }
+                            Toast.show("\(failures.count) 个文件删除失败", kind: .warning)
+                        }
                     }
                 }
             }
@@ -236,9 +246,11 @@ struct FileManagementView: View {
         .sheet(item: $model.readyExport, onDismiss: { model.finishExport() }) { file in
             FileExportPicker(url: file.url) { model.readyExport = nil }
         }
-        .alert("文件操作失败", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-            Button("好") { model.errorMessage = nil }
-        } message: { Text(model.errorMessage ?? "未知错误") }
+        .onChange(of: model.errorMessage) { error in
+            guard let error else { return }
+            Toast.reportFailure("文件操作失败", category: "文件管理", subject: "本地文件", reason: error)
+            model.errorMessage = nil
+        }
     }
 
     @ViewBuilder private var localFilesSection: some View {

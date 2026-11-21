@@ -3,7 +3,7 @@ import UIKit
 
 @MainActor
 enum Toast {
-    enum Kind { case success, information }
+    enum Kind { case success, information, warning }
 
     private static var window: ToastWindow?
     private static var dismissal: Task<Void, Never>?
@@ -66,6 +66,11 @@ enum Toast {
         }
     }
 
+    static func reportFailure(_ message: String, category: String, subject: String, reason: String) {
+        DiagnosticLog.shared.record(.warning, category: category, message: "\(subject)：\(reason)")
+        show(message, kind: .warning)
+    }
+
     private static func visibleBottomBar(in view: UIView, window: UIWindow) -> CGFloat? {
         guard !view.isHidden, view.alpha > 0, view.window === window else { return nil }
         if view is UITabBar || view is UIToolbar || view is BottomBarMarker {
@@ -100,11 +105,27 @@ private struct ToastLabel: View {
     let message: String
     let kind: Toast.Kind
 
+    private var icon: String {
+        switch kind {
+        case .success: "checkmark.circle.fill"
+        case .information: "info.circle.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        }
+    }
+
+    private var tint: Color {
+        switch kind {
+        case .success: .green
+        case .information: .secondary
+        case .warning: .orange
+        }
+    }
+
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: kind == .success ? "checkmark.circle.fill" : "info.circle.fill")
+            Image(systemName: icon)
                 .font(.system(size: 16))
-                .foregroundStyle(kind == .success ? Color.green : Color.secondary)
+                .foregroundStyle(tint)
             Text(message).font(.system(size: 15)).lineLimit(1)
         }
         .padding(.horizontal, 16)

@@ -180,7 +180,7 @@ struct TXTChapterPreviewView: View {
     private func save() async {
         guard var report, report.book.tocUrl == mode, !saving else { return }
         saving = true
-        let background = ImportBackgroundTask()
+        let background = AppBackgroundTask(name: "legado-import")
         defer { saving = false; background.end() }
         report.book.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         report.book.author = author.trimmingCharacters(in: .whitespacesAndNewlines)

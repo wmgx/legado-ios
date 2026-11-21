@@ -5,7 +5,6 @@ struct SourceImportReviewView: View {
     @EnvironmentObject private var library: SourceLibraryModel
     let pending: SourceLibraryModel.PendingImport
     @State private var selectedIDs: Set<String>
-    @State private var importError: String?
     @State private var isImporting = false
     @State private var keepOriginalName = false
     @State private var keepOriginalGroup = false
@@ -153,7 +152,11 @@ struct SourceImportReviewView: View {
                             else {
                                 let message = library.notice?.detail ?? "保存失败，请重试"
                                 library.notice = nil
-                                importError = message
+                                for item in pending.items where ids.contains(item.id) {
+                                    DiagnosticLog.shared.record(.warning, category: "书源导入",
+                                                                message: "\(item.source.bookSourceName)：\(message)")
+                                }
+                                Toast.show("\(ids.count) 个书源导入失败", kind: .warning)
                             }
                         }
                     }
@@ -162,9 +165,6 @@ struct SourceImportReviewView: View {
             }
         }
         .interactiveDismissDisabled()
-        .alert("导入保存失败", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
-            Button("好", role: .cancel) {}
-        } message: { Text(importError ?? "") }
     }
 
     private func importCountCard(

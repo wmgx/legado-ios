@@ -214,15 +214,15 @@ extension ReaderView {
             floatingSpeechPositionButton("原进度", icon: "arrow.uturn.backward", action: returnToSpeechPosition)
                 .accessibilityLabel("回到朗读位置")
                 .accessibilityIdentifier("reader.returnToSpeech")
-            Rectangle().fill(foregroundColor.opacity(0.12)).frame(width: 0.5, height: 14)
+            Rectangle().fill(readerChromeTint.opacity(0.12)).frame(width: 0.5, height: 14)
             floatingSpeechPositionButton("从本页听", icon: "headphones", action: speakFromCurrentPage)
                 .accessibilityIdentifier("reader.speechFromPage")
         }
         .buttonStyle(.plain)
         .background {
-            Capsule().fill(backgroundColor)
-                .overlay { Capsule().fill(foregroundColor.opacity(0.08)) }
-                .overlay { Capsule().strokeBorder(foregroundColor.opacity(0.12), lineWidth: 0.5) }
+            Capsule().fill(readerChromeBackground)
+                .overlay { Capsule().fill(readerChromeTint.opacity(0.08)) }
+                .overlay { Capsule().strokeBorder(readerChromeTint.opacity(0.12), lineWidth: 0.5) }
                 .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
         }
         .fixedSize()
@@ -236,7 +236,7 @@ extension ReaderView {
                 Image(systemName: icon).font(.system(size: 13))
                 Text(title).font(.system(size: 14))
             }
-            .foregroundStyle(foregroundColor)
+            .foregroundStyle(readerChromeTint)
             .padding(.horizontal, 16)
             .frame(height: 36)
             .contentShape(Rectangle())
@@ -474,7 +474,7 @@ extension ReaderView {
         }
     }
 
-    private var showsSpeechMiniPlayer: Bool {
+    var showsSpeechMiniPlayer: Bool {
         (speech.isSpeaking || speech.isPaused || speech.isBuffering)
             && !showsTableOfContents && !showsStyleControls && !showsSpeechSettings && !showsBookmarks
             && !showsDownloads && !showsContentSearch && !showsReplaceRules && !showsContentEditor
@@ -483,9 +483,9 @@ extension ReaderView {
             && !showsClickActionSettings && !showsBackgroundPicker && !showsFontImporter
     }
 
-    var speechMiniPlayerOverlay: some View {
+    func speechMiniPlayerOverlay(isVisible: Bool) -> some View {
         GeometryReader { geometry in
-            if showsSpeechMiniPlayer {
+            if isVisible {
                 let size = geometry.size
                 let halfWidth = (156 + max(8, speechMiniTimerWidth)) / 2
                 let readerWidth = readerUsesFacingPages(in: size) ? size.width : min(size.width, readingColumnMaxWidth)
@@ -518,7 +518,7 @@ extension ReaderView {
                     .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: showsSpeechMiniPlayer)
+        .animation(.easeInOut(duration: 0.2), value: isVisible)
     }
 
     private var speechMiniTimerWidth: CGFloat {
@@ -528,7 +528,7 @@ extension ReaderView {
     }
 
     private var speechMiniPlayer: some View {
-        let ink = Color(uiColor: isAppDark ? .white : .black)
+        let ink = readerChromeTint
         let progress = min(max(Double(speech.currentCharacterPosition) / Double(max(speechChapterText.utf16.count, 1)), 0), 1)
         return HStack(spacing: 0) {
             Button { showsReaderMenu = true } label: {
@@ -594,7 +594,7 @@ extension ReaderView {
         .padding(.leading, 6)
         .padding(.trailing, 10)
         .frame(height: 56)
-        .background((isAppDark ? Color(uiColor: UIColor.secondarySystemBackground.resolvedColor(with: .init(userInterfaceStyle: .dark))) : .white), in: Capsule())
+        .background(readerChromeBackground, in: Capsule())
         .shadow(color: .black.opacity(0.18), radius: 10, y: 2)
         .contentShape(Capsule())
         .accessibilityElement(children: .contain)

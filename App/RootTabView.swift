@@ -9,7 +9,6 @@ struct RootTabView: View {
     @State private var showsDemoReader = false
     @State private var didOpenDemoReader = false
     @State private var sourceImportIsPresented = false
-    @State private var displayedSourceNotice: SourceLibraryModel.Notice?
     @AppStorage("themeMode") private var themeMode = "0"
     private let startupBook: Book?
 
@@ -83,13 +82,6 @@ struct RootTabView: View {
         .onChange(of: sourceLibrary.notice?.id) { _ in
             if !sourceImportIsPresented { presentSourceNotice() }
         }
-        .alert(item: $displayedSourceNotice) { notice in
-            Alert(
-                title: Text(notice.title),
-                message: Text(notice.detail),
-                dismissButton: .default(Text("好")) { sourceLibrary.notice = nil }
-            )
-        }
         .tint(ReadingTheme.accent)
         .toggleStyle(SwitchToggleStyle(tint: ReadingTheme.toggleTint))
     }
@@ -151,11 +143,14 @@ struct RootTabView: View {
 
     private func presentSourceNotice() {
         guard let notice = sourceLibrary.notice else { return }
-        if notice.kind == .success {
+        sourceLibrary.notice = nil
+        switch notice.kind {
+        case .success:
             Toast.show(notice.detail.isEmpty ? notice.title : notice.detail)
-            sourceLibrary.notice = nil
-        } else {
-            displayedSourceNotice = notice
+        case .warning:
+            Toast.show(notice.title, kind: .warning)
+        case .error:
+            Toast.reportFailure(notice.title, category: "书源", subject: notice.title, reason: notice.detail)
         }
     }
 
@@ -315,26 +310,15 @@ private struct BookshelfView: View {
             BookGroupManagerView()
                 .environmentObject(library)
         }
-        .alert("本地书导入失败", isPresented: Binding(
-            get: { library.errorMessage != nil },
-            set: { if !$0 { library.clearError() } }
-        )) {
-            Button("好") { library.clearError() }
-        } message: {
-            Text(library.errorMessage ?? "未知错误")
+        .onChange(of: library.errorMessage) { error in
+            guard let error else { return }
+            Toast.reportFailure("本地书导入失败", category: "本地书", subject: "书架", reason: error)
+            library.clearError()
         }
         .onChange(of: library.updateMessage) { message in
-            guard let message, !library.updateHadFailures else { return }
-            Toast.show(message, kind: .information)
+            guard let message else { return }
+            Toast.show(message, kind: library.updateHadFailures ? .warning : .success)
             library.clearUpdateMessage()
-        }
-        .alert("书架更新", isPresented: Binding(
-            get: { library.updateMessage != nil && library.updateHadFailures },
-            set: { if !$0 && library.updateHadFailures { library.clearUpdateMessage() } }
-        )) {
-            Button("好") { library.clearUpdateMessage() }
-        } message: {
-            Text(library.updateMessage ?? "")
         }
     }
 

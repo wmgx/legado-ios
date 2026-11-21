@@ -75,7 +75,10 @@ struct SpeechSettingsView: View {
                 if model.isLoading { ProgressView("正在加载引擎…") }
                 else if !engineID.isEmpty && engine == nil { Text("所选引擎已移除，请重新选择。").font(.footnote).foregroundStyle(.red) }
                 if let error = preview.errorMessage { Text(error).font(.footnote).foregroundStyle(.red) }
-                if let error = model.errorMessage { Text(error).font(.footnote).foregroundStyle(.red) }
+                ReadingInlineError(model.errorMessage)
+                if model.loadError != nil {
+                    ReadingLoadError(title: "朗读引擎加载失败") { Task { await model.load() } }
+                }
             }
             Section {
                 NavigationLink("更多播放设置") {
@@ -427,6 +430,7 @@ private struct SpeechVoiceSelectionView: View {
 final class HttpTTSLibraryModel: ObservableObject {
     @Published private(set) var engines: [HttpTTS] = []
     @Published var errorMessage: String?
+    @Published private(set) var loadError: String?
     @Published private(set) var isLoading = true
 
     private func repository() throws -> SQLiteConfigurationRepository {
@@ -435,6 +439,7 @@ final class HttpTTSLibraryModel: ObservableObject {
 
     func load() async {
         isLoading = true
+        loadError = nil
         errorMessage = nil
         defer { isLoading = false }
         do {
@@ -444,7 +449,7 @@ final class HttpTTSLibraryModel: ObservableObject {
             engines = sorted(values)
             if needsDefaults, !engines.isEmpty { try await repository().saveHttpTTS(engines) }
         } catch {
-            errorMessage = error.localizedDescription
+            loadError = error.localizedDescription
         }
     }
 
@@ -482,7 +487,7 @@ final class HttpTTSLibraryModel: ObservableObject {
     }
 
     func importEngines(_ imported: [HttpTTS], defaultEngine: Int64? = nil) async -> Bool {
-        let background = ImportBackgroundTask()
+        let background = AppBackgroundTask(name: "legado-import")
         defer { background.end() }
         var byID = Dictionary(uniqueKeysWithValues: engines.map { ($0.id, $0) })
         for value in imported { byID[value.id] = value }
@@ -587,6 +592,9 @@ struct HttpTTSManagementView: View {
     var body: some View {
         List {
             Section {
+                if model.loadError != nil {
+                    ReadingLoadError(title: "朗读引擎加载失败") { Task { await model.load() } }
+                }
                 ForEach(visibleEngines) { engine in engineRow(engine) }
                     .onDelete { offsets in confirmDeletion(Set(offsets.map { visibleEngines[$0].id })) }
             } footer: {
@@ -690,9 +698,11 @@ struct HttpTTSManagementView: View {
         .fileExporter(isPresented: $exportsFile, document: exportDocument, contentType: .json, defaultFilename: "httpTTS") { result in
             if case .failure(let error) = result { model.errorMessage = error.localizedDescription }
         }
-        .alert("在线朗读引擎", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-            Button("确定", role: .cancel) { model.errorMessage = nil }
-        } message: { Text(model.errorMessage ?? "") }
+        .onChange(of: model.errorMessage) { error in
+            guard let error, editing == nil, loggingIn == nil, importRequest == nil, requestDraft == nil else { return }
+            Toast.reportFailure("朗读引擎操作失败", category: "朗读引擎", subject: "朗读服务", reason: error)
+            model.errorMessage = nil
+        }
     }
 
     @ViewBuilder
@@ -1243,6 +1253,7 @@ struct HttpTTSEditorView: View {
                 TextEditor(text: $engine.url).font(.body.monospaced()).frame(minHeight: 90)
                     .accessibilityLabel("请求地址")
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
+                ReadingInlineError(saveError)
             }
             Section("试听") {
                 TextField("试听文本", text: $testText)
@@ -1288,9 +1299,6 @@ struct HttpTTSEditorView: View {
             Button("放弃修改", role: .destructive) { dismiss() }
             Button("继续编辑", role: .cancel) {}
         }
-        .alert("保存失败", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
-            Button("好") { saveError = nil }
-        } message: { Text(saveError ?? "") }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { if engine != original || loginInfo != initialLoginInfo { showsDiscard = true } else { dismiss() } } }

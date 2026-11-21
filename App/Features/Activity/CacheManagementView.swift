@@ -7,7 +7,7 @@ private final class CacheManagementModel: ObservableObject {
     @Published private(set) var downloadedEntries = 0
     @Published private(set) var downloadedBytes = 0
     @Published private(set) var isWorking = false
-    @Published var errorMessage: String?
+    @Published var loadFailed = false
     private let cache = BookDownloadModel.shared.cache
 
     func load() async {
@@ -18,7 +18,11 @@ private final class CacheManagementModel: ObservableObject {
             bytes = statistics.bytes
             downloadedEntries = downloaded.entries
             downloadedBytes = downloaded.bytes
-        } catch { errorMessage = error.localizedDescription }
+            loadFailed = false
+        } catch {
+            loadFailed = true
+            DiagnosticLog.shared.record(.warning, category: "存储", message: "缓存统计：\(error.localizedDescription)")
+        }
     }
 
     func clear(temporaryOnly: Bool) async {
@@ -32,7 +36,10 @@ private final class CacheManagementModel: ObservableObject {
                 try await cache.removeAll()
             }
             await load()
-        } catch { errorMessage = error.localizedDescription }
+            Toast.show("缓存已清理")
+        } catch {
+            Toast.reportFailure("清理缓存失败", category: "存储", subject: "阅读缓存", reason: error.localizedDescription)
+        }
     }
 }
 
@@ -40,10 +47,14 @@ struct CacheManagementView: View {
     @StateObject private var model = CacheManagementModel()
     @State private var confirmsClear = false
     @State private var temporaryOnly = true
+    @State private var settingsError: String?
     @State private var settings = ApplicationSettingsStore.shared.settings
 
     var body: some View {
         List {
+            if model.loadFailed {
+                ReadingLoadError(title: "存储统计读取失败") { Task { await model.load() } }
+            }
             Section("阅读缓存") {
                 Picker("容量上限", selection: cacheSetting(\.chapterCacheMB)) {
                     ForEach([16, 32, 64, 128, 256, 512, 1024, 2048, 4096], id: \.self) {
@@ -51,6 +62,7 @@ struct CacheManagementView: View {
                     }
                 }
                 Stepper(settings.prefetchChapters == 0 ? "关闭章节预加载" : "预加载 \(settings.prefetchChapters) 章", value: cacheSetting(\.prefetchChapters), in: 0...20)
+                ReadingInlineError(settingsError)
                 Text("默认提前缓存后续 10 章，翻章或滚动进入下一章时继续补齐；已缓存章节不重复下载。")
                     .font(.footnote).foregroundStyle(.secondary)
                 Text("修改后立即生效。超限后清理临时缓存，不影响主动下载的章节。")
@@ -89,9 +101,6 @@ struct CacheManagementView: View {
         }
         .task { await model.load() }
         .overlay { if model.isWorking { ProgressView() } }
-        .alert("存储操作失败", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-            Button("好") { model.errorMessage = nil }
-        } message: { Text(model.errorMessage ?? "请重试") }
     }
 
     private func cacheSetting(_ keyPath: WritableKeyPath<ApplicationSettings, Int>) -> Binding<Int> {
@@ -101,11 +110,12 @@ struct CacheManagementView: View {
             do {
                 try ApplicationSettingsStore.shared.save(updated)
                 settings = updated
+                settingsError = nil
                 Task {
                     do { try await ChapterContentCache.live().pruneIfNeeded(); await model.load() }
-                    catch { model.errorMessage = error.localizedDescription }
+                    catch { Toast.reportFailure("缓存整理失败", category: "存储", subject: "阅读缓存", reason: error.localizedDescription) }
                 }
-            } catch { model.errorMessage = error.localizedDescription }
+            } catch { settingsError = error.localizedDescription }
         })
     }
 

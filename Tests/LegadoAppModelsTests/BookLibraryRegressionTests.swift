@@ -63,7 +63,7 @@ struct BookLibraryRegressionTests {
         await update.value
 
         #expect(model.books == [added])
-        #expect(model.updateMessage == "已检查 1 本，目录均为最新。")
+        #expect(model.updateMessage == "1 本目录已是最新")
         #expect(try await repository.load() == [added])
     }
 

@@ -37,6 +37,7 @@ struct BookDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 hero
+                ReadingInlineError(switchError)
                 Divider()
                 if let intro = MetadataTextSanitizer().clean(model.book.intro), !intro.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
@@ -151,13 +152,6 @@ struct BookDetailView: View {
             let title = book.durChapterTitle?.replacingOccurrences(of: #"^第\s*0*\#(chapter)\s*章\s*"#,
                                                                    with: "", options: .regularExpression) ?? ""
             Text("书架中的《\(book.name)》目前使用「\(book.originName)」，读到第 \(chapter) 章\(title.isEmpty ? "" : "「\(title)」")。换源后会按章节名匹配，尽量保留阅读位置。")
-        }
-        .alert("换源失败", isPresented: Binding(
-            get: { switchError != nil }, set: { if !$0 { switchError = nil } }
-        )) {
-            Button("好") { switchError = nil }
-        } message: {
-            Text(switchError ?? "")
         }
     }
 

@@ -190,12 +190,10 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(realBookOnShelf.waitForExistence(timeout: 30))
         let top = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.3))
         top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.85)))
-        let alert = app.alerts["书架更新"]
         let toast = app.descendants(matching: .any)["globalToast"]
-        let outcome = expectation(for: NSPredicate { _, _ in alert.exists || toast.exists }, evaluatedWith: nil)
-        wait(for: [outcome], timeout: 120)
+        XCTAssertTrue(toast.waitForExistence(timeout: 120))
+        XCTAssertFalse(app.alerts["书架更新"].exists)
         attach("bookshelf-pull-refresh")
-        if alert.exists { alert.buttons["好"].tap() }
     }
 
     func testRealBookSpreadTapsAndLiveChapterScrubbing() throws {
@@ -269,7 +267,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         func launch(light: Bool = false) {
             app.launchArguments = ["-defaultHomePage", "bookshelf", "-screenOrientation", "1",
                                    "-pageAnim", "0", "-tipFooterRight", "4",
-                                   "-themeMode", light ? "1" : "2", "-readerTheme", light ? "preset1" : "night"]
+                                   "-themeMode", light ? "1" : "2", "-readerTheme", light ? "whitePaper" : "pureBlack"]
             app.launch()
             let resume = realBookOnShelf
             XCTAssertTrue(resume.waitForExistence(timeout: 20))
@@ -392,7 +390,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         let theme = environment["LEGADO_REVIEW_THEME"] ?? "1"
         if ["tail", "compact"].contains(environment["LEGADO_REVIEW_GUIDE"] ?? "") { captureGuidePages(theme: theme); return }
         XCUIDevice.shared.orientation = .portrait
-        app.launchArguments = ["-themeMode", theme, "-readerTheme", theme == "2" ? "night" : "preset1", "-defaultHomePage", "bookshelf", "-screenOrientation", "0"]
+        app.launchArguments = ["-themeMode", theme, "-readerTheme", theme == "2" ? "pureBlack" : "whitePaper", "-defaultHomePage", "bookshelf", "-screenOrientation", "0"]
         app.launch()
         for tab in ["书架", "找书", "我的"] {
             let button = app.buttons[tab].firstMatch
@@ -438,7 +436,8 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.buttons["完成"].tap()
         showReaderMenu()
         app.buttons["设置"].tap()
-        XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 5))
+        app.buttons["更多设置"].tap()
         XCTAssertGreaterThan(app.collectionViews["reader.settingsForm"].frame.maxY, app.frame.maxY - 90)
         for category in ["文字", "布局", "外观", "翻页"] {
             app.segmentedControls.buttons[category].tap()
@@ -454,7 +453,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.segmentedControls.buttons["文字"].tap()
         app.buttons["字体与段落"].tap()
         attach("review-\(theme)-typography-advanced")
-        app.buttons["完成"].tap()
+        app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.2)).tap()
         if environment["LEGADO_REVIEW_GUIDE"] == "1" || environment["LEGADO_REVIEW_PANELS"] == "1" {
             for (entry, name, close) in [("搜索正文", "reader-search", "关闭"), ("书签列表", "reader-bookmarks", "关闭"),
                                          ("自动阅读", "auto-read", "停止"), ("编辑本章正文", "content-editor", "取消")] {
@@ -468,7 +467,7 @@ final class LiveReadingFlowUITests: XCTestCase {
                 }
                 attach("guide-\(theme)-\(name)"); app.buttons[close].tap()
             }
-            showReaderMenu(); app.buttons["设置"].tap(); app.segmentedControls.buttons["翻页"].tap()
+            showReaderMenu(); app.buttons["设置"].tap(); app.buttons["更多设置"].tap(); app.segmentedControls.buttons["翻页"].tap()
             app.buttons["点击区域设置"].tap()
             XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 5))
             attach("guide-\(theme)-click-regions"); app.buttons["完成"].tap()
@@ -526,7 +525,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         let orientation: UIDeviceOrientation = mode == "3" ? .landscapeLeft : .portrait
         XCUIDevice.shared.orientation = orientation
         app.launchArguments = ["-defaultHomePage", "bookshelf", "-screenOrientation", mode == "3" ? "2" : "1", "-uiMuteSpeech", "-pageAnim", mode,
-                               "-readAloudByPage", "0", "-tipFooterRight", "6", "-themeMode", theme, "-readerTheme", theme == "2" ? "night" : "preset1"]
+                               "-readAloudByPage", "0", "-tipFooterRight", "6", "-themeMode", theme, "-readerTheme", theme == "2" ? "pureBlack" : "whitePaper"]
         app.launch()
         XCUIDevice.shared.orientation = orientation
         let resume = realBookOnShelf
@@ -670,7 +669,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         let theme = ProcessInfo.processInfo.environment["LEGADO_REVIEW_THEME"] ?? "1"
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["-defaultHomePage", "bookshelf", "-screenOrientation", "0", "-themeMode", theme,
-                               "-readerTheme", theme == "2" ? "night" : "preset1"]
+                               "-readerTheme", theme == "2" ? "pureBlack" : "whitePaper"]
         app.launch()
         let resume = realBookOnShelf
         XCTAssertTrue(resume.waitForExistence(timeout: 20)); resume.tap()
@@ -953,7 +952,15 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertFalse(toc.exists)
         showReaderMenu()
         app.buttons["设置"].tap()
-        XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 10))
+        let brightness = app.descendants(matching: .any)["reader.brightness"]
+        XCTAssertTrue(brightness.exists)
+        brightness.coordinate(withNormalizedOffset: .init(dx: 0.6, dy: 0.5)).tap()
+        let followSystem = app.descendants(matching: .any)["reader.systemBrightness"]
+        XCTAssertTrue(followSystem.exists)
+        followSystem.tap()
+        attach("reader-system-brightness-settings")
+        app.buttons["更多设置"].tap()
         app.segmentedControls.buttons["翻页"].tap()
         let top = app.switches["顶部返回章首"]
         for _ in 0..<4 { if top.exists { break }; app.swipeUp() }
@@ -964,25 +971,6 @@ final class LiveReadingFlowUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.6)
         top.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap()
         waitUntil("Top return switch turns off", timeout: 3) { self.app.switches["顶部返回章首"].value as? String == "0" }
-        app.segmentedControls.buttons["外观"].tap()
-        let systemBrightness = app.switches["使用系统亮度"]
-        for _ in 0..<5 {
-            if systemBrightness.exists && systemBrightness.isHittable { break }
-            app.collectionViews["reader.settingsForm"].swipeUp()
-        }
-        XCTAssertTrue(systemBrightness.exists)
-        if systemBrightness.value as? String == "1" { systemBrightness.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap() }
-        waitUntil("System brightness switch turns off", timeout: 3) { self.app.switches["使用系统亮度"].value as? String == "0" }
-        let brightness = app.descendants(matching: .any)["reader.brightness"]
-        for _ in 0..<3 {
-            if brightness.exists { break }
-            app.collectionViews["reader.settingsForm"].swipeUp()
-        }
-        XCTAssertTrue(brightness.waitForExistence(timeout: 3))
-        systemBrightness.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap()
-        waitUntil("System brightness switch turns on", timeout: 3) { self.app.switches["使用系统亮度"].value as? String == "1" }
-        attach("reader-system-brightness-settings")
-        app.segmentedControls.buttons["翻页"].tap()
         app.buttons["点击区域设置"].tap()
         XCTAssertTrue(app.buttons["恢复等分"].waitForExistence(timeout: 5))
         let divider = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "左侧分界线")).firstMatch
@@ -991,13 +979,12 @@ final class LiveReadingFlowUITests: XCTestCase {
         from.press(forDuration: 0.1, thenDragTo: from.withOffset(.init(dx: 30, dy: 0)))
         attach("reader-transparent-tap-zones")
         app.buttons["恢复等分"].tap()
-        // 点击区域编辑层与阅读设置面板都有"完成"，只点当前可点的那个，直到编辑层收起。
+        // 点击区域编辑层收起后应返回正文。
         for _ in 0..<3 where app.buttons["恢复等分"].exists {
             app.buttons.matching(identifier: "完成").allElementsBoundByIndex.first(where: { $0.isHittable })?.tap()
         }
         XCTAssertFalse(app.buttons["恢复等分"].exists)
-        if app.staticTexts["阅读设置"].exists { app.buttons["完成"].firstMatch.tap() }
-        waitUntil("Reading settings closed", timeout: 5) { !self.app.staticTexts["阅读设置"].exists }
+        waitUntil("Reading settings closed", timeout: 5) { !self.app.buttons["更多设置"].exists }
         let before = text.value as? String ?? ""
         app.coordinate(withNormalizedOffset: .init(dx: 0.3, dy: 0.34)).press(forDuration: 1.2)
         // iOS 16+ 的编辑菜单项以 menuItem 暴露，不限定类型查找。
@@ -1045,7 +1032,8 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertNotEqual((reader.value as? String ?? "").split(separator: " ").prefix(2), initialPosition)
         showReaderMenu()
         app.buttons["设置"].tap()
-        XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 10))
+        app.buttons["更多设置"].tap()
         attach("portrait-reader-settings-initial")
         let settingsForm = app.collectionViews["reader.settingsForm"]
         XCTAssertGreaterThan(settingsForm.frame.height, app.frame.height * 0.35)
@@ -1058,7 +1046,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         }
         attach("portrait-reader-settings-scrolled")
         XCTAssertTrue(clickSettings.isHittable)
-        app.buttons["完成"].tap()
+        app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.2)).tap()
         showReaderMenu()
         app.buttons["朗读"].tap()
         XCTAssertTrue(app.buttons["朗读设置"].waitForExistence(timeout: 10))

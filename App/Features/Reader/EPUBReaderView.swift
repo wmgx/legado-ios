@@ -269,9 +269,15 @@ struct EPUBReaderView: View {
                            initialIndex: model.currentChapter?.index ?? model.initialIndex, usesEPUBLayout: false)
             }
         }
-        .alert("EPUB 阅读", isPresented: Binding(get: { model.navigator != nil && model.errorMessage != nil }, set: { if !$0 { model.clearError() } })) {
-            Button("好") { model.clearError() }
-        } message: { Text(model.errorMessage ?? "") }
+        .safeAreaInset(edge: .top) {
+            if model.navigator != nil, model.errorMessage != nil {
+                ReadingLoadError(title: "EPUB 页面加载失败") {
+                    model.clearError()
+                    Task { await model.open(preferences: preferences) }
+                }
+                .background(.regularMaterial)
+            }
+        }
     }
 
     private var topBar: some View {

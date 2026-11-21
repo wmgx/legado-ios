@@ -4,6 +4,26 @@ import UniformTypeIdentifiers
 
 // 自动阅读控制、阅读设置面板与点击区域
 extension ReaderView {
+    var headerVisible: Bool {
+        switch headerMode {
+        case 1: true
+        case 2: false
+        default: hideStatusBar
+        }
+    }
+
+    var footerVisible: Bool { footerMode == 0 }
+
+    var readerFloatingBottomInset: CGFloat {
+        footerVisible ? footerRowHeight + footerPaddingBottom + 12 : 16
+    }
+
+    var footerSliderClearance: CGFloat {
+        guard footerVisible, activeSlider?.id.hasPrefix("页脚") == true else { return 0 }
+        return footerPaddingBottom + ceil(UIFont.systemFont(ofSize: 12).lineHeight)
+    }
+
+
     var autoReadControls: some View {
         VStack(spacing: 12) {
             Text("自动阅读").font(.headline)
@@ -20,6 +40,12 @@ extension ReaderView {
                 }
                 .frame(minWidth: 64, minHeight: 44)
                 .accessibilityIdentifier("reader.autoStop")
+                Button("设置", systemImage: "gearshape") {
+                    showsAutoReadControls = false
+                    showsStyleControls = true
+                }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("reader.autoSettings")
             }
             HStack {
                 Text("每屏").font(.subheadline)
@@ -40,22 +66,14 @@ extension ReaderView {
 
     var styleControls: some View {
         VStack(spacing: 0) {
-            let reset = Button("重置本分类") { restoreCurrentStyleDefaults() }
-                .accessibilityHint("恢复当前分类的默认设置")
-            let done = Button("完成") {
-                if isStylePreview { dismiss() }
-                else { showsStyleControls = false }
+            HStack {
+                Button { showsMoreStyleControls = false } label: {
+                    Label("返回", systemImage: "chevron.left")
+                }
+                Spacer()
+                Button("重置本分类") { restoreCurrentStyleDefaults() }
             }
-            // Reserve the wider button's width on both sides of the title.
-            let buttonSpace = ZStack { reset; done }.hidden().accessibilityHidden(true)
-            HStack(spacing: 0) {
-                buttonSpace.overlay(alignment: .leading) { reset }
-                Text("阅读设置").font(.headline)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                buttonSpace.overlay(alignment: .trailing) { done }
-            }
-            .font(.subheadline).frame(minHeight: 44).padding(.horizontal, 8).padding(.top, 4)
+            .font(.subheadline).frame(minHeight: 44).padding(.horizontal, 16).padding(.top, 4)
             Divider()
             VStack(spacing: 0) {
                 Picker("样式分类", selection: $styleSection) {
@@ -74,9 +92,7 @@ extension ReaderView {
                     switch styleSection {
                     case 0: typographyStyleSections
                     case 1: marginStyleSections
-                    case 2:
-                        backgroundStyleSection
-                        screenStyleSection
+                    case 2: screenStyleSection
                     default: otherStyleSections
                     }
                 }
@@ -87,17 +103,6 @@ extension ReaderView {
             }
         }
         .foregroundStyle(.primary).tint(.primary)
-        .readingPhotoPicker(isPresented: $showsBackgroundPicker) { data in
-            backgroundError = nil
-            do {
-                backgroundImage = try ReaderBackgroundStore.save(data)
-                useBackgroundImage = true
-            } catch {
-                backgroundError = error.localizedDescription
-            }
-        } onError: { error in
-            backgroundError = error.localizedDescription
-        }
         .fileImporter(
             isPresented: $showsFontImporter,
             allowedContentTypes: [.font, .data],
@@ -155,8 +160,8 @@ extension ReaderView {
             tipFooterMiddle = 0
             tipFooterRight = 6
         case 2:
-            theme = "wechat"
-            useBackgroundImage = false
+            theme = ReaderStylePreset.defaultTheme.id
+            readerPaper = .none
             backgroundError = nil
             screenOrientation = "0"
             keepScreenOn = false
@@ -174,7 +179,7 @@ extension ReaderView {
             valueSlider("行间距", value: $lineSpacing, range: 0...50, format: { "\(Int($0))" })
         }
         Section {
-            DisclosureGroup("字体与段落") {
+            DisclosureGroup("字体与段落", isExpanded: $expandsFontSettings) {
                 valueSlider("字间距", value: $letterSpacing, range: -0.5...0.5, step: 0.01, format: { "\(Int(($0 * 100).rounded()))%" })
                 valueSlider("段距", value: $paragraphSpacing, range: 0...50, format: { "\(Int($0)) pt" })
                 Text("字间距按字号的百分比调整；行距、段距和边距使用 pt。")
@@ -364,84 +369,6 @@ extension ReaderView {
         }
     }
 
-    var backgroundStyleSection: some View {
-        Section("阅读背景") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(ReaderStylePreset.legadoDefaults) { preset in
-                        let isSelected = resolvedStyle.id == preset.id
-                        Button {
-                            useBackgroundImage = false
-                            if preset.id == "night" {
-                                if !isAppDark { themeMode = "2" }
-                            } else {
-                                theme = preset.id
-                                if isAppDark { themeMode = "1" }
-                            }
-                        } label: {
-                            VStack(spacing: 6) {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color(uiColor: preset.background))
-                                    .frame(width: 54, height: 72)
-                                    .overlay {
-                                    Text("文字")
-                                        .font(.caption)
-                                        .foregroundStyle(Color(uiColor: preset.foreground))
-                                }
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(
-                                            Color(uiColor: preset.foreground).opacity(isSelected ? 0.4 : 0.12),
-                                            lineWidth: isSelected ? 1.25 : 0.75
-                                        )
-                                }
-                                .overlay(alignment: .topTrailing) {
-                                    if isSelected {
-                                        Image(systemName: "checkmark")
-                                            .font(.system(size: 10, weight: .semibold))
-                                            .foregroundStyle(Color(uiColor: preset.foreground))
-                                            .padding(6)
-                                    }
-                                }
-                                Text(preset.name)
-                                    .font(.caption2)
-                                    .foregroundStyle(isSelected ? .primary : .secondary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(themeMode == "3" && preset.id == "night")
-                        .accessibilityLabel(preset.name)
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    }
-                }
-            }
-            Button("选择背景图片", systemImage: "photo") {
-                backgroundError = nil
-                showsBackgroundPicker = true
-            }
-            if backgroundImage != nil {
-                HStack(spacing: 0) {
-                    Text("使用背景图片")
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture { useBackgroundImage.toggle() }
-                        .accessibilityHidden(true)
-                    Toggle("使用背景图片", isOn: $useBackgroundImage)
-                        .labelsHidden()
-                        .fixedSize()
-                }
-                Button("删除背景图片", systemImage: "trash", role: .destructive) {
-                    ReaderBackgroundStore.remove()
-                    backgroundImage = nil
-                    useBackgroundImage = false
-                }
-            }
-            if let backgroundError {
-                Text(backgroundError).font(.footnote).foregroundStyle(.red)
-            }
-        }
-    }
-
     @ViewBuilder var otherStyleSections: some View {
         Section("翻页与滚动") {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -490,7 +417,7 @@ extension ReaderView {
 
     static let pageAnimationChoices: [(value: Int, title: String, icon: String)] = [
         (0, "覆盖", "rectangle.on.rectangle"),
-        (1, "滑动", "rectangle.portrait.and.arrow.right"),
+        (1, "平滑", "rectangle.portrait.and.arrow.right"),
         (2, "仿真", "book.pages"),
         (3, "滚动", "arrow.up.and.down"),
         (4, "无动画", "rectangle")
@@ -659,27 +586,5 @@ extension ReaderView {
                     }
                     Toggle("隐藏状态栏", isOn: $hideStatusBar)
                 }
-        Section {
-            Toggle("使用系统亮度", isOn: $followsSystemBrightness)
-                .onChange(of: followsSystemBrightness) { enabled in
-                    if enabled {
-                    followsSystemBrightness = true
-                    storedReaderBrightness = 0
-                    UIScreen.main.brightness = CGFloat(brightnessBeforeReading)
-                    readerBrightness = brightnessBeforeReading
-                    } else if storedReaderBrightness < 0.05 {
-                        brightnessBeforeReading = Double(UIScreen.main.brightness)
-                        readerBrightness = max(brightnessBeforeReading, 0.05)
-                        storedReaderBrightness = readerBrightness
-                    }
-                }
-            if !followsSystemBrightness {
-                Slider(value: readerBrightnessBinding, in: 0.05...1) { Text("阅读亮度") }
-                    .accessibilityLabel("阅读亮度")
-                    .accessibilityIdentifier("reader.brightness")
-            }
-        } header: { Text("亮度") } footer: {
-            Text("开启后由系统控制亮度。手动调节仅在阅读时生效，退出阅读后恢复原先亮度。")
-        }
     }
 }

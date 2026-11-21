@@ -23,14 +23,14 @@ final class LocalBookImportFile: Identifiable, @unchecked Sendable {
 }
 
 @MainActor
-final class ImportBackgroundTask {
+final class AppBackgroundTask {
     #if canImport(UIKit)
     private var id = UIBackgroundTaskIdentifier.invalid
     #endif
 
-    init() {
+    init(name: String) {
         #if canImport(UIKit)
-        id = UIApplication.shared.beginBackgroundTask(withName: "legado-import") { [weak self] in
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
             MainActor.assumeIsolated { self?.end() }
         }
         #endif
@@ -390,6 +390,7 @@ final class BookLibraryModel: ObservableObject {
         for requestedBook in requestedBooks {
             guard let source = sourceByURL[requestedBook.origin], source.enabled else {
                 failed += 1
+                DiagnosticLog.shared.record(.warning, category: "书架更新", message: "《\(requestedBook.name)》书源不可用或已停用")
                 continue
             }
             let report = await updateCoordinator.refresh(book: requestedBook, source: source)
@@ -412,17 +413,19 @@ final class BookLibraryModel: ObservableObject {
                 await persist(updated)
             } else {
                 failed += 1
+                let reason = report.diagnostics.first { $0.severity == .error }?.message ?? "目录为空"
+                DiagnosticLog.shared.record(.warning, category: "书架更新", message: "《\(requestedBook.name)》更新失败：\(reason)")
             }
         }
 
         guard reportsResult else { return }
         updateHadFailures = failed > 0
         if checked == 0 && failed == 0 {
-            updateMessage = "书架里暂时没有可更新的网络书籍。"
+            updateMessage = "暂无可更新的书"
         } else if failed > 0 {
-            updateMessage = "已检查 \(checked) 本，发现 \(added) 个新章节；另有 \(failed) 本因书源不可用或解析失败未更新。"
+            updateMessage = "\(failed) 本更新失败"
         } else {
-            updateMessage = added > 0 ? "更新完成，共发现 \(added) 个新章节。" : "已检查 \(checked) 本，目录均为最新。"
+            updateMessage = added > 0 ? "新增 \(added) 章" : "\(checked) 本目录已是最新"
         }
     }
 
@@ -561,7 +564,7 @@ final class BookLibraryModel: ObservableObject {
 
     func importPickedLocalFiles(_ files: [LocalBookImportFile]) async {
         // Keep the picker grants alive through the review and asynchronous copy.
-        let background = ImportBackgroundTask()
+        let background = AppBackgroundTask(name: "legado-import")
         defer {
             background.end()
             withExtendedLifetime(files) {}

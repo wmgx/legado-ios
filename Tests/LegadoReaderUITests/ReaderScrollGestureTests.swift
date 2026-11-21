@@ -14,51 +14,38 @@ final class ReaderScrollGestureTests: XCTestCase {
     private func exerciseBackgroundSwitch(readingMode: String) throws {
         continueAfterFailure = false
         let app = launchAppearance(readingMode: readingMode)
-        let choose = app.buttons["选择背景图片"]
-        scrollToAppearanceElement(choose, in: app)
-        app.buttons["微信读书"].tap()
-        choose.tap()
+        app.buttons["护眼绿"].tap()
+        let cancel = openPhotoPicker(in: app)
         let photo = app.images["PXGGridLayout-Info"].firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 10))
-        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
+        photo.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
         let dismissed = expectation(for: NSPredicate { _, _ in !cancel.exists }, evaluatedWith: nil)
         wait(for: [dismissed], timeout: 15)
-        let useBackground = app.switches["使用背景图片"]
-        scrollToAppearanceElement(useBackground, in: app)
-        XCTAssertEqual(useBackground.value as? String, "1")
-        app.buttons["完成"].tap()
+        XCTAssertTrue(app.buttons["自定义"].isSelected)
+        closeQuickSettings(app)
         let imageColor = try backgroundRGB(in: app)
 
         func openAppearance() {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
             app.buttons["设置"].tap()
-            let panelRestored = app.staticTexts["阅读设置"].waitForExistence(timeout: 5)
-            if !panelRestored { print(app.debugDescription); attachScreenshot(app) }
-            XCTAssertTrue(panelRestored)
-            scrollToAppearanceElement(useBackground, in: app)
+            XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 5))
         }
         openAppearance()
-        attachScreenshot(app)
-        app.coordinate(withNormalizedOffset: CGVector(
-            dx: 0.25, dy: useBackground.frame.midY / app.frame.height
-        )).tap()
-        XCTAssertEqual(useBackground.value as? String, "0")
-        XCTAssertTrue(app.buttons["删除背景图片"].exists)
-        app.buttons["完成"].tap()
-        XCTAssertEqual(try backgroundRGB(in: app), [192, 237, 198])
+        app.buttons["无"].tap()
+        closeQuickSettings(app)
+        XCTAssertEqual(try backgroundRGB(in: app), [204, 232, 207])
 
         openAppearance()
-        useBackground.tap()
-        XCTAssertEqual(useBackground.value as? String, "1")
-        app.buttons["完成"].tap()
+        scrollToPaper(app.buttons["自定义"], in: app)
+        app.buttons["自定义"].tap()
+        XCTAssertTrue(app.buttons["自定义"].isSelected)
+        closeQuickSettings(app)
         XCTAssertEqual(try backgroundRGB(in: app), imageColor)
 
         openAppearance()
-        app.buttons["预设2"].tap()
-        XCTAssertEqual(useBackground.value as? String, "0")
-        app.buttons["完成"].tap()
-        XCTAssertEqual(try backgroundRGB(in: app), [221, 192, 144])
+        app.buttons["米黄"].tap()
+        closeQuickSettings(app)
+        XCTAssertEqual(try backgroundRGB(in: app), [245, 235, 215])
     }
 
     private func backgroundRGB(in app: XCUIApplication) throws -> [Int] {
@@ -82,13 +69,8 @@ final class ReaderScrollGestureTests: XCTestCase {
         continueAfterFailure = false
         let app = launchAppearance()
         for _ in 0..<3 {
-            let choose = app.buttons["选择背景图片"]
-            scrollToAppearanceElement(choose, in: app)
-            choose.tap()
-            let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
-            XCTAssertTrue(cancel.waitForExistence(timeout: 10))
-            cancel.tap()
-            XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 5))
+            openPhotoPicker(in: app).tap()
+            XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 5))
         }
     }
 
@@ -104,27 +86,21 @@ final class ReaderScrollGestureTests: XCTestCase {
         continueAfterFailure = false
         let app = launchAppearance(usesLegacyUI: usesLegacyUI)
         for _ in 0..<2 {
-            let choose = app.buttons["选择背景图片"]
-            scrollToAppearanceElement(choose, in: app)
-            choose.tap()
-            let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
-            XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+            let cancel = openPhotoPicker(in: app)
             let photo = app.images["PXGGridLayout-Info"].firstMatch
             XCTAssertTrue(photo.waitForExistence(timeout: 5), "Seed a demo image with simctl addmedia before running this test")
             photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let dismissed = expectation(for: NSPredicate { _, _ in !cancel.exists }, evaluatedWith: nil)
             wait(for: [dismissed], timeout: 15)
-            XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 15))
-            let useBackground = app.switches["使用背景图片"]
-            scrollToAppearanceElement(useBackground, in: app)
-            XCTAssertEqual(useBackground.value as? String, "1")
+            XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.buttons["自定义"].isSelected)
         }
     }
 
     func testFontPickerCanBePresentedAboveAppearanceAndReopened() throws {
         continueAfterFailure = false
         let app = launchAppearance()
-        app.segmentedControls.buttons["文字"].tap()
+        app.buttons["更多设置"].tap()
         app.buttons["字体与段落"].tap()
         for _ in 0..<2 {
             let choose = app.buttons["选择字体文件"]
@@ -136,7 +112,7 @@ final class ReaderScrollGestureTests: XCTestCase {
             if !pickerAppeared { print(app.debugDescription); attachScreenshot(app) }
             XCTAssertTrue(pickerAppeared)
             cancel.tap()
-            XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["重置本分类"].waitForExistence(timeout: 5))
         }
     }
 
@@ -170,7 +146,7 @@ final class ReaderScrollGestureTests: XCTestCase {
     func testStyleTabsKeepCommonSlidersAccessibleAndRestoreAfterPreview() {
         continueAfterFailure = false
         let app = launchAppearance()
-        app.segmentedControls.buttons["文字"].tap()
+        app.buttons["更多设置"].tap()
         XCTAssertTrue(app.segmentedControls.buttons["翻页"].exists)
         XCTAssertTrue(app.buttons["重置本分类"].exists)
         XCTAssertEqual(app.sliders.count, 2)
@@ -179,7 +155,7 @@ final class ReaderScrollGestureTests: XCTestCase {
             let slider = app.sliders[name]
             XCTAssertTrue(slider.isHittable)
             slider.adjust(toNormalizedSliderPosition: 0.3)
-            XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["重置本分类"].waitForExistence(timeout: 5))
             let restored = expectation(for: NSPredicate { _, _ in
                 app.segmentedControls.buttons["布局"].isHittable
             }, evaluatedWith: nil)
@@ -199,7 +175,7 @@ final class ReaderScrollGestureTests: XCTestCase {
         app.sliders["页眉上边距"].adjust(toNormalizedSliderPosition: 0.2)
         XCTAssertTrue(app.segmentedControls.buttons["文字"].isHittable)
         attachScreenshot(app)
-        app.buttons["完成"].tap()
+        closeQuickSettings(app)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let more = app.buttons["更多"]
         XCTAssertTrue(more.waitForExistence(timeout: 5))
@@ -256,9 +232,28 @@ final class ReaderScrollGestureTests: XCTestCase {
         app.launchArguments = ["-uiDemo", "-uiDemoReader", "-uiDemoReaderStyle", "-pageAnim", readingMode, "-themeMode", "1", "-textFont", ""]
         if usesLegacyUI { app.launchArguments.append("-uiLegacyCompatibility") }
         app.launch()
-        XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 20))
-        app.segmentedControls.buttons["外观"].tap()
+        XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 20))
         return app
+    }
+
+    private func closeQuickSettings(_ app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.23)).tap()
+    }
+
+    private func scrollToPaper(_ element: XCUIElement, in app: XCUIApplication) {
+        let row = app.scrollViews["reader.quick.paper"]
+        for _ in 0..<3 where !element.isHittable { row.swipeLeft() }
+        XCTAssertTrue(element.isHittable)
+    }
+
+    private func openPhotoPicker(in app: XCUIApplication) -> XCUIElement {
+        let choose = app.buttons["自定义"]
+        scrollToPaper(choose, in: app)
+        choose.tap()
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
+        if !cancel.waitForExistence(timeout: 2), choose.isSelected { choose.tap() }
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        return cancel
     }
 
     private func scrollToAppearanceElement(_ element: XCUIElement, in app: XCUIApplication) {
@@ -444,20 +439,16 @@ final class ReaderScrollGestureTests: XCTestCase {
 
         showMenu()
         app.buttons["设置"].tap()
-        XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 5))
         if usesLegacyUI {
-            app.segmentedControls.buttons["外观"].tap()
-            app.buttons["选择背景图片"].tap()
-            let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
-            XCTAssertTrue(cancel.waitForExistence(timeout: 10))
-            cancel.tap()
-            XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 5))
+            openPhotoPicker(in: app).tap()
+            XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 5))
         }
-        app.buttons["完成"].tap()
+        closeQuickSettings(app)
         showMenu()
         app.buttons["设置"].tap()
-        XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 5))
-        app.buttons["完成"].tap()
+        XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 5))
+        closeQuickSettings(app)
         waitForChapter("第五章 · 天明")
         attachScreenshot(app)
     }

@@ -20,15 +20,12 @@ final class DarkModeUITests: XCTestCase {
         continueAfterFailure = false
         let app = launch([
             "-uiDemoReader", "-uiDemoReaderStyle", "-themeMode", "2",
-            "-readerTheme", "night", "-readerUseBackgroundImage", "NO",
+            "-readerTheme", "pureBlack", "-readerPaper", "none",
             "-lineSpacingExtra", "12", "-pageAnim", "0"
         ])
-        XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 20))
-        // Expand the sheet so the controls can be inspected without clipping.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48))
-            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)))
-        // 间距预设"标准"已移除，翻页动画选中态即可覆盖深色填充校验。
-        attach(app, name: "Night reader typography")
+        XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 20))
+        attach(app, name: "Night quick settings")
+        app.buttons["更多设置"].tap()
         app.segmentedControls.buttons["翻页"].tap()
         let cover = app.buttons["覆盖"]
         for _ in 0..<16 {
@@ -110,9 +107,9 @@ final class DarkModeUITests: XCTestCase {
             scrollTo(entry, in: app)
             entry.tap()
             if title == "阅读设置" {
-                XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10))
+                XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 10))
                 try captureDarkPage(app, name: "Management \(title)")
-                app.buttons["完成"].tap()
+                app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.2)).tap()
                 continue
             }
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10))
@@ -202,7 +199,7 @@ final class DarkModeUITests: XCTestCase {
 
     func testNightReaderMenusAndSettings() throws {
         continueAfterFailure = false
-        let app = launch(["-uiDemoReader", "-uiDemoReaderMenu", "-readerTheme", "night", "-themeMode", "2", "-readerUseBackgroundImage", "NO"])
+        let app = launch(["-uiDemoReader", "-uiDemoReaderMenu", "-readerTheme", "pureBlack", "-themeMode", "2", "-readerPaper", "none"])
         XCTAssertTrue(app.buttons["目录"].waitForExistence(timeout: 15))
         try captureDarkPage(app, name: "Night reader menu")
         app.buttons["目录"].tap()
@@ -213,8 +210,9 @@ final class DarkModeUITests: XCTestCase {
         XCTAssertFalse(app.otherElements["reader.toc.drawer"].waitForExistence(timeout: 1))
         if !app.buttons["设置"].exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         app.buttons["设置"].tap()
-        XCTAssertTrue(app.staticTexts["阅读设置"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 5))
         try captureDarkPage(app, name: "Night reader settings")
+        app.buttons["更多设置"].tap()
         app.segmentedControls.buttons["翻页"].tap()
         let click = app.buttons["点击区域设置"]
         scrollTo(click, in: app)

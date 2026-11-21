@@ -50,6 +50,13 @@ struct ReplaceRuleImportReviewView: View {
                         let count = selected.count
                         if await library.commitImport(review, selected: selected) {
                             Toast.show("已导入 \(count) 条净化规则")
+                        } else if let notice = library.notice {
+                            library.notice = nil
+                            for rule in review.added + review.updated where selected.contains(rule.id) {
+                                DiagnosticLog.shared.record(.warning, category: "净化规则导入",
+                                                            message: "\(rule.name)：\(notice.detail)")
+                            }
+                            Toast.show("\(count) 条规则导入失败", kind: .warning)
                         }
                         saving = false
                     }
@@ -59,9 +66,6 @@ struct ReplaceRuleImportReviewView: View {
                 .frame(maxWidth: .infinity)
                 .padding()
                 .background(.regularMaterial)
-            }
-            .alert(item: $library.notice) { notice in
-                Alert(title: Text(notice.title), message: Text(notice.detail), dismissButton: .default(Text("好")))
             }
         }
         .interactiveDismissDisabled(saving)

@@ -12,6 +12,7 @@ final class RSSLibraryModel: ObservableObject {
     @Published private(set) var records: [RssReadRecord] = []
     @Published private(set) var isWorking = false
     @Published var errorMessage: String?
+    @Published private(set) var loadFailed = false
 
     private var sourceRepository: SQLiteRssSourceRepository { get throws { .init(database: try database) } }
     private var articleRepository: SQLiteRssArticleRepository { get throws { .init(database: try database) } }
@@ -43,7 +44,7 @@ final class RSSLibraryModel: ObservableObject {
         let error = LegadoDatabaseError.open("RSS 数据库无法打开：\(databaseError.localizedDescription)。请检查存储空间后重新启动应用。")
         databaseResult = .failure(error)
         service = .init()
-        errorMessage = error.localizedDescription
+        loadFailed = true
     }
 
     static func live(databaseURL: URL = LegadoDatabase.defaultURL()) -> RSSLibraryModel {
@@ -57,7 +58,8 @@ final class RSSLibraryModel: ObservableObject {
             async let loadedStars = starRepository.all()
             async let loadedRecords = recordRepository.all()
             (sources, stars, records) = try await (loadedSources, loadedStars, loadedRecords)
-        } catch { errorMessage = error.localizedDescription }
+            loadFailed = false
+        } catch { loadFailed = true }
     }
 
     func importFiles(_ urls: [URL]) async {

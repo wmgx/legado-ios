@@ -41,6 +41,7 @@ struct QRCodeImportView: View {
                     Label("从照片选择二维码", systemImage: "photo")
                         .frame(maxWidth: .infinity)
                 }.readingProminentButtonStyle().disabled(isReading)
+                ReadingInlineError(errorMessage)
                 Text("支持 HTTP(S) 链接、Legado 导入深链和 JSON 内容。识别后进入导入流程。")
                     .font(.footnote).foregroundStyle(.secondary)
                 if values.count > 1 {
@@ -61,9 +62,6 @@ struct QRCodeImportView: View {
                 }
                 cameraMessage = cameraAuthorized ? "当前设备不支持实时扫描，请从照片选择二维码。" : "未获得相机权限，仍可从照片选择二维码。"
             }
-            .alert("识别失败", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-                Button("好", role: .cancel) {}
-            } message: { Text(errorMessage ?? "") }
         }
     }
 
@@ -79,6 +77,7 @@ struct QRCodeImportView: View {
 
     private func readPhoto(_ data: Data) {
         Task {
+            errorMessage = nil
             isReading = true
             defer { isReading = false }
             do {

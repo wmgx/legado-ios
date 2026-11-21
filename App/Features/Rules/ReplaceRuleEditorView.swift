@@ -36,7 +36,10 @@ struct ReplaceRuleEditorView: View {
             VStack(spacing: 0) {
                 Picker("模式", selection: $mode) { Text("编辑规则").tag(0); Text("测试规则").tag(1) }
                     .pickerStyle(.segmented).padding()
-                Form { if mode == 0 { configuration } else { testForm } }
+                Form {
+                    if mode == 0 { configuration } else { testForm }
+                    ReadingInlineError(errorMessage)
+                }
             }
             .navigationTitle(rule.name.isEmpty ? "净化规则" : rule.name)
             .navigationBarTitleDisplayMode(.inline)
@@ -75,9 +78,6 @@ struct ReplaceRuleEditorView: View {
                     }.disabled(isSaving || isTesting)
                 }
             }
-            .alert("规则提示", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-                Button("好", role: .cancel) {}
-            } message: { Text(errorMessage ?? "") }
             .confirmationDialog("放弃未保存的修改？", isPresented: $showsDiscard, titleVisibility: .visible) {
                 Button("放弃修改", role: .destructive) { dismiss() }
             }
