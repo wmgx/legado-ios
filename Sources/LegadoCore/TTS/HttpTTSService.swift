@@ -53,7 +53,21 @@ public struct HttpTTSVoice: Codable, Hashable, Identifiable, Sendable {
     public let name: String
     public let language: String?
     public let gender: String?
+    public let displayName: String?
     public var id: String { name }
+
+    public static let knownChineseLabels = [
+        "zh-CN-YunxiNeural": "云希 · 男声", "zh-CN-XiaoxiaoNeural": "晓晓 · 女声",
+        "zh-CN-XiaoyiNeural": "晓伊 · 女声", "zh-CN-YunjianNeural": "云健 · 男声",
+        "zh-CN-YunxiaNeural": "云夏 · 男声", "zh-CN-YunyangNeural": "云扬 · 男声"
+    ]
+
+    public var localizedName: String? {
+        if let displayName, displayName.range(of: #"\p{Han}"#, options: .regularExpression) != nil {
+            return displayName
+        }
+        return Self.knownChineseLabels[id]?.components(separatedBy: " · ").first
+    }
 }
 
 public struct HttpTTSAudioStream: Sendable {
@@ -476,6 +490,12 @@ public struct HttpTTSImportResult: Sendable {
 }
 
 public extension HttpTTS {
+    func voiceDisplayName(voice: String?, voices: [HttpTTSVoice]? = nil) -> String {
+        guard name.range(of: #"[（(][^）)]*[）)]"#, options: .regularExpression) == nil,
+              let voice, let localized = voices?.first(where: { $0.id == voice })?.localizedName else { return name }
+        return "\(localized) · \(name)"
+    }
+
     static func decodeImport(_ data: Data) throws -> [HttpTTS] { try inspectImport(data).engines }
 
     static func inspectImport(_ data: Data) throws -> HttpTTSImportResult {

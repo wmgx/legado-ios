@@ -502,8 +502,8 @@ final class LiveReadingFlowUITests: XCTestCase {
         speech.tap()
         XCTAssertTrue(app.navigationBars["朗读设置"].waitForExistence(timeout: 10))
         attach("review-\(theme)-speech")
-        app.buttons["声音与服务"].tap()
-        XCTAssertTrue(app.navigationBars["声音与服务"].waitForExistence(timeout: 10))
+        app.buttons["管理朗读服务"].tap()
+        XCTAssertTrue(app.navigationBars["朗读服务"].waitForExistence(timeout: 10))
         attach("review-\(theme)-engines")
         app.buttons["返回"].tap()
         XCTAssertTrue(app.navigationBars["朗读设置"].waitForExistence(timeout: 5))
@@ -674,13 +674,13 @@ final class LiveReadingFlowUITests: XCTestCase {
             app.terminate()
             app.launchArguments = ["-uiDemoTab", "settings", "-themeMode", theme]
             app.launch()
-            app.buttons["profile.waveform"].tap(); app.buttons["声音与服务"].tap()
+            app.buttons["profile.waveform"].tap(); app.buttons["管理朗读服务"].tap()
             let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "speech.configure.", "Home TTS")).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 10))
             XCTAssertFalse(app.buttons["选择"].exists)
             let search = app.textFields["搜索声音或服务"]
             XCTAssertTrue(search.waitForExistence(timeout: 5))
-            XCTAssertGreaterThanOrEqual(search.frame.minY, app.navigationBars["声音与服务"].frame.maxY)
+            XCTAssertGreaterThanOrEqual(search.frame.minY, app.navigationBars["朗读服务"].frame.maxY)
             search.tap(); search.typeText("Home")
             XCTAssertFalse(app.buttons["取消"].exists)
             attach("guide-\(theme)-engines-search")
@@ -733,22 +733,18 @@ final class LiveReadingFlowUITests: XCTestCase {
             attach("guide-\(theme)-speech-template-preview")
             if app.staticTexts["speech.templatePlaying"].exists { preview.tap() }
             app.navigationBars["服务请求"].buttons["取消"].tap()
-            XCTAssertTrue(app.navigationBars["声音与服务"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.navigationBars["朗读服务"].waitForExistence(timeout: 10))
             return
         }
         showReaderMenu(); app.buttons["朗读"].tap()
         XCTAssertTrue(app.buttons["朗读设置"].waitForExistence(timeout: 10))
         app.buttons["朗读设置"].tap()
-        let configure = app.buttons["声音与连接"]
-        if !configure.waitForExistence(timeout: 5) {
-            // 本书尚未选用兼容接口声音时，先在"本书声音"中选择已配置的自定义 TTS。
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "本书声音")).firstMatch.tap()
-            let option = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@ OR label CONTAINS %@",
-                                                          "Home TTS", "自定义", "自建 TTS")).firstMatch
-            XCTAssertTrue(option.waitForExistence(timeout: 5), "需要先在模拟器中配置一个兼容接口的自定义 TTS")
-            option.tap()
-        }
-        XCTAssertTrue(configure.waitForExistence(timeout: 10)); configure.tap()
+        app.buttons["管理朗读服务"].tap()
+        let configure = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND (label CONTAINS %@ OR label CONTAINS %@ OR label CONTAINS %@)",
+            "speech.configure.", "Home TTS", "自定义", "自建 TTS")).firstMatch
+        XCTAssertTrue(configure.waitForExistence(timeout: 10), "需要先在模拟器中配置一个兼容接口的自定义 TTS")
+        configure.tap()
         let address = app.textFields["speech.serviceAddress"]
         XCTAssertTrue(address.waitForExistence(timeout: 10))
         app.buttons["清空服务地址"].tap()
@@ -765,7 +761,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         preview.tap()
         app.buttons["speech.serviceVoice"].tap(); app.buttons["云希 · 男声"].tap()
         app.navigationBars["声音与连接"].buttons["保存"].tap()
-        XCTAssertTrue(app.navigationBars["朗读设置"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["朗读服务"].waitForExistence(timeout: 10))
         configure.tap()
         let key = app.secureTextFields["speech.serviceKey"]
         XCTAssertTrue(key.waitForExistence(timeout: 10)); key.tap(); key.typeText("invalid")
@@ -775,16 +771,14 @@ final class LiveReadingFlowUITests: XCTestCase {
         attach("custom-service-\(theme)-invalid-key")
         app.navigationBars["声音与连接"].buttons["取消"].tap()
         app.buttons["放弃修改"].tap()
-        XCTAssertTrue(app.navigationBars["朗读设置"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["朗读服务"].waitForExistence(timeout: 5))
         waitUntil("Service configuration dismissed", timeout: 5) { !address.exists && configure.isHittable }
         configure.tap()
         XCTAssertTrue(address.waitForExistence(timeout: 10))
         app.buttons["speech.serviceConnect"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "speech.serviceConnection").firstMatch.waitForExistence(timeout: 60))
         app.navigationBars["声音与连接"].buttons["取消"].tap()
-        app.buttons["声音与服务"].tap()
-        let service = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "speech.configure.")).firstMatch
-        XCTAssertTrue(service.waitForExistence(timeout: 10)); service.tap()
+        XCTAssertTrue(configure.waitForExistence(timeout: 10)); configure.tap()
         XCTAssertTrue(app.navigationBars["声音与连接"].waitForExistence(timeout: 10))
         let advanced = app.buttons["高级规则"]
         // 只“可点”不够：贴着底部时会点到 Home 指示条，滑到离底部有余量再点。
@@ -820,7 +814,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["朗读设置"].waitForExistence(timeout: 10))
         app.buttons["朗读设置"].tap()
         XCTAssertGreaterThan((app.textFields["speech.previewText"].value as? String ?? "").count, 20)
-        app.buttons["声音与服务"].tap()
+        app.buttons["管理朗读服务"].tap()
         app.buttons["speech.more"].tap()
         app.buttons["清除朗读缓存"].tap()
         let search = app.textFields["搜索声音或服务"]
@@ -881,13 +875,13 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.buttons["朗读设置"].tap()
         let sample = app.textFields["speech.previewText"].value as? String ?? ""
         XCTAssertGreaterThan(sample.count, 20)
-        let manage = app.buttons["声音与服务"]
+        let manage = app.buttons["管理朗读服务"]
         for _ in 0..<5 {
             if manage.exists && manage.frame.height > 0 && manage.frame.maxY < app.frame.maxY - 80 && manage.frame.minY > 100 { break }
             app.swipeUp()
         }
         manage.tap()
-        XCTAssertTrue(app.navigationBars["声音与服务"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["朗读服务"].waitForExistence(timeout: 10))
         let id = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]])?.first?["id"] as? Int64)
         let preview = app.buttons["speech.preview.\(id)"]
         XCTAssertTrue(preview.waitForExistence(timeout: 10))
@@ -1056,12 +1050,12 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.buttons["朗读"].tap()
         XCTAssertTrue(app.buttons["朗读设置"].waitForExistence(timeout: 10))
         app.buttons["朗读设置"].tap()
-        XCTAssertTrue(app.buttons["声音与服务"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["管理朗读服务"].waitForExistence(timeout: 10))
         app.terminate()
         app.launchArguments = ["-uiDemoTab", "settings", "-themeMode", "1"]
         app.launch()
         app.buttons["朗读设置"].tap()
-        let engines = app.buttons["声音与服务"]
+        let engines = app.buttons["管理朗读服务"]
         for _ in 0..<6 {
             if engines.exists && engines.isHittable { break }
             app.swipeUp()
@@ -1140,7 +1134,7 @@ final class LiveReadingFlowUITests: XCTestCase {
                 if action == "手动编辑规则" { app.segmentedControls.buttons["JSON"].tap(); attach("guide-\(theme)-source-json") }
                 tap("取消")
             }
-            openProfile(); tap("profile.waveform"); tap("声音与服务"); tap("添加服务"); tap("链接或 JSON")
+            openProfile(); tap("profile.waveform"); tap("管理朗读服务"); tap("添加服务"); tap("链接或 JSON")
             page("导入朗读引擎", "speech-import"); tap("取消")
             for (action, title, name) in [("自定义朗读服务", "服务请求", "speech-template"), ("手动编辑规则", "新建在线朗读引擎", "speech-editor")] {
                 tap("添加服务"); tap(action); page(title, name); tap("取消")
@@ -1210,7 +1204,7 @@ final class LiveReadingFlowUITests: XCTestCase {
             tap("运行端到端调试"); page("书源调试", "source-debug")
             openProfile(); tap("profile.waveform"); page("朗读设置", "speech")
             tap("更多播放设置"); page("播放设置", "speech-playback"); back()
-            tap("声音与服务"); page("声音与服务", "engines")
+            tap("管理朗读服务"); page("朗读服务", "engines")
             for (action, title, name) in [("自定义朗读服务", "服务请求", "speech-template"),
                                           ("链接或 JSON", "导入朗读引擎", "speech-import"),
                                           ("手动编辑规则", "新建在线朗读引擎", "speech-editor")] {

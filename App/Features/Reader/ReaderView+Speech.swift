@@ -598,7 +598,8 @@ extension ReaderView {
         let proposed = min(max(readerPosition, 0), max(content.length - 1, 0))
         let start = content.length > 0 ? content.rangeOfComposedCharacterSequence(at: proposed).location : 0
         return SpeechSettingsView(bookName: book.name, bookEngine: bookTTSEngineBinding,
-                                  sampleText: String(content.substring(from: start).prefix(160)))
+                                  sampleText: String(content.substring(from: start).prefix(160)),
+                                  chapterPreviewText: String(model.content.prefix(30)))
             .onAppear { if speech.isSpeaking { handleTapAction(13) } }
             .onDisappear { Task { await loadHTTPEngines() } }
     }
