@@ -1,10 +1,14 @@
 import Foundation
+import OSLog
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 #if SWIFT_PACKAGE
 import LegadoCore
 #endif
 
-final class LocalBookImportFile: @unchecked Sendable {
+final class LocalBookImportFile: Identifiable, @unchecked Sendable {
     let url: URL
     private let hasSecurityScope: Bool
 
@@ -15,6 +19,29 @@ final class LocalBookImportFile: @unchecked Sendable {
 
     deinit {
         if hasSecurityScope { url.stopAccessingSecurityScopedResource() }
+    }
+}
+
+@MainActor
+final class ImportBackgroundTask {
+    #if canImport(UIKit)
+    private var id = UIBackgroundTaskIdentifier.invalid
+    #endif
+
+    init() {
+        #if canImport(UIKit)
+        id = UIApplication.shared.beginBackgroundTask(withName: "legado-import") { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+        #endif
+    }
+
+    func end() {
+        #if canImport(UIKit)
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+        #endif
     }
 }
 
@@ -38,6 +65,7 @@ final class BookLibraryModel: ObservableObject {
     @Published private(set) var groups: [BookGroup] = []
     @Published private(set) var errorMessage: String?
     @Published private(set) var updateMessage: String?
+    private(set) var updateHadFailures = false
     @Published private(set) var isCheckingUpdates = false
 
     private let repository: any BookRepository
@@ -57,6 +85,7 @@ final class BookLibraryModel: ObservableObject {
     private var groupSaveGeneration = 0
     private var persistedGroups: [BookGroup] = []
     private var deletingGroupIDs: Set<Int64> = []
+    private var checkedLocalImports = false
 
     init(
         repository: any BookRepository,
@@ -112,7 +141,18 @@ final class BookLibraryModel: ObservableObject {
         do {
             async let storedBooks = repository.load()
             async let storedGroups = groupRepository.load()
-            books = try await storedBooks
+            let loaded = try await storedBooks
+            if !checkedLocalImports {
+                checkedLocalImports = true
+                do {
+                    try await localFiles.recoverImports(referencedBy: Set(loaded.map(\.bookUrl)))
+                } catch {
+                    checkedLocalImports = false
+                    Logger(subsystem: "com.epiboly.legado", category: "local-import")
+                        .error("Could not recover interrupted local book imports")
+                }
+            }
+            books = loaded
             persistedBooks = books
             await normalizeStoredAuthors()
             groups = try await storedGroups
@@ -208,8 +248,14 @@ final class BookLibraryModel: ObservableObject {
     }
 
     @discardableResult
-    func replace(oldBookURL: String, with book: Book, preservesSourceData: Bool = false) async -> Bool {
+    func replace(oldBookURL: String, with book: Book, preservesSourceData: Bool = false, chapters: [BookChapter]? = nil) async -> Bool {
         guard let oldBook = books.first(where: { $0.bookUrl == oldBookURL }) else {
+            if let chapters {
+                if let existing = books.first(where: { Self.isSameBook($0, book) }) {
+                    return await replace(oldBookURL: existing.bookUrl, with: book, preservesSourceData: preservesSourceData, chapters: chapters)
+                }
+                return await persist(books + [book], directory: (book.bookUrl, chapters))
+            }
             await addOrUpdate(book)
             return contains(book) && errorMessage == nil
         }
@@ -229,7 +275,7 @@ final class BookLibraryModel: ObservableObject {
         guard let index = updated.firstIndex(where: { $0.bookUrl == oldBookURL }) else { return false }
         updated[index] = book
         let removed = duplicateURLs.union([oldBookURL]).subtracting([book.bookUrl])
-        guard await persist(updated) else { return false }
+        guard await persist(updated, directory: chapters.map { (book.bookUrl, $0) }) else { return false }
         if !removed.isEmpty { await cleanupRemovedBooks(removed, preservesSourceData: preservesSourceData) }
         return true
     }
@@ -296,28 +342,6 @@ final class BookLibraryModel: ObservableObject {
             }
         }
         if updated != books { await persist(updated) }
-    }
-
-    func applyBackupShelf(books restored: [Book]?, groups restoredGroups: [BookGroup]?) async {
-        if let restored {
-            let pending = pendingProgress
-            guard await persist(restored) else { return }
-            for (url, progress) in pending where pendingProgress[url] == progress {
-                pendingProgress[url] = nil
-            }
-            persistPendingProgress()
-        }
-        if let restoredGroups { _ = await persistGroups(restoredGroups) }
-    }
-
-    func applySyncedGroups(_ values: [BookGroup]) async {
-        let sorted = values.sorted { $0.order == $1.order ? $0.id < $1.id : $0.order < $1.order }
-        if groups != sorted { await persistGroups(sorted) }
-    }
-
-    func removeSyncedBooks(_ urls: Set<String>) async {
-        // Removing a remote shelf entry leaves its local file available for reimport.
-        if !urls.isEmpty { await persist(books.filter { !urls.contains($0.bookUrl) }) }
     }
 
     func importSyncedBook(from url: URL, metadata: Book, replacing oldURL: String? = nil) async throws {
@@ -392,12 +416,13 @@ final class BookLibraryModel: ObservableObject {
         }
 
         guard reportsResult else { return }
+        updateHadFailures = failed > 0
         if checked == 0 && failed == 0 {
             updateMessage = "书架里暂时没有可更新的网络书籍。"
         } else if failed > 0 {
             updateMessage = "已检查 \(checked) 本，发现 \(added) 个新章节；另有 \(failed) 本因书源不可用或解析失败未更新。"
         } else {
-            updateMessage = added > 0 ? "更新完成，共发现 \(added) 个新章节。" : "更新完成，已是最新目录。"
+            updateMessage = added > 0 ? "更新完成，共发现 \(added) 个新章节。" : "已检查 \(checked) 本，目录均为最新。"
         }
     }
 
@@ -472,6 +497,18 @@ final class BookLibraryModel: ObservableObject {
               let stored = groups.first(where: { $0.id == group.id }) else { return }
         deletingGroupIDs.insert(group.id)
         defer { deletingGroupIDs.remove(group.id) }
+        if let sqlite = groupRepository as? SQLiteBookGroupRepository {
+            _ = await bookSaveTask?.value
+            _ = await groupSaveTask?.value
+            do {
+                try await sqlite.deleteGroupAndMemberships(group.id)
+                await load()
+                errorMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            return
+        }
         guard await persistGroups(groups.filter { $0.id != group.id }) else { return }
         var updated = books
         for index in updated.indices { updated[index].group &= ~group.groupId }
@@ -524,18 +561,23 @@ final class BookLibraryModel: ObservableObject {
 
     func importPickedLocalFiles(_ files: [LocalBookImportFile]) async {
         // Keep the picker grants alive through the review and asynchronous copy.
-        defer { withExtendedLifetime(files) {} }
+        let background = ImportBackgroundTask()
+        defer {
+            background.end()
+            withExtendedLifetime(files) {}
+        }
         var failures: [String] = []
         for file in files {
             let url = file.url
             do {
-                let stored = try await localFiles.importFile(from: url)
+                let file = try await localFiles.stageImport(from: url)
                 do {
-                    try await addLocalFile(at: stored)
+                    let book = try await Task.detached { [localService] in
+                        try localService.openFile(at: file.staged).book
+                    }.value
+                    _ = try await saveLocalBook(book, staged: file)
                 } catch {
-                    if let staged = try? await localFiles.stageRemoval(stored) {
-                        try? await localFiles.finishRemoval(staged)
-                    }
+                    try? await localFiles.finishImport(file, keepingBook: false)
                     throw error
                 }
             } catch {
@@ -552,6 +594,36 @@ final class BookLibraryModel: ObservableObject {
         guard await persist(books + [report.book]) else {
             throw LocalFileError.saveFailed(errorMessage ?? "无法写入数据库")
         }
+    }
+
+    func saveLocalBook(_ proposed: Book, staged: StagedLocalFile?) async throws -> Book {
+        var book = proposed
+        if let staged {
+            book.bookUrl = staged.original.absoluteString
+            try await localFiles.publishImport(staged)
+            #if DEBUG
+            await Task.detached { LegadoDatabase.interruptionCheckpoint("local-import") }.value
+            #endif
+            if !(await persist(books + [book])) {
+                // A queued shelf edit may have included the book after this save started.
+                _ = await bookSaveTask?.value
+                if !persistedBooks.contains(where: { $0.bookUrl == book.bookUrl }) {
+                    try await localFiles.withdrawImport(staged)
+                    throw LocalFileError.saveFailed(errorMessage ?? "无法写入数据库")
+                }
+            }
+            try? await localFiles.finishImport(staged, keepingBook: true)
+        } else {
+            guard let index = books.firstIndex(where: { $0.bookUrl == book.bookUrl }) else {
+                throw LocalFileError.missingFile
+            }
+            var updated = books
+            updated[index] = book
+            guard await persist(updated) else {
+                throw LocalFileError.saveFailed(errorMessage ?? "无法写入数据库")
+            }
+        }
+        return book
     }
 
     func renameLocalFile(at url: URL, to name: String) async throws {
@@ -596,22 +668,34 @@ final class BookLibraryModel: ObservableObject {
 
     func clearError() { errorMessage = nil }
 
+    func reloadAfterShelfRestore(resetPendingProgress: Bool) async {
+        if resetPendingProgress { pendingProgress = [:] }
+        await load()
+    }
+
     func clearUpdateMessage() { updateMessage = nil }
 
     func reportError(_ error: Error) { errorMessage = error.localizedDescription }
 
     @discardableResult
-    private func persist(_ updated: [Book]) async -> Bool {
+    private func persist(_ updated: [Book], directory: (bookURL: String, chapters: [BookChapter])? = nil) async -> Bool {
         // Publish before suspending so the next mutation sees the latest
         // shelf. Serialize disk writes to keep their order identical to it.
         books = updated
         bookSaveGeneration &+= 1
         let generation = bookSaveGeneration
         let previousSave = bookSaveTask
-        let save = Task { @MainActor [weak self, repository] in
+        let save = Task { @MainActor [weak self, repository, chapterRepository] in
             _ = await previousSave?.value
             do {
-                try await repository.save(updated)
+                if let directory, let sqlite = repository as? SQLiteBookRepository {
+                    try await sqlite.save(updated, chapters: directory.chapters, bookURL: directory.bookURL)
+                } else {
+                    if let directory {
+                        try await chapterRepository.save(directory.chapters, bookURL: directory.bookURL)
+                    }
+                    try await repository.save(updated)
+                }
                 self?.persistedBooks = updated
                 if self?.bookSaveGeneration == generation { self?.errorMessage = nil }
                 return true

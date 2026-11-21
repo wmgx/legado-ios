@@ -37,6 +37,31 @@ struct LocalFileManagementTests {
         #expect(try Data(contentsOf: imported) == Data(inputs[0].1.utf8))
     }
 
+    @Test func startupKeepsCommittedImportsAndRemovesUnreferencedImportFiles() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appendingPathComponent("managed")
+        let files = LocalFileService(directory: directory)
+        let first = root.appendingPathComponent("已完成.txt")
+        let second = root.appendingPathComponent("未完成.txt")
+        try Data("已完成".utf8).write(to: first)
+        try Data("未完成".utf8).write(to: second)
+        let committed = try await files.stageImport(from: first)
+        try await files.publishImport(committed)
+        let interrupted = try await files.stageImport(from: second)
+        try await files.publishImport(interrupted)
+        let shelf = Book(bookUrl: committed.original.absoluteString, name: "已完成", origin: "local")
+
+        let model = BookLibraryModel(repository: InMemoryBookRepository(books: [shelf]), localDirectory: directory)
+        await model.load()
+
+        #expect(model.books == [shelf])
+        let retainedNames = try await files.list().map { $0.url.lastPathComponent }
+        #expect(retainedNames == [committed.original.lastPathComponent])
+        #expect(!FileManager.default.fileExists(atPath: interrupted.original.path))
+    }
+
     private func fixture(fails: Bool = false) async throws -> (URL, Book, BookLibraryModel) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

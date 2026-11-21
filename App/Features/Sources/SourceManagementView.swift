@@ -3,8 +3,45 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct SourceManagementView: View {
-    @EnvironmentObject private var library: SourceLibraryModel
     @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var showsContent = false
+    @State private var showsActions = false
+    @State private var isSelecting = false
+    @State private var selectedSourceIDs = Set<String>()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if showsContent {
+                SourceManagementContent(
+                    searchText: $query, showsActions: $showsActions,
+                    isSelecting: $isSelecting, selectedSourceIDs: $selectedSourceIDs
+                )
+            } else {
+                ManagementListPlaceholder()
+                    .background(ManagementFirstFrame { showsContent = true })
+            }
+        }
+        .background(ReadingTheme.groupedCanvas)
+        .navigationTitle(isSelecting ? "已选 \(selectedSourceIDs.count) 项" : "书源")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .readingTabBarHidden()
+        .readingSearchable(text: $query, prompt: "名称、地址或分组", isReady: showsActions)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if isSelecting {
+                    Button("取消") { isSelecting = false; selectedSourceIDs = [] }
+                } else {
+                    Button { dismiss() } label: { Image(systemName: "chevron.left") }.accessibilityLabel("返回")
+                }
+            }
+        }
+    }
+}
+
+private struct SourceManagementContent: View {
+    @EnvironmentObject private var library: SourceLibraryModel
     @State private var showsImporter = false
     @State private var pickedImportFiles: [SourceImportFile] = []
     @State private var importPickerHasDismissed = true
@@ -22,9 +59,11 @@ struct SourceManagementView: View {
     @State private var exportDocument = ConfigurationJSONDocument(data: Data("[]".utf8))
     @State private var selectedGroup: String?
     @State private var onlyFailed = false
-    @State private var searchText = ""
-    @State private var isSelecting = false
-    @State private var selectedSourceIDs = Set<String>()
+    @Binding var searchText: String
+    @Binding var showsActions: Bool
+    @State private var searchSource: BookSource?
+    @Binding var isSelecting: Bool
+    @Binding var selectedSourceIDs: Set<String>
     @AppStorage("bookSourceSort") private var sortMode = "manual"
     @AppStorage("bookSourceSortDescending") private var sortDescending = false
 
@@ -35,8 +74,9 @@ struct SourceManagementView: View {
         }
     }
 
-    private var filteredSources: [BookSource] {
+    private func filteredSources(from orderedSources: [BookSource]) -> [BookSource] {
         let failed = onlyFailed ? library.failedCheckIDs : []
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return orderedSources.filter { source in
             let matchesGroup: Bool
             if let selectedGroup {
@@ -44,7 +84,6 @@ struct SourceManagementView: View {
             } else {
                 matchesGroup = true
             }
-            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             return matchesGroup && (!onlyFailed || failed.contains(source.id)) && (query.isEmpty
                 || source.bookSourceName.localizedCaseInsensitiveContains(query)
                 || source.bookSourceUrl.localizedCaseInsensitiveContains(query)
@@ -66,9 +105,33 @@ struct SourceManagementView: View {
     }
 
     var body: some View {
+        let orderedSources = orderedSources
+        let filteredSources = filteredSources(from: orderedSources)
         let numbers = duplicateSourceNumbers(orderedSources)
-        Group {
-            if library.sources.isEmpty, !library.isWorking {
+        VStack(spacing: 0) {
+            HStack {
+                Text("分组")
+                    .accessibilityHidden(true)
+                Spacer()
+                if showsActions {
+                    Picker("分组", selection: $selectedGroup) {
+                        Text("全部").tag(String?.none)
+                        Text("未分组").tag(String?.some(""))
+                        ForEach(library.groups, id: \.self) { group in
+                            Text(group).tag(String?.some(group))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                } else {
+                    Text("全部").foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 5)
+            if library.isWorking && library.sources.isEmpty {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if library.sources.isEmpty {
                 ReadingUnavailableView {
                     Label("还没有书源", systemImage: "network")
                 } description: {
@@ -77,6 +140,7 @@ struct SourceManagementView: View {
                     Menu("添加书源") { addSourceActions }
                         .readingProminentButtonStyle()
                 }
+                .background { if !showsActions { ManagementFirstFrame { showsActions = true } } }
             } else {
                 List {
                     SourceCheckSection(onlyFailed: $onlyFailed) { ids in
@@ -84,54 +148,17 @@ struct SourceManagementView: View {
                         confirmsDelete = true
                     }
                     Section {
-                        Picker("分组", selection: $selectedGroup) {
-                            Text("全部").tag(String?.none)
-                            Text("未分组").tag(String?.some(""))
-                            ForEach(library.groups, id: \.self) { group in
-                                Text(group).tag(String?.some(group))
-                            }
-                        }
-                    }
-                    Section {
                         ForEach(filteredSources) { source in
-                            if isSelecting {
-                                Button {
+                            SourceManagementRow(
+                                source: source, number: numbers[source.id],
+                                isSelecting: isSelecting, isSelected: selectedSourceIDs.contains(source.id),
+                                showsActions: showsActions,
+                                select: {
                                     if !selectedSourceIDs.insert(source.id).inserted { selectedSourceIDs.remove(source.id) }
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: selectedSourceIDs.contains(source.id) ? "checkmark.circle.fill" : "circle")
-                                            .font(.title3)
-                                            .foregroundStyle(selectedSourceIDs.contains(source.id) ? ReadingTheme.accent : .secondary)
-                                        SourceRow(source: source, number: numbers[source.id])
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            } else {
-                                NavigationLink {
-                                    SourceDetailView(source: source)
-                                } label: {
-                                    SourceRow(source: source, number: numbers[source.id])
-                                }
-                                .swipeActions(edge: .leading) {
-                                    Button(source.enabled ? "停用" : "启用") { Task { await library.setEnabled(!source.enabled, for: source.id) } }
-                                        .tint(source.enabled ? .orange : .green)
-                                }
-                                .contextMenu {
-                                    Button(source.enabled ? "停用" : "启用") { Task { await library.setEnabled(!source.enabled, for: source.id) } }
-                                    NavigationLink {
-                                        SearchView(fixedSource: source)
-                                    } label: {
-                                        Label("搜索", systemImage: "magnifyingglass")
-                                    }
-                                    Button(source.enabledExplore ? "停用发现" : "启用发现", systemImage: "safari") {
-                                        Task { await library.setExploreEnabled(!source.enabledExplore, for: source.id) }
-                                    }
-                                    Button("删除", systemImage: "trash", role: .destructive) {
-                                        pendingDeletion = [source.id]; confirmsDelete = true
-                                    }
-                                }
-                            }
+                                },
+                                search: { searchSource = source },
+                                remove: { pendingDeletion = [source.id]; confirmsDelete = true }
+                            )
                         }
                         .onDelete { offsets in
                             let ids = Set(offsets.compactMap { filteredSources.indices.contains($0) ? filteredSources[$0].id : nil })
@@ -139,66 +166,19 @@ struct SourceManagementView: View {
                         }
                     } header: {
                         Text("\(filteredSources.count) 个书源")
+                            .background { if !showsActions { ManagementFirstFrame { showsActions = true } } }
                     } footer: {
                         Text("共 \(library.sources.count) 个书源，\(library.sources.filter(\.enabled).count) 个已启用")
                     }
                 }
                 .listStyle(.insetGrouped)
                 .readingScrollContentBackgroundHidden()
-                .background(ReadingTheme.groupedCanvas)
-                .overlay {
-                    if library.isWorking { ProgressView() }
-                }
             }
         }
-        .navigationTitle(isSelecting ? "已选 \(selectedSourceIDs.count) 项" : "书源")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
-        .readingTabBarHidden()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(ReadingTheme.groupedCanvas)
-        .readingSearchable(text: $searchText, prompt: "名称、地址或分组")
-        .readingNavigationDestination(isPresented: $showsSubscriptions) { RuleSubscriptionView() }
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                if isSelecting {
-                    Button("取消") { isSelecting = false; selectedSourceIDs = [] }
-                } else {
-                    Button { dismiss() } label: { Image(systemName: "chevron.left") }.accessibilityLabel("返回")
-                }
-            }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if isSelecting {
-                    Button(selectedSourceIDs.isSuperset(of: Set(filteredSources.map(\.id))) ? "取消全选" : "全选") {
-                        let visible = Set(filteredSources.map(\.id))
-                        if selectedSourceIDs.isSuperset(of: visible) { selectedSourceIDs.subtract(visible) }
-                        else { selectedSourceIDs.formUnion(visible) }
-                    }
-                } else {
-                    Button("选择") { isSelecting = true }.disabled(library.sources.isEmpty)
-                    Menu("添加书源", systemImage: "plus") { addSourceActions }
-                    Menu("更多", systemImage: "ellipsis.circle") {
-                        Button("检测书源", systemImage: "stethoscope") { library.startCheck(service: .init()) }
-                            .disabled(library.checkTask != nil || !library.sources.contains(where: \.enabled))
-                        Button("测试当前列表", systemImage: "checkmark.circle") { testSourceIDs = Set(filteredSources.map(\.id)); showsBatchTest = true }
-                        Menu("排序", systemImage: "arrow.up.arrow.down") {
-                            Toggle("倒序", isOn: $sortDescending)
-                            Picker("排序方式", selection: $sortMode) {
-                                Text("手动排序").tag("manual")
-                                Text("自动排序").tag("weight")
-                                Text("按名称").tag("name")
-                                Text("按网址").tag("url")
-                                Text("按更新时间").tag("update")
-                                Text("按响应时间").tag("respond")
-                                Text("按启用状态").tag("enabled")
-                            }
-                        }
-                        // Menu 内的 NavigationLink 不可靠，改为按钮触发导航。
-                        Button("规则订阅", systemImage: "arrow.triangle.2.circlepath") { showsSubscriptions = true }
-                        Button("管理分组", systemImage: "folder") { showsGroupManager = true }
-                        Button("导出全部书源", systemImage: "square.and.arrow.up") { exportSources(library.sources) }
-                    }
-                }
-            }
+        .overlay {
+            if library.isWorking && !library.sources.isEmpty { ProgressView() }
         }
         .safeAreaInset(edge: .bottom) {
             if isSelecting {
@@ -223,50 +203,99 @@ struct SourceManagementView: View {
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 20).frame(minHeight: 54)
                 .background(.ultraThinMaterial)
+                .background(Toast.BottomBar())
             }
         }
-        .alert(pendingDeletion.count == 1 ? "删除这个书源？" : "删除所选书源？", isPresented: $confirmsDelete) {
-            Button("取消", role: .cancel) {}
-            Button("删除 \(pendingDeletion.count) 个书源", role: .destructive) {
-                let ids = pendingDeletion
-                Task { await library.remove(sourceIDs: ids); if library.notice?.kind != .error { selectedSourceIDs.subtract(ids) } }
+        .background {
+            if showsActions { managementActions(for: filteredSources) }
+        }
+    }
+
+    private func managementActions(for filteredSources: [BookSource]) -> some View {
+        Color.clear
+            .readingNavigationDestination(isPresented: Binding(
+                get: { searchSource != nil }, set: { if !$0 { searchSource = nil } }
+            )) {
+                if let searchSource { SearchView(fixedSource: searchSource) }
             }
-        } message: { Text("将移除书源配置，书架中的书籍与已下载、缓存正文会保留。手动编辑的规则需重新导入才能恢复。") }
-        .fullScreenCover(isPresented: $showsBatchTest) {
-            ReadingNavigationStack {
-                SourceBatchTestView(sourceIDs: testSourceIDs).environmentObject(library)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { showsBatchTest = false } } }
+            .readingNavigationDestination(isPresented: $showsSubscriptions) { RuleSubscriptionView() }
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if isSelecting {
+                        Button(selectedSourceIDs.isSuperset(of: Set(filteredSources.map(\.id))) ? "取消全选" : "全选") {
+                            let visible = Set(filteredSources.map(\.id))
+                            if selectedSourceIDs.isSuperset(of: visible) { selectedSourceIDs.subtract(visible) }
+                            else { selectedSourceIDs.formUnion(visible) }
+                        }
+                    } else {
+                        Button("选择") { isSelecting = true }.disabled(library.sources.isEmpty)
+                        Menu("添加书源", systemImage: "plus") { addSourceActions }
+                        Menu("更多", systemImage: "ellipsis.circle") {
+                            Button("检测书源", systemImage: "stethoscope") { library.startCheck(service: .init()) }
+                                .disabled(library.checkTask != nil || !library.sources.contains(where: \.enabled))
+                            Button("测试当前列表", systemImage: "checkmark.circle") { testSourceIDs = Set(filteredSources.map(\.id)); showsBatchTest = true }
+                            Menu("排序", systemImage: "arrow.up.arrow.down") {
+                                Toggle("倒序", isOn: $sortDescending)
+                                Picker("排序方式", selection: $sortMode) {
+                                    Text("手动排序").tag("manual")
+                                    Text("自动排序").tag("weight")
+                                    Text("按名称").tag("name")
+                                    Text("按网址").tag("url")
+                                    Text("按更新时间").tag("update")
+                                    Text("按响应时间").tag("respond")
+                                    Text("按启用状态").tag("enabled")
+                                }
+                            }
+                            // Menu 内的 NavigationLink 不可靠，改为按钮触发导航。
+                            Button("规则订阅", systemImage: "arrow.triangle.2.circlepath") { showsSubscriptions = true }
+                            Button("管理分组", systemImage: "folder") { showsGroupManager = true }
+                            Button("导出全部书源", systemImage: "square.and.arrow.up") { exportSources(library.sources) }
+                        }
+                    }
+                }
             }
-        }
-        .fileExporter(isPresented: $exportsFile, document: exportDocument, contentType: .json, defaultFilename: "bookSources") { result in
-            if case .failure(let error) = result { library.notice = .init(kind: .error, title: "导出失败", detail: error.localizedDescription) }
-        }
-        .fullScreenCover(isPresented: $showsNewSource) { SourceEditorView().environmentObject(library) }
-        .sheet(isPresented: $showsQRImporter) {
-            QRCodeImportView { value in Task { await library.previewInput(value) } }
-        }
-        .sheet(isPresented: $showsTextImporter) {
-            SourceTextImportView()
-                .environmentObject(library)
-        }
-        .sheet(isPresented: $showsGroupManager) {
-            SourceGroupManagerView().environmentObject(library)
-        }
-        .readingSelectionSheet(isPresented: $showsBatchGroups) {
-            SourceBatchGroupView(sourceIDs: selectedSourceIDs).environmentObject(library)
-        }
-        .fullScreenCover(isPresented: $showsImporter, onDismiss: {
-            importPickerHasDismissed = true
-            previewPickedFilesWhenReady()
-        }) {
-            SourceFileImportPicker { files in
-                pickedImportFiles = files
-                showsImporter = false
+            .alert(pendingDeletion.count == 1 ? "删除这个书源？" : "删除所选书源？", isPresented: $confirmsDelete) {
+                Button("取消", role: .cancel) {}
+                Button("删除 \(pendingDeletion.count) 个书源", role: .destructive) {
+                    let ids = pendingDeletion
+                    Task { await library.remove(sourceIDs: ids); if library.notice?.kind != .error { selectedSourceIDs.subtract(ids) } }
+                }
+            } message: { Text("将移除书源配置，书架中的书籍与已下载、缓存正文会保留。手动编辑的规则需重新导入才能恢复。") }
+            .fullScreenCover(isPresented: $showsBatchTest) {
+                ReadingNavigationStack {
+                    SourceBatchTestView(sourceIDs: testSourceIDs).environmentObject(library)
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { showsBatchTest = false } } }
+                }
+            }
+            .fileExporter(isPresented: $exportsFile, document: exportDocument, contentType: .json, defaultFilename: "bookSources") { result in
+                if case .failure(let error) = result { library.notice = .init(kind: .error, title: "导出失败", detail: error.localizedDescription) }
+            }
+            .fullScreenCover(isPresented: $showsNewSource) { SourceEditorView().environmentObject(library) }
+            .sheet(isPresented: $showsQRImporter) {
+                QRCodeImportView { value in Task { await library.previewInput(value) } }
+            }
+            .sheet(isPresented: $showsTextImporter) {
+                SourceTextImportView()
+                    .environmentObject(library)
+            }
+            .sheet(isPresented: $showsGroupManager) {
+                SourceGroupManagerView().environmentObject(library)
+            }
+            .readingSelectionSheet(isPresented: $showsBatchGroups) {
+                SourceBatchGroupView(sourceIDs: selectedSourceIDs).environmentObject(library)
+            }
+            .fullScreenCover(isPresented: $showsImporter, onDismiss: {
+                importPickerHasDismissed = true
                 previewPickedFilesWhenReady()
-            } onCancel: {
-                showsImporter = false
+            }) {
+                SourceFileImportPicker { files in
+                    pickedImportFiles = files
+                    showsImporter = false
+                    previewPickedFilesWhenReady()
+                } onCancel: {
+                    showsImporter = false
+                }
             }
-        }
     }
 
     private func exportSources(_ sources: [BookSource]) {
@@ -300,6 +329,61 @@ struct SourceManagementView: View {
         let files = pickedImportFiles
         pickedImportFiles = []
         Task { await library.previewPickedFiles(files) }
+    }
+}
+
+private struct SourceManagementRow: View {
+    @EnvironmentObject private var library: SourceLibraryModel
+    let source: BookSource
+    let number: Int?
+    let isSelecting: Bool
+    let isSelected: Bool
+    let showsActions: Bool
+    let select: () -> Void
+    let search: () -> Void
+    let remove: () -> Void
+
+    var body: some View {
+        ZStack {
+            if isSelecting {
+                Button(action: select) {
+                    HStack(spacing: 10) {
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(isSelected ? ReadingTheme.accent : .secondary)
+                        SourceRow(source: source, number: number)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                NavigationLink {
+                    SourceDetailView(source: source)
+                } label: {
+                    SourceRow(source: source, number: number)
+                }
+                .contextMenu {
+                    if showsActions {
+                        Button(source.enabled ? "停用" : "启用", action: toggleEnabled)
+                        Button("搜索", systemImage: "magnifyingglass", action: search)
+                        Button(source.enabledExplore ? "停用发现" : "启用发现", systemImage: "safari") {
+                            Task { await library.setExploreEnabled(!source.enabledExplore, for: source.id) }
+                        }
+                        Button("删除", systemImage: "trash", role: .destructive, action: remove)
+                    }
+                }
+            }
+        }
+        .swipeActions(edge: .leading) {
+            if showsActions && !isSelecting {
+                Button(source.enabled ? "停用" : "启用", action: toggleEnabled)
+                    .tint(source.enabled ? .orange : .green)
+            }
+        }
+    }
+
+    private func toggleEnabled() {
+        Task { await library.setEnabled(!source.enabled, for: source.id) }
     }
 }
 
@@ -618,193 +702,6 @@ private struct SourceDetailView: View {
         .fullScreenCover(isPresented: $showsEditor) {
             SourceEditorView(source: current) { editedSourceID = $0.id }.environmentObject(library)
         }
-    }
-}
-
-struct SourceImportReviewView: View {
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var library: SourceLibraryModel
-    let pending: SourceLibraryModel.PendingImport
-    @State private var selectedIDs: Set<String>
-    @State private var importError: String?
-    @State private var isImporting = false
-    @State private var keepOriginalName = false
-    @State private var keepOriginalGroup = false
-    @State private var keepOriginalEnabled = false
-    @State private var showComments = false
-    @State private var customGroup = ""
-    @State private var addCustomGroup = true
-
-    init(pending: SourceLibraryModel.PendingImport) {
-        self.pending = pending
-        _selectedIDs = State(initialValue: Set(pending.items.filter { $0.existing == nil || $0.state == "更新" }.map(\.id)))
-    }
-
-    var body: some View {
-        ReadingNavigationStack {
-            List {
-                Section {
-                    HStack(spacing: 10) {
-                        importCountCard(
-                            title: "有效",
-                            count: pending.validCount,
-                            color: .green,
-                            systemImage: "checkmark.circle.fill"
-                        )
-                        importCountCard(
-                            title: "失效",
-                            count: pending.invalidCount,
-                            color: .red,
-                            systemImage: "xmark.circle.fill"
-                        )
-                        importCountCard(
-                            title: "总计",
-                            count: pending.totalCount,
-                            color: .secondary,
-                            systemImage: "doc.text.fill"
-                        )
-                    }
-                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
-
-                    Label("仅格式有效的书源可被选择和导入，实际可用性请在导入后测试", systemImage: "checkmark.shield.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
-                if !pending.items.isEmpty {
-                    Section("导入设置") {
-                        HStack {
-                            TextField("自定义分组", text: $customGroup)
-                            Toggle("追加", isOn: $addCustomGroup).labelsHidden()
-                        }
-                        Toggle("保留原名称", isOn: $keepOriginalName)
-                        Toggle("保留原分组", isOn: $keepOriginalGroup)
-                        Toggle("保留原启用状态", isOn: $keepOriginalEnabled)
-                        Toggle("显示书源备注", isOn: $showComments)
-                    }
-                }
-
-                Section("有效书源（\(pending.validCount)）") {
-                    ForEach(pending.items) { item in
-                        Button {
-                            if !selectedIDs.insert(item.id).inserted { selectedIDs.remove(item.id) }
-                        } label: {
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: selectedIDs.contains(item.id) ? "checkmark.square.fill" : "square")
-                                    .foregroundStyle(selectedIDs.contains(item.id) ? ReadingTheme.accent : .secondary)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.source.bookSourceName).foregroundStyle(.primary)
-                                    HStack {
-                                        Text(item.state)
-                                            .font(.caption.bold())
-                                            .foregroundStyle(item.state == "新增" ? .green : item.state == "更新" ? .orange : .secondary)
-                                        Text(item.source.bookSourceUrl)
-                                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                    }
-                                    if showComments, let comment = item.source.bookSourceComment, !comment.isEmpty {
-                                        Text(comment).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if !pending.invalidItems.isEmpty {
-                    Section("失效书源（\(pending.invalidCount)）") {
-                        ForEach(pending.invalidItems) { item in
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.red)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.source.bookSourceName.isEmpty ? "未命名书源" : item.source.bookSourceName)
-                                        .foregroundStyle(.primary)
-                                    if !item.source.bookSourceUrl.isEmpty {
-                                        Text(item.source.bookSourceUrl)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                    Text(item.issues.map(\.message).joined(separator: "；"))
-                                        .font(.caption)
-                                        .foregroundStyle(.red)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("书源导入预检")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") {
-                        library.cancelPendingImport()
-                        dismiss()
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu("选择") {
-                        Button("全选") { selectedIDs = Set(pending.items.map(\.id)) }
-                        Button("取消全选") { selectedIDs.removeAll() }
-                        Button("仅选择新增") {
-                            selectedIDs = Set(pending.items.filter { $0.existing == nil }.map(\.id))
-                        }
-                        Button("仅选择更新") {
-                            selectedIDs = Set(pending.items.filter { $0.existing != nil }.map(\.id))
-                        }
-                    }
-                    .disabled(pending.items.isEmpty)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("导入") {
-                        let ids = selectedIDs
-                        isImporting = true
-                        Task {
-                            await library.commitPendingImport(
-                                selectedIDs: ids,
-                                keepOriginalName: keepOriginalName,
-                                keepOriginalGroup: keepOriginalGroup,
-                                keepOriginalEnabled: keepOriginalEnabled,
-                                customGroup: customGroup.isEmpty ? nil : customGroup,
-                                addCustomGroup: addCustomGroup
-                            )
-                            isImporting = false
-                            if library.pendingImport == nil { dismiss() }
-                            else {
-                                let message = library.notice?.detail ?? "保存失败，请重试"
-                                library.notice = nil
-                                importError = message
-                            }
-                        }
-                    }
-                    .disabled(selectedIDs.isEmpty || isImporting)
-                }
-            }
-        }
-        .interactiveDismissDisabled()
-        .alert("导入保存失败", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
-            Button("好", role: .cancel) {}
-        } message: { Text(importError ?? "") }
-    }
-
-    private func importCountCard(
-        title: String,
-        count: Int,
-        color: Color,
-        systemImage: String
-    ) -> some View {
-        VStack(spacing: 5) {
-            Label(title, systemImage: systemImage)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(color)
-            Text("\(count)")
-                .font(.title2.bold())
-                .foregroundStyle(.primary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 

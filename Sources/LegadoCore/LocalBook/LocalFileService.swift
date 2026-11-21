@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 public struct LocalFileEntry: Identifiable, Sendable, Equatable {
     public let url: URL
@@ -47,6 +48,12 @@ public actor LocalFileService {
     }
 
     public func importFile(from source: URL) throws -> URL {
+        let target = try importTarget(for: source)
+        try FileManager.default.copyItem(at: source, to: target)
+        return target
+    }
+
+    private func importTarget(for source: URL) throws -> URL {
         guard LocalBookService.supports(source) else { throw LocalBookError.unsupportedFormat }
         let values = try source.resourceValues(forKeys: [.isRegularFileKey])
         guard values.isRegularFile == true else { throw LocalFileError.missingFile }
@@ -61,8 +68,70 @@ public actor LocalFileService {
             target = directory.appendingPathComponent("\(stem) (\(suffix)).\(source.pathExtension)")
             suffix += 1
         }
-        try FileManager.default.copyItem(at: source, to: target)
         return target
+    }
+
+    private var imports: URL { directory.appendingPathComponent(".Imports", isDirectory: true) }
+
+    public func stageImport(from source: URL) throws -> StagedLocalFile {
+        let target = try importTarget(for: source)
+        let folder = imports.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let staged = folder.appendingPathComponent(target.lastPathComponent)
+        let marker = folder.appendingPathComponent(".target")
+        let manager = FileManager.default
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        do {
+            try manager.copyItem(at: source, to: staged)
+            try Data(target.lastPathComponent.utf8).write(to: marker, options: .atomic)
+            return StagedLocalFile(original: target, staged: staged)
+        } catch {
+            try? manager.removeItem(at: folder)
+            throw error
+        }
+    }
+
+    public func publishImport(_ file: StagedLocalFile) throws {
+        try FileManager.default.moveItem(at: file.staged, to: file.original)
+    }
+
+    public func withdrawImport(_ file: StagedLocalFile) throws {
+        try FileManager.default.moveItem(at: file.original, to: file.staged)
+    }
+
+    public func finishImport(_ file: StagedLocalFile, keepingBook: Bool) throws {
+        let manager = FileManager.default
+        if !keepingBook, !manager.fileExists(atPath: file.staged.path),
+           manager.fileExists(atPath: file.original.path) {
+            try manager.removeItem(at: file.original)
+        }
+        try manager.removeItem(at: file.staged.deletingLastPathComponent())
+    }
+
+    public func recoverImports(referencedBy shelf: Set<String>) throws {
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: imports.path) else { return }
+        var recovered = 0
+        for folder in try manager.contentsOfDirectory(at: imports, includingPropertiesForKeys: nil) {
+            guard UUID(uuidString: folder.lastPathComponent) != nil else { continue }
+            let marker = folder.appendingPathComponent(".target")
+            if manager.fileExists(atPath: marker.path) {
+                let name = try String(contentsOf: marker, encoding: .utf8)
+                let target = directory.appendingPathComponent(name)
+                guard !name.hasPrefix("."), !name.contains("/"), LocalBookService.supports(target) else {
+                    throw LocalFileError.invalidName
+                }
+                let file = StagedLocalFile(original: target, staged: folder.appendingPathComponent(name))
+                try finishImport(file, keepingBook: shelf.contains(target.absoluteString))
+            } else {
+                try manager.removeItem(at: folder)
+            }
+            recovered += 1
+        }
+        if recovered > 0 {
+            Logger(subsystem: "com.epiboly.legado", category: "local-import")
+                .notice("Recovered \(recovered) interrupted local book imports")
+            DiagnosticLog.shared.record(.warning, category: "数据恢复", message: "已核对 \(recovered) 条中断的本地书导入记录")
+        }
     }
 
     public func restoreBackupFiles(_ files: [URL], overwrite: Bool) throws -> (urls: [String: URL], unchanged: Int) {

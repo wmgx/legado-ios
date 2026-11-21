@@ -8,6 +8,11 @@ final class LocalBookDetailViewModel: ObservableObject {
 
     private let service = LocalBookService.live()
 
+    func replaceChapters(_ chapters: [BookChapter]) {
+        self.chapters = chapters
+        errorMessage = nil
+    }
+
     func load(book: Book) async {
         guard chapters.isEmpty, !isLoading else { return }
         isLoading = true
@@ -25,6 +30,8 @@ struct LocalBookDetailView: View {
     @EnvironmentObject private var library: BookLibraryModel
     @Environment(\.dismiss) private var dismiss
     let book: Book
+    private var currentBook: Book { library.books.first { $0.bookUrl == book.bookUrl } ?? book }
+    @State private var showsRechapter = false
     @StateObject private var model = LocalBookDetailViewModel()
     @State private var showsTableOfContents = false
     @State private var showsRemoveConfirmation = false
@@ -33,18 +40,18 @@ struct LocalBookDetailView: View {
         ScrollView {
             VStack(spacing: 16) {
                 VStack(spacing: 14) {
-                    BookCoverArtwork(title: book.name, author: book.author, remoteURL: book.customCoverUrl ?? book.coverUrl, width: 108, height: 154)
-                    Text(book.name).font(.title2.bold())
-                    if !book.author.isEmpty { Text(book.author).font(.subheadline).foregroundStyle(.secondary) }
+                    BookCoverArtwork(title: currentBook.name, author: currentBook.author, remoteURL: currentBook.customCoverUrl ?? currentBook.coverUrl, width: 108, height: 154)
+                    Text(currentBook.name).font(.title2.bold())
+                    if !currentBook.author.isEmpty { Text(currentBook.author).font(.subheadline).foregroundStyle(.secondary) }
                     HStack {
-                        StatusPill(text: "本地 " + (URL(string: book.bookUrl)?.pathExtension.uppercased() ?? "TXT"), systemImage: "doc.text.fill")
-                        if let charset = book.charset { StatusPill(text: charset, color: ReadingTheme.coral, systemImage: "character") }
+                        StatusPill(text: "本地 " + (URL(string: currentBook.bookUrl)?.pathExtension.uppercased() ?? "TXT"), systemImage: "doc.text.fill")
+                        if let charset = currentBook.charset { StatusPill(text: charset, color: ReadingTheme.coral, systemImage: "character") }
                     }
-                    Text(book.originName).font(.caption).foregroundStyle(.secondary)
+                    Text(currentBook.originName).font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(.top, 12)
 
-                if let intro = book.intro, !intro.isEmpty {
+                if let intro = currentBook.intro, !intro.isEmpty {
                     ReadingCard { Text(intro).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading) }
                 }
                 ReadingCard {
@@ -63,7 +70,7 @@ struct LocalBookDetailView: View {
                             ForEach(model.chapters.prefix(8)) { chapter in
                                 Divider()
                                 NavigationLink {
-                                    ReaderView(book: book, chapters: model.chapters, initialIndex: chapter.index)
+                                    ReaderView(book: currentBook, chapters: model.chapters, initialIndex: chapter.index)
                                 } label: {
                                     HStack(spacing: 12) {
                                         Text(String(format: "%02d", chapter.index + 1))
@@ -89,23 +96,29 @@ struct LocalBookDetailView: View {
             .padding(.horizontal, 16).padding(.bottom, 30)
         }
         .background(ReadingTheme.canvas)
-        .navigationTitle(book.name)
+        .navigationTitle(currentBook.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("全部目录", systemImage: "list.bullet") { showsTableOfContents = true }
+                    if URL(string: currentBook.bookUrl)?.pathExtension.lowercased() == "txt" {
+                        Button("重新分章", systemImage: "list.number") { showsRechapter = true }
+                    }
                     Button("移出书架", systemImage: "trash", role: .destructive) { showsRemoveConfirmation = true }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
-        .task { await model.load(book: book) }
-        .readingNavigationDestination(isPresented: $showsTableOfContents) {
-            LocalBookTableOfContentsView(book: book, chapters: model.chapters)
+        .task { await model.load(book: currentBook) }
+        .sheet(isPresented: $showsRechapter) {
+            TXTChapterPreviewView(existing: currentBook) { _, chapters in model.replaceChapters(chapters) }
         }
-        .confirmationDialog("从书架移除《\(book.name)》？", isPresented: $showsRemoveConfirmation) {
+        .readingNavigationDestination(isPresented: $showsTableOfContents) {
+            LocalBookTableOfContentsView(book: currentBook, chapters: model.chapters)
+        }
+        .confirmationDialog("从书架移除《\(currentBook.name)》？", isPresented: $showsRemoveConfirmation) {
             Button("移出书架", role: .destructive) {
-                Task { await library.remove(bookURL: book.bookUrl); dismiss() }
+                Task { await library.remove(bookURL: currentBook.bookUrl); dismiss() }
             }
             Button("取消", role: .cancel) {}
         }

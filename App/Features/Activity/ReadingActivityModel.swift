@@ -13,6 +13,8 @@ final class ReadingActivityModel: ObservableObject {
     private let repository: any ReadingActivityRepository
     private let service = ReadingActivityService()
     private let deviceID: String
+    private let startupDefaults: UserDefaults?
+    static let lastReadingBookKey = "lastReadingBookURL"
     private var sessions: [String: Date] = [:]
     private var bookmarkSaveTask: Task<Void, Never>?
     private var bookmarkSaveGeneration = 0
@@ -21,9 +23,10 @@ final class ReadingActivityModel: ObservableObject {
     private var recordSaveGeneration = 0
     private var persistedRecords: [ReadRecord] = []
 
-    init(repository: any ReadingActivityRepository, deviceID: String) {
+    init(repository: any ReadingActivityRepository, deviceID: String, startupDefaults: UserDefaults? = nil) {
         self.repository = repository
         self.deviceID = deviceID
+        self.startupDefaults = startupDefaults
     }
 
     static func live() -> ReadingActivityModel {
@@ -45,7 +48,7 @@ final class ReadingActivityModel: ObservableObject {
         } else {
             repository = FileReadingActivityRepository(bookmarksURL: bookmarksURL, recordsURL: recordsURL)
         }
-        return ReadingActivityModel(repository: repository, deviceID: identifier)
+        return ReadingActivityModel(repository: repository, deviceID: identifier, startupDefaults: defaults)
     }
 
     static func demo(bookmarks: [Bookmark] = [], records: [ReadRecord] = []) -> ReadingActivityModel {
@@ -129,6 +132,9 @@ final class ReadingActivityModel: ObservableObject {
 
     func beginReading(_ book: Book, now: Date = Date()) {
         sessions[book.bookUrl] = sessions[book.bookUrl] ?? now
+        if startupDefaults?.string(forKey: Self.lastReadingBookKey) != book.bookUrl {
+            startupDefaults?.set(book.bookUrl, forKey: Self.lastReadingBookKey)
+        }
     }
 
     func checkpoint(_ book: Book, now: Date = Date()) async {

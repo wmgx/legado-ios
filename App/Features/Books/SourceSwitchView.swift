@@ -42,20 +42,20 @@ final class SourceSwitchViewModel: ObservableObject {
         state = candidates.isEmpty ? .empty : .ready
     }
 
-    func select(_ candidate: BookSourceCandidate, sources: [BookSource]) async -> (BookSourceSwitchReport, BookSource)? {
-        guard switchingID == nil, let report = verified[candidate.id],
-              let source = sources.first(where: { $0.bookSourceUrl == candidate.book.origin }) else { return nil }
+    func select(
+        _ candidate: BookSourceCandidate, sources: [BookSource],
+        save: @MainActor (BookSourceSwitchReport, BookSource) async -> Bool
+    ) async -> Bool {
+        guard switchingID == nil, !Task.isCancelled, let report = verified[candidate.id],
+              let source = sources.first(where: { $0.bookSourceUrl == candidate.book.origin }) else { return false }
         switchingID = candidate.id
-        let generation = selectionGeneration
         errorMessage = nil
         defer { switchingID = nil }
-        do { try await service.saveDirectory(for: report) }
-        catch {
-            errorMessage = "换源目录保存失败，已保留当前书源和进度。\(error.localizedDescription)"
-            return nil
+        guard await save(report, source) else {
+            errorMessage = "无法保存换源后的目录和阅读进度，请重试。"
+            return false
         }
-        guard generation == selectionGeneration, !Task.isCancelled else { return nil }
-        return (report, source)
+        return true
     }
 
     func retry(_ candidate: BookSourceCandidate, sources: [BookSource]) async {
@@ -85,13 +85,13 @@ struct SourceSwitchView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model: SourceSwitchViewModel
     let sources: [BookSource]
-    let onSwitched: @MainActor (BookSourceSwitchReport, BookSource) -> Void
+    let onSwitched: @MainActor (BookSourceSwitchReport, BookSource) async -> Bool
 
     init(
         book: Book,
         sources: [BookSource],
         demoCandidates: [BookSourceCandidate] = [],
-        onSwitched: @escaping @MainActor (BookSourceSwitchReport, BookSource) -> Void
+        onSwitched: @escaping @MainActor (BookSourceSwitchReport, BookSource) async -> Bool
     ) {
         self.sources = sources
         self.onSwitched = onSwitched
@@ -136,9 +136,10 @@ struct SourceSwitchView: View {
         .navigationTitle("为《\(model.bookName)》换源")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(model.switchingID != nil) }
         }
         .task { await model.load(sources: sources) }
+        .interactiveDismissDisabled(model.switchingID != nil)
         .onDisappear { model.cancelSelection() }
         .alert("换源失败", isPresented: Binding(
             get: { model.errorMessage != nil },
@@ -156,8 +157,7 @@ struct SourceSwitchView: View {
         return HStack {
             Button {
                 Task {
-                    if let (report, source) = await model.select(candidate, sources: sources) {
-                        onSwitched(report, source)
+                    if await model.select(candidate, sources: sources, save: onSwitched) {
                         dismiss()
                     }
                 }

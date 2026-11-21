@@ -22,7 +22,7 @@ extension ReaderView {
                     Button("撤销") {
                         sourceSwitchNotice = nil
                         Task {
-                            if await saveSourceSwitch(notice.original, source: notice.source, saveDirectory: true) {
+                            if await saveSourceSwitch(notice.original, source: notice.source, preservesSourceData: true) {
                                 Self.undoneAutomaticSwitches.insert(notice.original.book.name + "\n" + notice.original.book.author)
                                 stopSpeechIfNeeded()
                                 model.restoreChapterFailure(notice.error)
@@ -57,11 +57,9 @@ extension ReaderView {
         .readingSelectionSheet(item: $sourceSwitchBook) { currentBook in
             ReadingNavigationStack {
                 SourceSwitchView(book: currentBook, sources: sourceLibrary.sources) { report, source in
-                    Task {
-                        sourceLookup?.task.cancel()
-                        sourceSwitchNotice = nil
-                        _ = await saveSourceSwitch(report, source: source)
-                    }
+                    sourceLookup?.task.cancel()
+                    sourceSwitchNotice = nil
+                    return await saveSourceSwitch(report, source: source)
                 }
             }
         }
@@ -134,22 +132,17 @@ extension ReaderView {
     }
 
     private func saveSourceSwitch(
-        _ report: BookSourceSwitchReport, source: BookSource, saveDirectory: Bool = false,
+        _ report: BookSourceSwitchReport, source: BookSource, preservesSourceData: Bool = false,
         chapter: (generation: Int, index: Int)? = nil
     ) async -> Bool {
         guard !applyingSourceSwitch else { return false }
         applyingSourceSwitch = true
         defer { applyingSourceSwitch = false }
         await progressSaveTask?.value
-        if saveDirectory {
-            do { try await BookSourceSwitchService().saveDirectory(for: report) }
-            catch { return false }
-        }
         guard !Task.isCancelled, chapter.map({ $0.generation == model.chapterLoadGeneration && $0.index == model.currentIndex }) ?? true else { return false }
-        let previous = book
-        guard await library.replace(oldBookURL: previous.bookUrl, with: report.book, preservesSourceData: saveDirectory) else { return false }
-        // 预存目录与手动换源一致，书架条目存在后才能写入 SQLite。
-        try? await AppBookChapterRepository.live().save(report.chapters, bookURL: report.book.bookUrl)
+        let previous = model.book
+        guard await library.replace(oldBookURL: previous.bookUrl, with: report.book,
+                                    preservesSourceData: preservesSourceData, chapters: report.chapters) else { return false }
         await activity.endReading(previous)
         pendingChapter = nil
         spreadStarts = [:]
@@ -229,7 +222,7 @@ extension ReaderView {
             ? Int(Double(originalPosition) / Double(previousLength) * Double(lastPosition))
             : min(originalPosition, lastPosition)
         result.report.book.durChapterPos = resumesSpeechAfterChapterLoad ? 0 : mappedPosition
-        guard await saveSourceSwitch(result.report, source: result.source, saveDirectory: true, chapter: (generation, index)) else {
+        guard await saveSourceSwitch(result.report, source: result.source, preservesSourceData: true, chapter: (generation, index)) else {
             if generation == model.chapterLoadGeneration { otherSourcesFailed = true }
             return false
         }

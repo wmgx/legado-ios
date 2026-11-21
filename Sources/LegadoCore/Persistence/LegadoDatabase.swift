@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SQLite3
 
 public enum LegadoDatabaseError: Error, LocalizedError, Sendable {
@@ -102,6 +103,9 @@ public actor LegadoDatabase {
                 sqlite3_bind_int64(statement, 5, Int64(position))
                 try bind(try encoder.encode(value), to: statement, at: 6)
                 try stepDone(statement)
+                #if DEBUG
+                if position == 0 { Self.interruptionCheckpoint("source-import") }
+                #endif
             }
         }
     }
@@ -110,7 +114,7 @@ public actor LegadoDatabase {
         try load("SELECT payload FROM books ORDER BY position, book_url", as: Book.self)
     }
 
-    public func replaceBooks(_ values: [Book]) throws {
+    public func replaceBooks(_ values: [Book], directory: (bookURL: String, chapters: [BookChapter])? = nil) throws {
         try transaction {
             if values.isEmpty {
                 try Self.execute(handle, "DELETE FROM books")
@@ -142,6 +146,12 @@ public actor LegadoDatabase {
                 try bind(try encoder.encode(value), to: insert, at: 5)
                 try stepDone(insert)
             }
+            if let directory {
+                #if DEBUG
+                Self.interruptionCheckpoint("source-switch")
+                #endif
+                try writeChapters(directory.chapters, bookURL: directory.bookURL)
+            }
         }
     }
 
@@ -153,28 +163,30 @@ public actor LegadoDatabase {
     }
 
     public func replaceChapters(_ chapters: [BookChapter], bookURL: String) throws {
-        try transaction {
-            let delete = try prepare("DELETE FROM chapters WHERE book_url = ?")
-            defer { sqlite3_finalize(delete) }
-            try bind(bookURL, to: delete, at: 1)
-            try stepDone(delete)
+        try transaction { try writeChapters(chapters, bookURL: bookURL) }
+    }
 
-            let insert = try prepare(
-                "INSERT INTO chapters(url, book_url, chapter_index, payload) VALUES(?, ?, ?, ?)"
-            )
-            defer { sqlite3_finalize(insert) }
-            for (position, original) in chapters.enumerated() {
-                var chapter = original
-                chapter.bookUrl = bookURL
-                chapter.index = position
-                sqlite3_reset(insert)
-                sqlite3_clear_bindings(insert)
-                try bind(chapter.url, to: insert, at: 1)
-                try bind(bookURL, to: insert, at: 2)
-                sqlite3_bind_int64(insert, 3, Int64(position))
-                try bind(try encoder.encode(chapter), to: insert, at: 4)
-                try stepDone(insert)
-            }
+    private func writeChapters(_ chapters: [BookChapter], bookURL: String) throws {
+        let delete = try prepare("DELETE FROM chapters WHERE book_url = ?")
+        defer { sqlite3_finalize(delete) }
+        try bind(bookURL, to: delete, at: 1)
+        try stepDone(delete)
+
+        let insert = try prepare(
+            "INSERT INTO chapters(url, book_url, chapter_index, payload) VALUES(?, ?, ?, ?)"
+        )
+        defer { sqlite3_finalize(insert) }
+        for (position, original) in chapters.enumerated() {
+            var chapter = original
+            chapter.bookUrl = bookURL
+            chapter.index = position
+            sqlite3_reset(insert)
+            sqlite3_clear_bindings(insert)
+            try bind(chapter.url, to: insert, at: 1)
+            try bind(bookURL, to: insert, at: 2)
+            sqlite3_bind_int64(insert, 3, Int64(position))
+            try bind(try encoder.encode(chapter), to: insert, at: 4)
+            try stepDone(insert)
         }
     }
 
@@ -1130,7 +1142,24 @@ public actor LegadoDatabase {
         }
     }
 
+    public func applyBatch(_ operation: @Sendable (isolated LegadoDatabase) throws -> Void) throws {
+        try transaction { try operation(self) }
+    }
+
+    #if DEBUG
+    public nonisolated static func interruptionCheckpoint(_ point: String) {
+        guard ProcessInfo.processInfo.arguments.contains("-legado-interrupt-" + point) else { return }
+        Logger(subsystem: "com.epiboly.legado", category: "interruption")
+            .notice("Interruption checkpoint: \(point, privacy: .public)")
+        Thread.sleep(forTimeInterval: 2)
+    }
+    #endif
+
     private func transaction(_ operation: () throws -> Void) throws {
+        if sqlite3_get_autocommit(handle) == 0 {
+            try operation()
+            return
+        }
         try Self.execute(handle, "BEGIN IMMEDIATE")
         do {
             try operation()
@@ -1253,6 +1282,9 @@ public actor SQLiteBookRepository: BookRepository {
         return try await database.loadBooks()
     }
     public func save(_ books: [Book]) async throws { try await database.replaceBooks(books) }
+    public func save(_ books: [Book], chapters: [BookChapter], bookURL: String) async throws {
+        try await database.replaceBooks(books, directory: (bookURL, chapters))
+    }
 }
 
 public actor SQLiteBookChapterRepository: BookChapterRepository {
@@ -1335,4 +1367,17 @@ public actor SQLiteBookGroupRepository: BookGroupRepository {
         return try await database.loadBookGroups()
     }
     public func save(_ groups: [BookGroup]) async throws { try await database.replaceBookGroups(groups) }
+
+    public func deleteGroupAndMemberships(_ id: Int64) async throws {
+        try await database.applyBatch { connection in
+            let groups = try connection.loadBookGroups().filter { $0.id != id }
+            let books = try connection.loadBooks().map { original in
+                var book = original
+                book.group &= ~id
+                return book
+            }
+            try connection.replaceBookGroups(groups)
+            try connection.replaceBooks(books)
+        }
+    }
 }

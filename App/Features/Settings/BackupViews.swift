@@ -211,7 +211,7 @@ private struct BackupImportView: View {
     @State private var redacted: [HttpTTS] = []
     @StateObject private var speech = HttpTTSLibraryModel()
 
-    private var staging: URL { FileManager.default.temporaryDirectory.appendingPathComponent("Backup-" + file.id.uuidString) }
+    private var staging: URL { ConfigurationRestoreBatch.extractionDirectory(for: file.id) }
 
     var body: some View {
         Group {
@@ -240,10 +240,23 @@ private struct BackupImportView: View {
             }
         }
         .interactiveDismissDisabled(working)
+        .disabled(working)
+        .overlay {
+            if working {
+                ZStack {
+                    Color.black.opacity(0.2).ignoresSafeArea()
+                    ProgressView("正在恢复备份…")
+                        .padding(24)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                }
+                .accessibilityAddTraits(.isModal)
+            }
+        }
         .task {
             guard backup == nil, let url = file.url else { error = file.error; return }
             let directory = staging
             do {
+                try ConfigurationRestoreBatch.prepareDirectory(directory)
                 let value = try await Task.detached(priority: .utility) {
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -299,11 +312,13 @@ private struct BackupImportView: View {
     }
 
     private func complete(_ results: [BackupData.Result]) -> some View {
-        Form {
+        let hasError = results.contains { $0.error != nil }
+        return Form {
             Section {
                 VStack(spacing: 10) {
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 48)).foregroundStyle(.green)
-                    Text("导入完成").font(.title2.bold())
+                    Image(systemName: hasError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 48)).foregroundStyle(hasError ? .orange : .green)
+                    Text(hasError ? "恢复失败" : "恢复详情").font(.title2.bold())
                 }.frame(maxWidth: .infinity).padding(.vertical, 16)
             }
             Section {
@@ -356,7 +371,13 @@ private struct BackupImportView: View {
             await speech.load()
             redacted = (try? data.speechNeedingCredentials(speech.engines, backup: backup, secrets: secrets)) ?? []
         }
-        results = applied
+        if applied.allSatisfy({ $0.error == nil && $0.skipped.isEmpty }),
+           redacted.isEmpty, backup.skipped.isEmpty {
+            Toast.show("已恢复 \(applied.count) 类备份数据")
+            dismiss()
+        } else {
+            results = applied
+        }
     }
 }
 

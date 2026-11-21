@@ -78,16 +78,21 @@ struct ReadingTextField: View {
 }
 
 struct ReadingShareLink<Label: View>: View {
-    private let items: [Any]
+    private let items: () -> [Any]
     private let label: Label
 
     init(item: String, @ViewBuilder label: () -> Label) {
-        items = [item]
+        items = { [item] }
         self.label = label()
     }
 
     init(item: URL, @ViewBuilder label: () -> Label) {
-        items = [item]
+        items = { [item] }
+        self.label = label()
+    }
+
+    init(lazyText: @escaping () -> String, @ViewBuilder label: () -> Label) {
+        items = { [lazyText()] }
         self.label = label()
     }
 
@@ -103,7 +108,7 @@ struct ReadingShareLink<Label: View>: View {
             .first(where: \.isKeyWindow)?.rootViewController else { return }
         while let presented = presenter.presentedViewController { presenter = presented }
         guard !(presenter is UIActivityViewController) else { return }
-        let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let activity = UIActivityViewController(activityItems: items(), applicationActivities: nil)
         if let popover = activity.popoverPresentationController {
             popover.sourceView = presenter.view
             popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
@@ -391,15 +396,29 @@ extension View {
     }
 
     @ViewBuilder
-    func readingPresentationDetents(_ detents: [ReadingSheetDetent]) -> some View {
+    func readingPresentationDetents(
+        _ detents: [ReadingSheetDetent], selection: Binding<ReadingSheetDetent>? = nil
+    ) -> some View {
         if #available(iOS 16.0, *), !ReadingCompatibility.usesLegacyUI {
-            presentationDetents(Set(detents.map { $0 == .medium ? PresentationDetent.medium : .large }))
+            let supported = Set(detents.map { $0 == .medium ? PresentationDetent.medium : .large })
+            if let selection {
+                presentationDetents(supported, selection: Binding(
+                    get: { selection.wrappedValue == .medium ? .medium : .large },
+                    set: { selection.wrappedValue = $0 == .medium ? .medium : .large }
+                ))
+            } else {
+                presentationDetents(supported)
+            }
         } else {
             background(ReadingUIKitConfiguration { controller in
                 var current: UIViewController? = controller
                 while let candidate = current {
                     if let sheet = candidate.presentationController as? UISheetPresentationController {
+                        let initializeSelection = sheet.detents.count != detents.count
                         sheet.detents = detents.map { $0 == .medium ? .medium() : .large() }
+                        if initializeSelection, let selection {
+                            sheet.selectedDetentIdentifier = selection.wrappedValue == .medium ? .medium : .large
+                        }
                         break
                     }
                     current = candidate.parent

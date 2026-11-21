@@ -83,7 +83,7 @@ private final class TxtVolumeState {
     var lastTitle = ""
 }
 
-private struct TxtHeadingMatch {
+struct TxtHeadingMatch {
     var title: String
     var start: Int64
     var end: Int64
@@ -235,6 +235,12 @@ public struct LocalBookService: Sendable {
             return try .init(chapters: EPUBBook(url: url).chapters(book: book))
         }
         let decoded = try read(book)
+        if book.tocUrl == Self.lengthBasedTOC {
+            var chapters = try lengthBasedChapters(data: decoded.data, encoding: decoded.encoding,
+                                                  bomLength: decoded.bomLength, book: book)
+            _ = applyWordCounts(&chapters, data: decoded.data, encoding: decoded.encoding)
+            return .init(chapters: chapters)
+        }
         let selectionVolumeState = TxtVolumeState()
         let probeText = textProbe(decoded.data, encoding: decoded.encoding)
         let selectedRule = rule(storedIn: book.tocUrl) ?? TxtTocRuleSelector.select(content: probeText, rules: effectiveTocRules()) {
@@ -285,7 +291,7 @@ public struct LocalBookService: Sendable {
         return .init(title: chapter.title, content: content, pagesVisited: 1)
     }
 
-    private func read(_ book: Book) throws -> (charset: String, encoding: String.Encoding, bomLength: Int, data: Data) {
+    func read(_ book: Book) throws -> (charset: String, encoding: String.Encoding, bomLength: Int, data: Data) {
         guard let url = URL(string: book.bookUrl), url.isFileURL,
               FileManager.default.fileExists(atPath: url.path) else { throw LocalBookError.missingFile }
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
@@ -335,7 +341,7 @@ public struct LocalBookService: Sendable {
         throw LocalBookError.unreadableEncoding
     }
 
-    private func chapters(
+    func chapters(
         data: Data,
         encoding: String.Encoding,
         bomLength: Int,
@@ -492,7 +498,7 @@ public struct LocalBookService: Sendable {
         splitHeadinglessRange(data, start: initialStart, end: rangeEnd, encoding: encoding, book: book) { _, _, index in title(index) }
     }
 
-    private func headingMatches(
+    func headingMatches(
         data: Data,
         encoding: String.Encoding,
         bomLength: Int,
@@ -620,38 +626,7 @@ public struct LocalBookService: Sendable {
         return output
     }
 
-    @discardableResult
-    private func applyWordCounts(
-        _ chapters: inout [BookChapter],
-        data: Data,
-        encoding: String.Encoding
-    ) -> Int {
-        var total = 0
-        for index in chapters.indices where !chapters[index].isVolume {
-            let start = max(Int(chapters[index].start ?? 0), 0)
-            let end = min(max(Int(chapters[index].end ?? Int64(start)), start), data.count)
-            guard start < end else {
-                chapters[index].wordCount = ""
-                continue
-            }
-            let text = String(data: data.subdata(in: start..<end), encoding: encoding) ?? ""
-            let count = text.utf16.count
-            chapters[index].wordCount = wordCountFormat(count)
-            total += count
-        }
-        return total
-    }
-
-    private func wordCountFormat(_ words: Int) -> String {
-        guard words > 0 else { return "" }
-        guard words > 10_000 else { return "\(words)字" }
-        let value = Double(words) / 10_000
-        let rounded = (value * 10).rounded() / 10
-        if rounded.rounded() == rounded { return "\(Int(rounded))万字" }
-        return String(format: "%.1f万字", rounded)
-    }
-
-    private func finalized(_ chapters: [BookChapter], book: Book) -> [BookChapter] {
+    func finalized(_ chapters: [BookChapter], book: Book) -> [BookChapter] {
         chapters.enumerated().map { index, value in
             var chapter = value
             chapter.index = index
@@ -772,26 +747,6 @@ public struct LocalBookService: Sendable {
             }
         }
         return nil
-    }
-
-    private func byteOffsetMap(_ content: String, encoding: String.Encoding, initialOffset: Int) -> [Int64] {
-        var offsets = [Int64](repeating: Int64(initialOffset), count: content.utf16.count + 1)
-        var utf16Index = 0
-        var byteOffset = initialOffset
-        for scalar in content.unicodeScalars {
-            let scalarText = String(scalar)
-            let unitCount = scalarText.utf16.count
-            let byteCount = isUTF16(encoding)
-                ? unitCount * 2
-                : (scalarText.data(using: encoding, allowLossyConversion: true)?.count ?? 0)
-            if unitCount > 1 {
-                for step in 1..<unitCount { offsets[utf16Index + step] = Int64(byteOffset) }
-            }
-            utf16Index += unitCount
-            byteOffset += byteCount
-            offsets[utf16Index] = Int64(byteOffset)
-        }
-        return offsets
     }
 
     private func textProbe(_ data: Data, encoding: String.Encoding) -> String {

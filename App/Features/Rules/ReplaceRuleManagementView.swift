@@ -1,14 +1,87 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct ReplaceRuleManagementView: View {
+    @State private var query = ""
+    @State private var showsContent = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if showsContent {
+                ReplaceRuleManagementContent(query: $query)
+            } else {
+                ManagementListPlaceholder()
+                    .background(ManagementFirstFrame { showsContent = true })
+            }
+        }
+        .background(ReadingTheme.groupedCanvas)
+        .navigationTitle("净化规则")
+        .navigationBarTitleDisplayMode(.inline)
+        .readingSearchable(text: $query, prompt: "名称、匹配内容或分组", isReady: showsContent)
+    }
+}
+
+struct ManagementListPlaceholder: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("分组")
+                Spacer()
+                Text("全部").foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 5)
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+struct ManagementFirstFrame: UIViewRepresentable {
+    var onDisplay: () -> Void
+
+    func makeUIView(context: Context) -> FrameView {
+        FrameView()
+    }
+
+    func updateUIView(_ view: FrameView, context: Context) {
+        view.onDisplay = onDisplay
+    }
+
+    final class FrameView: UIView {
+        var onDisplay: (() -> Void)?
+        private var link: CADisplayLink?
+        private var receivedTick = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            link?.invalidate()
+            link = nil
+            guard window != nil else { return }
+            receivedTick = false
+            let display = CADisplayLink(target: self, selector: #selector(tick))
+            display.add(to: .main, forMode: .common)
+            link = display
+        }
+
+        @objc private func tick() {
+            // The first tick can precede the transaction that presents this view.
+            guard receivedTick else { receivedTick = true; return }
+            link?.invalidate()
+            link = nil
+            onDisplay?()
+        }
+    }
+}
+
+private struct ReplaceRuleManagementContent: View {
     @EnvironmentObject private var library: ReplaceRuleLibraryModel
     @State private var showsImporter = false
     @State private var showsTextImporter = false
     @State private var showsQRImporter = false
     @State private var editingRule: ReplaceRule?
     @State private var startsWithTest = false
-    @State private var query = ""
+    @Binding var query: String
     @State private var group: String?
 
     private var filtered: [ReplaceRule] {
@@ -19,56 +92,75 @@ struct ReplaceRuleManagementView: View {
     }
 
     var body: some View {
-        List {
-            if library.rules.isEmpty {
-                ReadingUnavailableView("还没有净化规则", systemImage: "wand.and.stars", description: Text("新建规则，或导入 Legado 净化规则。"))
-                Button("新建规则", systemImage: "plus") { edit(library.newRule()) }
-            } else {
-                Section {
-                    ReadingLabeledContent("已启用", value: "\(library.rules.filter(\.isEnabled).count) / \(library.rules.count)")
-                    Picker("分组", selection: $group) {
-                        Text("全部").tag(String?.none)
-                        ForEach(Array(Set(library.rules.compactMap(\.group))).sorted(), id: \.self) { Text($0).tag(String?.some($0)) }
+        let visibleRules = filtered
+        VStack(spacing: 0) {
+            HStack {
+                Text("分组")
+                    .accessibilityHidden(true)
+                Spacer()
+                Picker("分组", selection: $group) {
+                    Text("全部").tag(String?.none)
+                    ForEach(Array(Set(library.rules.compactMap(\.group))).sorted(), id: \.self) {
+                        Text($0).tag(String?.some($0))
                     }
                 }
-                Section {
-                    ForEach(filtered) { rule in
-                        HStack(spacing: 12) {
-                            Button { edit(rule) } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: rule.isRegex ? "textformat.alt" : "character.cursor.ibeam")
-                                        .foregroundStyle(rule.isEnabled ? ReadingTheme.accent : .secondary)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(rule.name.isEmpty ? rule.pattern : rule.name).foregroundStyle(.primary).lineLimit(1)
-                                        ReplaceRuleMatchText(rule: rule)
-                                        Text(rule.group ?? (rule.scopeTitle && rule.scopeContent ? "标题与正文" : rule.scopeTitle ? "标题" : "正文"))
-                                            .font(.caption).foregroundStyle(.secondary)
+                .pickerStyle(.menu)
+                .labelsHidden()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 5)
+            if !library.hasLoaded {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if library.rules.isEmpty {
+                List {
+                    ReadingUnavailableView("还没有净化规则", systemImage: "wand.and.stars", description: Text("新建规则，或导入 Legado 净化规则。"))
+                    Button("新建规则", systemImage: "plus") { edit(library.newRule()) }
+                }
+                .listStyle(.insetGrouped)
+            } else {
+                List {
+                    Section {
+                        ReadingLabeledContent("已启用", value: "\(library.rules.filter(\.isEnabled).count) / \(library.rules.count)")
+                    }
+                    Section {
+                        ForEach(visibleRules) { rule in
+                            HStack(spacing: 12) {
+                                Button { edit(rule) } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: rule.isRegex ? "textformat.alt" : "character.cursor.ibeam")
+                                            .foregroundStyle(rule.isEnabled ? ReadingTheme.accent : .secondary)
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(rule.name.isEmpty ? rule.pattern : rule.name).foregroundStyle(.primary).lineLimit(1)
+                                            ReplaceRuleMatchText(rule: rule)
+                                            Text(rule.group ?? (rule.scopeTitle && rule.scopeContent ? "标题与正文" : rule.scopeTitle ? "标题" : "正文"))
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
                                     }
-                                    Spacer()
-                                }
-                            }.buttonStyle(.plain)
-                            Toggle("启用", isOn: Binding(get: { rule.isEnabled }, set: { value in Task { await library.setEnabled(value, for: rule.id) } }))
-                                .labelsHidden().accessibilityLabel("启用\(rule.name)")
+                                }.buttonStyle(.plain)
+                                Toggle("启用", isOn: Binding(get: { rule.isEnabled }, set: { value in Task { await library.setEnabled(value, for: rule.id) } }))
+                                    .labelsHidden().accessibilityLabel("启用\(rule.name)")
+                            }
+                            .contextMenu {
+                                Button("编辑", systemImage: "pencil") { edit(rule) }
+                                Button("测试", systemImage: "play") { edit(rule, test: true) }
+                                Button("复制", systemImage: "doc.on.doc") { edit(library.newRule(copying: rule)) }
+                                Button("删除", systemImage: "trash", role: .destructive) { Task { await library.remove(id: rule.id) } }
+                            }
                         }
-                        .contextMenu {
-                            Button("编辑", systemImage: "pencil") { edit(rule) }
-                            Button("测试", systemImage: "play") { edit(rule, test: true) }
-                            Button("复制", systemImage: "doc.on.doc") { edit(library.newRule(copying: rule)) }
-                            Button("删除", systemImage: "trash", role: .destructive) { Task { await library.remove(id: rule.id) } }
+                        .onDelete { offsets in
+                            let ids = offsets.compactMap { visibleRules.indices.contains($0) ? visibleRules[$0].id : nil }
+                            Task { for id in ids { await library.remove(id: id) } }
                         }
-                    }
-                    .onDelete { offsets in
-                        let ids = offsets.compactMap { filtered.indices.contains($0) ? filtered[$0].id : nil }
-                        Task { for id in ids { await library.remove(id: id) } }
-                    }
-                    .onMove { offsets, destination in Task { await library.move(from: offsets, to: destination) } }
-                    .moveDisabled(group != nil || !query.isEmpty)
-                } footer: { Text("点击规则编辑，长按可复制或测试。拖动排序决定执行顺序。").font(.footnote) }
+                        .onMove { offsets, destination in Task { await library.move(from: offsets, to: destination) } }
+                        .moveDisabled(group != nil || !query.isEmpty)
+                    } footer: { Text("点击规则编辑，长按可复制或测试。拖动排序决定执行顺序。").font(.footnote) }
+                }
+                .listStyle(.insetGrouped)
             }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle("净化规则")
-        .readingSearchable(text: $query, prompt: "名称、匹配内容或分组")
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(ReadingTheme.groupedCanvas)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { EditButton().disabled(library.rules.isEmpty || group != nil || !query.isEmpty) }
             ToolbarItem(placement: .primaryAction) {
@@ -77,7 +169,7 @@ struct ReplaceRuleManagementView: View {
                     Button("从文件导入", systemImage: "doc.badge.plus") { showsImporter = true }
                     Button("URL 或粘贴 JSON", systemImage: "link.badge.plus") { showsTextImporter = true }
                     Button("二维码导入", systemImage: "qrcode.viewfinder") { showsQRImporter = true }
-                    ReadingShareLink(item: exportJSON) { Label("导出全部规则", systemImage: "square.and.arrow.up") }
+                    ReadingShareLink(lazyText: { exportJSON }) { Label("导出全部规则", systemImage: "square.and.arrow.up") }
                 }
             }
         }

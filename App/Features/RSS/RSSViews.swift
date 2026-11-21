@@ -575,7 +575,10 @@ struct RSSPhotoView: View {
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else { DispatchQueue.main.async { message = "没有照片写入权限" }; return }
             PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.creationRequestForAsset(from: image) } completionHandler: { success, error in
-                DispatchQueue.main.async { message = success ? "保存成功" : "保存失败：\(error?.localizedDescription ?? "未知错误")" }
+                DispatchQueue.main.async {
+                    if success { Toast.show("已保存图片") }
+                    else { message = "保存失败：\(error?.localizedDescription ?? "未知错误")" }
+                }
             }
         }
     }

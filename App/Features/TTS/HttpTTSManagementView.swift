@@ -481,10 +481,26 @@ final class HttpTTSLibraryModel: ObservableObject {
         }
     }
 
-    func importEngines(_ imported: [HttpTTS]) async -> Bool {
+    func importEngines(_ imported: [HttpTTS], defaultEngine: Int64? = nil) async -> Bool {
+        let background = ImportBackgroundTask()
+        defer { background.end() }
         var byID = Dictionary(uniqueKeysWithValues: engines.map { ($0.id, $0) })
         for value in imported { byID[value.id] = value }
-        return await persist(Array(byID.values))
+        let values = sorted(Array(byID.values))
+        guard let defaultEngine else { return await persist(values) }
+        do {
+            var batch = try ConfigurationRestoreBatch()
+            defer { batch.close() }
+            try batch.setPreference(String(defaultEngine), key: "appTtsEngine")
+            batch.databaseWrites.append { try $0.replaceHttpTTS(values) }
+            try await batch.commit(LegadoDatabase(url: LegadoDatabase.defaultURL()))
+            engines = values
+            NotificationCenter.default.post(name: .legadoConfigurationChanged, object: nil)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
     }
 
     func restoreDefaults() async {
@@ -814,7 +830,6 @@ struct HttpTTSImportView: View {
     @State private var error: String?
     @State private var imported = false
     @State private var usesAsDefault = true
-    @AppStorage("appTtsEngine") private var defaultEngine = ""
 
     init(input: String, library: HttpTTSLibraryModel) {
         _input = State(initialValue: input)
@@ -882,9 +897,14 @@ struct HttpTTSImportView: View {
                         Button("导入") { Task {
                             working = true
                             let values = engines.filter { selected.contains($0.id) }
-                            if await library.importEngines(values) {
-                                if usesAsDefault, values.count == 1 { defaultEngine = String(values[0].id) }
-                                imported = true
+                            let makeDefault = usesAsDefault && values.count == 1 ? values.first?.id : nil
+                            if await library.importEngines(values, defaultEngine: makeDefault) {
+                                Toast.show("已导入 \(values.count) 个朗读引擎")
+                                if values.contains(where: { $0.loginUi?.isEmpty == false }) {
+                                    imported = true
+                                } else {
+                                    dismiss()
+                                }
                             } else { error = library.errorMessage }
                             working = false
                         } }.disabled(selected.isEmpty || working)

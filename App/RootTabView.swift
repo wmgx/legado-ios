@@ -5,13 +5,17 @@ struct RootTabView: View {
     @EnvironmentObject private var sourceLibrary: SourceLibraryModel
     private enum Tab: Hashable { case bookshelf, explore, my }
     @State private var selection: Tab
+    @State private var startupPath: [Book]
     @State private var showsDemoReader = false
     @State private var didOpenDemoReader = false
     @State private var sourceImportIsPresented = false
     @State private var displayedSourceNotice: SourceLibraryModel.Notice?
     @AppStorage("themeMode") private var themeMode = "0"
+    private let startupBook: Book?
 
-    init() {
+    init(startupBook: Book? = nil) {
+        self.startupBook = startupBook
+        _startupPath = State(initialValue: startupBook.map { [$0] } ?? [])
         let arguments = ProcessInfo.processInfo.arguments
         let requested = arguments.firstIndex(of: "-uiDemoTab")
             .flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
@@ -27,51 +31,13 @@ struct RootTabView: View {
             default: .bookshelf
             }
         }
-        _selection = State(initialValue: initial)
+        let restoresReading = requested == nil && UserDefaults.standard.bool(forKey: "restoreLastReadingOnLaunch")
+        _selection = State(initialValue: restoresReading ? .bookshelf : initial)
     }
 
     var body: some View {
         TabView(selection: $selection) {
-            ReadingNavigationStack {
-                Group {
-                    if ProcessInfo.processInfo.arguments.contains("-uiDemoSourceSwitch") {
-                        SourceSwitchView(
-                            book: DemoContent.books[0],
-                            sources: DemoContent.sources,
-                            demoCandidates: DemoContent.sourceSwitchCandidates
-                        ) { _, _ in }
-                    } else if ProcessInfo.processInfo.arguments.contains("-uiDemoBookDetail") {
-                        BookDetailView(
-                            demoBook: DemoContent.books[0],
-                            source: DemoContent.sources[0],
-                            chapters: DemoContent.readerChapters
-                        )
-                    } else if requestedDemoPage == "search" {
-                        SearchView(initialKeyword: automationSearchKeyword)
-                    } else if requestedDemoPage == "sources" {
-                        SourceManagementView()
-                    } else if requestedDemoPage == "rss" {
-                        RSSHomeView()
-                    } else if requestedDemoPage == "rss-photo" {
-                        RSSPhotoView(value: "data:image/png;base64,", source: RssSource(sourceUrl: "https://appearance.invalid", sourceName: "图片外观检查"))
-                    } else {
-                        BookshelfView()
-                    }
-                }
-                .readingNavigationDestination(isPresented: $showsDemoReader) {
-                    ReaderView(
-                        demoBook: DemoContent.books[0],
-                        chapters: DemoContent.readerChapters,
-                        initialIndex: 0,
-                        content: DemoContent.readerText
-                    )
-                }
-                .task {
-                    guard !didOpenDemoReader else { return }
-                    didOpenDemoReader = true
-                    showsDemoReader = ProcessInfo.processInfo.arguments.contains("-uiDemoReader")
-                }
-            }
+            bookshelfStack
                 .tabItem { Label("书架", systemImage: "book.fill") }
                 .tag(Tab.bookshelf)
 
@@ -108,14 +74,14 @@ struct RootTabView: View {
         }
         .fullScreenCover(item: $sourceLibrary.pendingImport, onDismiss: {
             sourceImportIsPresented = false
-            displayedSourceNotice = sourceLibrary.notice
+            presentSourceNotice()
         }) { pending in
             SourceImportReviewView(pending: pending)
                 .environmentObject(sourceLibrary)
                 .onAppear { sourceImportIsPresented = true }
         }
         .onChange(of: sourceLibrary.notice?.id) { _ in
-            if !sourceImportIsPresented { displayedSourceNotice = sourceLibrary.notice }
+            if !sourceImportIsPresented { presentSourceNotice() }
         }
         .alert(item: $displayedSourceNotice) { notice in
             Alert(
@@ -126,6 +92,71 @@ struct RootTabView: View {
         }
         .tint(ReadingTheme.accent)
         .toggleStyle(SwitchToggleStyle(tint: ReadingTheme.toggleTint))
+    }
+
+    @ViewBuilder
+    private var bookshelfStack: some View {
+        if #available(iOS 16, *), !ReadingCompatibility.usesLegacyUI, startupBook != nil {
+            NavigationStack(path: $startupPath) {
+                bookshelfContent(legacyStartupBook: nil)
+                    .navigationDestination(for: Book.self) { book in
+                        BookshelfReadView(book: book, source: sourceLibrary.sources.first { $0.id == book.origin })
+                    }
+            }
+        } else {
+            ReadingNavigationStack { bookshelfContent(legacyStartupBook: startupBook) }
+        }
+    }
+
+    private func bookshelfContent(legacyStartupBook: Book?) -> some View {
+        Group {
+            if ProcessInfo.processInfo.arguments.contains("-uiDemoSourceSwitch") {
+                SourceSwitchView(
+                    book: DemoContent.books[0],
+                    sources: DemoContent.sources,
+                    demoCandidates: DemoContent.sourceSwitchCandidates
+                ) { _, _ in true }
+            } else if ProcessInfo.processInfo.arguments.contains("-uiDemoBookDetail") {
+                BookDetailView(
+                    demoBook: DemoContent.books[0],
+                    source: DemoContent.sources[0],
+                    chapters: DemoContent.readerChapters
+                )
+            } else if requestedDemoPage == "search" {
+                SearchView(initialKeyword: automationSearchKeyword)
+            } else if requestedDemoPage == "sources" {
+                SourceManagementView()
+            } else if requestedDemoPage == "rss" {
+                RSSHomeView()
+            } else if requestedDemoPage == "rss-photo" {
+                RSSPhotoView(value: "data:image/png;base64,", source: RssSource(sourceUrl: "https://appearance.invalid", sourceName: "图片外观检查"))
+            } else {
+                BookshelfView(startupBook: legacyStartupBook)
+            }
+        }
+        .readingNavigationDestination(isPresented: $showsDemoReader) {
+            ReaderView(
+                demoBook: DemoContent.books[0],
+                chapters: DemoContent.readerChapters,
+                initialIndex: 0,
+                content: DemoContent.readerText
+            )
+        }
+        .task {
+            guard !didOpenDemoReader else { return }
+            didOpenDemoReader = true
+            showsDemoReader = ProcessInfo.processInfo.arguments.contains("-uiDemoReader")
+        }
+    }
+
+    private func presentSourceNotice() {
+        guard let notice = sourceLibrary.notice else { return }
+        if notice.kind == .success {
+            Toast.show(notice.detail.isEmpty ? notice.title : notice.detail)
+            sourceLibrary.notice = nil
+        } else {
+            displayedSourceNotice = notice
+        }
     }
 
     private var requestedDemoPage: String? {
@@ -145,11 +176,16 @@ struct RootTabView: View {
 }
 
 private struct BookshelfView: View {
+    let startupBook: Book?
+    @State private var showsStartupReader = false
+    @State private var didOpenStartupReader = false
+
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var library: BookLibraryModel
     @EnvironmentObject private var sources: SourceLibraryModel
     @State private var showsLocalImporter = false
     @State private var pendingLocalFiles: [LocalBookImportFile] = []
+    @State private var pendingSingleTXT: LocalBookImportFile?
     @State private var selectedGroupID = BookGroup.idAll
     @State private var showsGroupManager = false
     @AppStorage("bookshelfLayout") private var bookshelfLayout = "grid3"
@@ -243,6 +279,13 @@ private struct BookshelfView: View {
         }
         .background(ReadingTheme.canvas)
         .navigationBarHidden(true)
+        .readingNavigationDestination(isPresented: $showsStartupReader) {
+            if let startupBook {
+                BookshelfReadView(book: startupBook, source: sources.sources.first { $0.id == startupBook.origin })
+            }
+        }
+        .onAppear(perform: openStartupBookIfNeeded)
+        .onChange(of: startupBook?.bookUrl) { _ in openStartupBookIfNeeded() }
         .onAppear {
             if bookshelfLayout.hasPrefix("grid") { lastGridLayout = bookshelfLayout }
         }
@@ -250,9 +293,14 @@ private struct BookshelfView: View {
             if value.hasPrefix("grid") { lastGridLayout = value }
         }
         .readingLocalBookFileImporter(isPresented: $showsLocalImporter) { files in
-            pendingLocalFiles = files
+            if files.count == 1, let file = files.first, file.url.pathExtension.lowercased() == "txt" {
+                pendingSingleTXT = file
+            } else { pendingLocalFiles = files }
         } onError: { error in
             library.reportError(error)
+        }
+        .sheet(item: $pendingSingleTXT) { file in
+            TXTChapterPreviewView(file: file).environmentObject(library)
         }
         .fullScreenCover(isPresented: Binding(
             get: { !pendingLocalFiles.isEmpty },
@@ -275,14 +323,25 @@ private struct BookshelfView: View {
         } message: {
             Text(library.errorMessage ?? "未知错误")
         }
+        .onChange(of: library.updateMessage) { message in
+            guard let message, !library.updateHadFailures else { return }
+            Toast.show(message, kind: .information)
+            library.clearUpdateMessage()
+        }
         .alert("书架更新", isPresented: Binding(
-            get: { library.updateMessage != nil },
-            set: { if !$0 { library.clearUpdateMessage() } }
+            get: { library.updateMessage != nil && library.updateHadFailures },
+            set: { if !$0 && library.updateHadFailures { library.clearUpdateMessage() } }
         )) {
             Button("好") { library.clearUpdateMessage() }
         } message: {
             Text(library.updateMessage ?? "")
         }
+    }
+
+    private func openStartupBookIfNeeded() {
+        guard startupBook != nil, !didOpenStartupReader else { return }
+        didOpenStartupReader = true
+        showsStartupReader = true
     }
 
     private var bookshelfSummary: some View {
@@ -733,6 +792,7 @@ private struct LocalBookImportReviewView: View {
     let onFinish: () -> Void
     @State private var selectedPaths: Set<String>
     @State private var isImporting = false
+    @State private var singleTXT: LocalBookImportFile?
 
     private var urls: [URL] { files.map(\.url) }
 
@@ -774,8 +834,12 @@ private struct LocalBookImportReviewView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("导入") {
-                        isImporting = true
                         let selected = files.filter { selectedPaths.contains($0.url.path) }
+                        if selected.count == 1, let file = selected.first, file.url.pathExtension.lowercased() == "txt" {
+                            singleTXT = file
+                            return
+                        }
+                        isImporting = true
                         Task {
                             await library.importPickedLocalFiles(selected)
                             finish()
@@ -786,6 +850,10 @@ private struct LocalBookImportReviewView: View {
             }
         }
         .interactiveDismissDisabled(isImporting)
+        .sheet(item: $singleTXT) { file in
+            TXTChapterPreviewView(file: file) { _, _ in finish() }
+                .environmentObject(library)
+        }
     }
 
     private func finish() {
@@ -874,11 +942,9 @@ struct BookshelfReadView: View {
         .readingSelectionSheet(isPresented: $showsSourceSwitch) {
             ReadingNavigationStack {
                 SourceSwitchView(book: book, sources: sourceLibrary.sources) { report, source in
-                    Task {
-                        if await library.replace(oldBookURL: book.bookUrl, with: report.book) {
-                            switchedBook = .init(report: report, source: source)
-                        }
-                    }
+                    guard await library.replace(oldBookURL: book.bookUrl, with: report.book, chapters: report.chapters) else { return false }
+                    switchedBook = .init(report: report, source: source)
+                    return true
                 }
             }
         }
@@ -1403,6 +1469,8 @@ private struct SettingsView: View {
     @ScaledMetric(relativeTo: .body) private var rowHeight = 52
 
     @State private var showsStatistics = UserDefaults.standard.string(forKey: "defaultHomePage") == "statistics"
+    @State private var showsSourceManagement = false
+    @State private var showsReplaceRules = false
 
     var body: some View {
         ScrollView {
@@ -1428,6 +1496,7 @@ private struct SettingsView: View {
         .accessibilityIdentifier("profile.scroll")
         .navigationBarHidden(true)
         .readingNavigationDestination(isPresented: $showsStatistics) { ReadingStatisticsView() }
+        .readingNavigationDestination(isPresented: $showsSourceManagement) { SourceManagementView() }
     }
 
     private var readingSection: some View {
@@ -1469,11 +1538,31 @@ private struct SettingsView: View {
 
     private var rulesSection: some View {
         settingSection("内容与来源") {
-            settingLink("书源管理", icon: "globe") { SourceManagementView() }
+            Button {
+                openManagementPage($showsSourceManagement)
+            } label: {
+                settingRow("书源管理", icon: "globe")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("profile.globe")
             settingLink("高级设置", icon: "slider.horizontal.3", showsSeparator: false) {
                 Form {
                     Section("正文与目录") {
-                        NavigationLink("替换净化") { ReplaceRuleManagementView() }
+                        Button {
+                            openManagementPage($showsReplaceRules)
+                        } label: {
+                            HStack {
+                                Text("替换净化")
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
+                            }
+                            .foregroundStyle(.primary)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                         NavigationLink("TXT 目录规则") { TxtTocRuleManagementView() }
                     }
                     Section("来源与连接") {
@@ -1484,8 +1573,15 @@ private struct SettingsView: View {
                 }
                 .navigationTitle("高级设置")
                 .navigationBarTitleDisplayMode(.inline)
+                .readingNavigationDestination(isPresented: $showsReplaceRules) { ReplaceRuleManagementView() }
             }
         }
+    }
+
+    private func openManagementPage(_ presented: Binding<Bool>) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { presented.wrappedValue = true }
     }
 
     private var appearanceTitle: String {

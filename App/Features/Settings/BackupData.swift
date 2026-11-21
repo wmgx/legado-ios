@@ -1,4 +1,7 @@
 import Foundation
+import CoreFoundation
+import Darwin
+import OSLog
 import WebKit
 
 @MainActor
@@ -126,7 +129,7 @@ struct BackupData {
             for index in books.indices where books[index].origin == "local" {
                 let name = URL(string: books[index].bookUrl)?.lastPathComponent ?? books[index].originName
                 books[index].bookUrl = "local://" + ICloudSyncModel.digest(Data(name.utf8))
-                books[index].tocUrl = ""
+                if (name as NSString).pathExtension.lowercased() != "txt" { books[index].tocUrl = "" }
                 books[index].coverUrl = nil
                 books[index].originName = name
             }
@@ -183,13 +186,23 @@ struct BackupData {
             return BackupCategory.allCases.filter(selected.contains).map { Result(id: $0, error: "另一份备份正在导入") }
         }
         Self.restoring = true
-        defer { Self.restoring = false }
+        let background = ImportBackgroundTask()
+        defer { Self.restoring = false; background.end() }
         var results: [Result] = []
         guard let database = try? LegadoDatabase(url: LegadoDatabase.defaultURL()) else {
             return BackupCategory.allCases.filter(selected.contains).map { Result(id: $0, error: "无法打开数据库") }
         }
         let includeSecrets = secrets && (backup.manifest?.includesSecrets ?? backup.includesSecrets)
+        guard var batch = try? ConfigurationRestoreBatch() else {
+            return selected.map { Result(id: $0, error: "无法建立恢复暂存目录") }
+        }
+        defer { batch.close() }
+        let manager = FileManager.default
+        let localDirectory = library.localFiles.directory
+        let replacesShelf = overwrite && selected.contains(.shelf)
+            && (backup.documents["bookshelf.json"] != nil || backup.documents["legado-ios/local-shelf.json"] != nil)
         var localURLs: [String: URL] = [:]
+        var restoredShelf = false
         for category in [.local] + BackupCategory.allCases.filter({ $0 != .local }) where selected.contains(category) {
             var result = Result(id: category)
             do {
@@ -205,27 +218,32 @@ struct BackupData {
                             let url = localURLs[book.originName] ?? existing.first(where: {
                                 $0.origin == "local" && $0.originName == book.originName && $0.name == book.name
                             }).flatMap { URL(string: $0.bookUrl) }
-                            guard let url, url.isFileURL, FileManager.default.fileExists(atPath: url.path) else {
+                            guard let url, url.isFileURL,
+                                  localURLs[book.originName] != nil || (!overwrite || !selected.contains(.local)) && manager.fileExists(atPath: url.path) else {
                                 result.skipped.append("本地书 / " + book.name)
                                 return nil
                             }
                             book.bookUrl = url.absoluteString
-                            book.tocUrl = ""
+                            if url.pathExtension.lowercased() != "txt" { book.tocUrl = "" }
                             book.originName = url.lastPathComponent
                         }
                         return book
                     }
                     let groups = try backup.get([BookGroup].self, at: "bookGroup.json")
-                    await library.applyBackupShelf(
-                        books: incoming.map { merged($0, existing, overwrite, &result, ReadingBackup.fartherBook) },
-                        groups: groups.map { ReadingBackup.merge($0, into: library.groups, overwrite: overwrite) }
-                    )
-                    if let error = library.errorMessage { throw LocalFileError.saveFailed(error) }
+                    if let incoming {
+                        let books = merged(incoming, existing, overwrite, &result, ReadingBackup.fartherBook)
+                        batch.databaseWrites.append { try $0.replaceBooks(books) }
+                        try batch.setPreference(nil, key: "pendingBookReadingProgress")
+                        restoredShelf = true
+                    }
+                    if let groups {
+                        let groups = ReadingBackup.merge(groups, into: library.groups, overwrite: overwrite)
+                        batch.databaseWrites.append { try $0.replaceBookGroups(groups) }
+                    }
                 case .bookmarks:
                     let incoming = try required([Bookmark].self, backup, "bookmark.json")
-                    try await activity.applySyncedActivity(
-                        bookmarks: merged(incoming, activity.bookmarks, overwrite, &result), records: activity.readRecords
-                    )
+                    let bookmarks = merged(incoming, activity.bookmarks, overwrite, &result)
+                    batch.databaseWrites.append { try $0.replaceBookmarks(bookmarks) }
                 case .history:
                     let incoming = try backup.get([ReadRecord].self, at: "legado-ios/readRecord.json")
                         ?? required([ReadRecord].self, backup, "readRecord.json")
@@ -235,40 +253,42 @@ struct BackupData {
                         record.dailyReadTimes = old.dailyReadTimes.merging(new.dailyReadTimes, uniquingKeysWith: max)
                         return record
                     }
-                    try await activity.applySyncedActivity(bookmarks: activity.bookmarks, records: records)
+                    batch.databaseWrites.append { try $0.replaceReadRecords(records) }
                 case .sources:
                     var incoming = try required([BookSource].self, backup, "bookSource.json")
                     if !includeSecrets { incoming = try BackupPrivacy.redactRules(incoming) }
                     let restored = try mergedRules(incoming, sources.sources, overwrite, !includeSecrets, &result)
-                    if restored != sources.sources { try await sources.applySyncedSources(restored) }
+                    try batch.setSources(restored)
                 case .rules:
                     let incoming = try required([ReplaceRule].self, backup, "replaceRule.json")
-                    try await rules.applySyncedRules(merged(incoming, rules.rules, overwrite, &result))
+                    try batch.setRules(merged(incoming, rules.rules, overwrite, &result))
                 case .toc:
                     let incoming = try required([TxtTocRule].self, backup, "txtTocRule.json")
-                    try await database.replaceTxtTocRules(merged(incoming, try await database.loadTxtTocRules(), overwrite, &result))
+                    let rules = merged(incoming, try await database.loadTxtTocRules(), overwrite, &result)
+                    for rule in rules { _ = try NSRegularExpression(pattern: rule.rule, options: .anchorsMatchLines) }
+                    batch.databaseWrites.append { try $0.replaceTxtTocRules(rules) }
                 case .rss:
                     var incoming = try backup.get([RssSource].self, at: "rssSources.json")
                     let stars = try backup.get([RssStar].self, at: "rssStar.json")
                     if let values = incoming, !includeSecrets { incoming = try BackupPrivacy.redactRules(values) }
                     if let incoming {
                         let restored = try mergedRules(incoming, rss.sources, overwrite, !includeSecrets, &result)
-                        if restored != rss.sources { try await rss.applySyncedSources(restored) }
+                        try batch.setRSS(restored)
                     }
                     if let stars {
-                        try await database.replaceRssStars(merged(stars, try await database.loadRssStars(), overwrite, &result))
-                        await rss.load()
+                        let mergedStars = merged(stars, try await database.loadRssStars(), overwrite, &result)
+                        batch.databaseWrites.append { try $0.replaceRssStars(mergedStars) }
                     }
                 case .subscriptions:
                     let incoming = try required([RuleSub].self, backup, "sourceSub.json")
-                    try await database.replaceRuleSubs(merged(incoming, subscriptions.values, overwrite, &result))
-                    await subscriptions.load()
+                    let mergedSubscriptions = merged(incoming, subscriptions.values, overwrite, &result)
+                    batch.databaseWrites.append { try $0.replaceRuleSubs(mergedSubscriptions) }
                 case .speech:
                     var incoming = try required([HttpTTS].self, backup, "httpTTS.json")
                     if !includeSecrets { incoming = try incoming.map(BackupPrivacy.redact) }
                     let existing = try await database.loadHttpTTS()
                     let restored = try mergedRules(incoming, existing, overwrite, !includeSecrets, &result)
-                    if restored != existing || overwrite { try await database.replaceHttpTTS(restored) }
+                    batch.databaseWrites.append { try $0.replaceHttpTTS(restored) }
                 case .settings:
                     let settings = try required([String: Data].self, backup, "legado-ios/settings.json")
                     let values = try settings.filter { Self.preferenceKeys.contains($0.key) }.mapValues {
@@ -281,27 +301,56 @@ struct BackupData {
                     }
                     result.updated = values.keys.filter { defaults.object(forKey: $0) != nil }.count
                     result.added = values.count - result.updated
-                    if let appSettings { try ApplicationSettingsStore.shared.save(appSettings) }
-                    for key in Self.preferenceKeys where key != ApplicationSettingsStore.key {
-                        if let value = values[key] { defaults.set(value, forKey: key) }
-                        else if overwrite { defaults.removeObject(forKey: key) }
+                    if let appSettings = appSettings ?? (overwrite ? ApplicationSettings() : nil) {
+                        try batch.setPreference(JSONEncoder().encode(appSettings.validated()), key: ApplicationSettingsStore.key)
                     }
-                    if overwrite, appSettings == nil { try ApplicationSettingsStore.shared.save(.init()) }
+                    for key in Self.preferenceKeys where key != ApplicationSettingsStore.key {
+                        if let value = values[key] { try batch.setPreference(value, key: key) }
+                        else if overwrite { try batch.setPreference(nil, key: key) }
+                    }
                 case .local:
                     let incoming = backup.files.filter { $0.key.hasPrefix(category.filePrefix) }.values
-                    let restored = try await library.localFiles.restoreBackupFiles(incoming.sorted { $0.path < $1.path }, overwrite: overwrite)
-                    localURLs = restored.urls
+                    let target = batch.stagingURL()
+                    if manager.fileExists(atPath: localDirectory.path) { try manager.copyItem(at: localDirectory, to: target) }
+                    let localStage = LocalFileService(directory: target)
+                    let files = incoming.sorted { $0.path < $1.path }
+                    for url in files {
+                        _ = try await Task.detached(priority: .utility) { try LocalBookService.live().openFile(at: url) }.value
+                    }
+                    let restored = try await localStage.restoreBackupFiles(files, overwrite: overwrite)
+                    if overwrite, !replacesShelf {
+                        for book in library.books where book.origin == "local" {
+                            guard let file = URL(string: book.bookUrl), file.isFileURL,
+                                  file.deletingLastPathComponent().standardizedFileURL.path == localDirectory.path else { continue }
+                            let kept = target.appendingPathComponent(file.lastPathComponent)
+                            if !manager.fileExists(atPath: kept.path), manager.fileExists(atPath: file.path) {
+                                try manager.copyItem(at: file, to: kept)
+                            }
+                        }
+                    }
+                    localURLs = restored.urls.mapValues { localDirectory.appendingPathComponent($0.lastPathComponent) }
+                    batch.install(target, at: localDirectory)
                     result.added = localURLs.count - restored.unchanged
                     result.updated = restored.unchanged
                 case .downloads:
                     let incoming = backup.files.filter { $0.key.hasPrefix(category.filePrefix) }.values
-                    let cache = BookDownloadModel.shared.cache
+                    let target = batch.stagingURL()
+                    if !overwrite, manager.fileExists(atPath: Self.downloads.path) {
+                        try manager.copyItem(at: Self.downloads, to: target)
+                    }
+                    let cache = ChapterContentCache(directory: target, downloadsDirectory: target)
                     let counts = try await cache.restoreDownloads(from: Array(incoming), overwrite: overwrite)
+                    batch.install(target, at: Self.downloads)
                     result.added = counts.added
                     result.updated = counts.updated
                     let chapters = try backup.get([String: [BookChapter]].self, at: ReadingBackup.directoryPath) ?? [:]
-                    for (bookURL, values) in chapters where try await database.loadChapters(bookURL: bookURL).isEmpty {
-                        try await database.replaceChapters(values, bookURL: bookURL)
+                    batch.databaseWrites.append { connection in
+                        let shelf = Set(try connection.loadBooks().map(\.bookUrl))
+                        for (bookURL, values) in chapters where shelf.contains(bookURL) && !values.isEmpty {
+                            if try connection.loadChapters(bookURL: bookURL).isEmpty {
+                                try connection.replaceChapters(values, bookURL: bookURL)
+                            }
+                        }
                     }
                 }
             } catch {
@@ -309,30 +358,34 @@ struct BackupData {
             }
             results.append(result)
         }
-        if includeSecrets {
-            do {
+        if let failure = results.first(where: { $0.error != nil })?.error {
+            return results.map { Result(id: $0.id, error: $0.error ?? "整份备份未恢复：\(failure)") }
+        }
+        do {
+            if includeSecrets {
                 let login = try backup.get([String: [String: String]].self, at: ReadingBackup.loginPath) ?? [:]
                 let allowed = try credentialKeys(backup, selected: selected, results: results)
-                for (id, values) in login where allowed.contains(id) {
-                    for (key, value) in values where key == "loginInfo" || key == "loginHeader" {
-                        runtime.put(sourceID: id, key: key, value: value)
-                    }
+                batch.manifest.login = login.filter { allowed.contains($0.key) }.mapValues {
+                    $0.filter { $0.key == "loginInfo" || $0.key == "loginHeader" }
                 }
                 if let cookies = try backup.get(BackupCookies.self, at: ReadingBackup.cookiePath) {
-                    for cookie in cookies.database { try await database.putCookie(cookie) }
-                    for data in cookies.system {
-                        guard let values = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-                              let cookie = HTTPCookie(properties: Dictionary(uniqueKeysWithValues: values.map { (HTTPCookiePropertyKey(rawValue: $0.key), $0.value) })) else { continue }
-                        HTTPCookieStorage.shared.setCookie(cookie)
-                        await WKWebsiteDataStore.default().httpCookieStore.setCookie(cookie)
+                    for data in cookies.system { _ = try ConfigurationRestoreBatch.decodeCookie(data) }
+                    batch.manifest.systemCookies = cookies.system
+                    batch.databaseWrites.append { database in
+                        for cookie in cookies.database { try database.putCookie(cookie) }
                     }
                 }
-            } catch {
-                if let index = results.firstIndex(where: { [.speech, .sources, .rss].contains($0.id) }) ?? results.indices.first {
-                    results[index].error = "登录信息恢复失败"
-                }
             }
+            try await batch.commit(database)
+        } catch {
+            return results.map { Result(id: $0.id, error: error.localizedDescription) }
         }
+        await library.reloadAfterShelfRestore(resetPendingProgress: restoredShelf)
+        await sources.load(force: true)
+        await rules.load()
+        await activity.load()
+        await rss.load()
+        await subscriptions.load()
         NotificationCenter.default.post(name: .legadoConfigurationChanged, object: nil)
         return results.sorted { lhs, rhs in
             BackupCategory.allCases.firstIndex(of: lhs.id)! < BackupCategory.allCases.firstIndex(of: rhs.id)!
@@ -387,4 +440,204 @@ private struct AndroidReadRecord: Encodable {
     let bookName: String
     let readTime: Int64
     let lastRead: Int64
+}
+
+@MainActor
+struct ConfigurationRestoreBatch {
+    typealias Write = @Sendable (isolated LegadoDatabase) throws -> Void
+
+    struct FileChange: Codable {
+        let staged: String?
+        let destination: URL
+    }
+
+    struct Manifest: Codable {
+        let id: String
+        var files: [FileChange] = []
+        var preferenceValues: [String: Data] = [:]
+        var removedPreferences: Set<String> = []
+        var login: [String: [String: String]] = [:]
+        var systemCookies: [Data] = []
+    }
+
+    private nonisolated static let key = "legado.system.pending-configuration-restore"
+    private static var root: URL {
+        LegadoDatabase.defaultURL().deletingLastPathComponent().appendingPathComponent(".ConfigurationRestore")
+    }
+    private static var inProgress = false
+    private let directory: URL
+    var manifest: Manifest
+    var databaseWrites: [Write] = []
+
+    init() throws {
+        guard !Self.inProgress else { throw CocoaError(.fileWriteFileExists) }
+        Self.inProgress = true
+        let id = UUID().uuidString
+        directory = Self.root.appendingPathComponent(id, isDirectory: true)
+        manifest = Manifest(id: id)
+        do { try Self.prepareDirectory(directory) }
+        catch { Self.inProgress = false; throw error }
+    }
+
+    static func extractionDirectory(for id: UUID) -> URL {
+        root.appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
+    static func prepareDirectory(_ directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var directory = directory
+        var attributes = URLResourceValues()
+        attributes.isExcludedFromBackup = true
+        try? directory.setResourceValues(attributes)
+    }
+
+    func stagingURL() -> URL { directory.appendingPathComponent(UUID().uuidString) }
+
+    mutating func install(_ staged: URL?, at destination: URL) {
+        manifest.files.append(FileChange(staged: staged?.lastPathComponent, destination: destination))
+    }
+
+    mutating func setSources(_ values: [BookSource]) throws {
+        let issues = values.flatMap(BookSourceValidator.validate).filter { $0.severity == .error }
+        guard issues.isEmpty else { throw BookSourceImportError.invalidSources(issues) }
+        let sorted = values.sorted { $0.customOrder == $1.customOrder ? $0.id < $1.id : $0.customOrder < $1.customOrder }
+        databaseWrites.append { try $0.replaceBookSources(sorted) }
+    }
+
+    mutating func setRules(_ values: [ReplaceRule]) throws {
+        for rule in values { try ReplaceRuleValidator.validate(rule) }
+        let staged = stagingURL()
+        let sorted = values.sorted { $0.sortOrder == $1.sortOrder ? $0.id < $1.id : $0.sortOrder < $1.sortOrder }
+        try JSONEncoder().encode(sorted).write(to: staged, options: .atomic)
+        install(staged, at: LegadoDatabase.defaultURL().deletingLastPathComponent().appendingPathComponent("replace-rules.json"))
+    }
+
+    mutating func setRSS(_ values: [RssSource]) throws {
+        let sorted = try RSSSourceImporter().decode(JSONEncoder().encode(values)).sources.sorted {
+            $0.customOrder == $1.customOrder ? $0.id < $1.id : $0.customOrder < $1.customOrder
+        }
+        databaseWrites.append { try $0.replaceRssSources(sorted) }
+    }
+
+    mutating func setPreference(_ value: Any?, key: String) throws {
+        if let value {
+            manifest.preferenceValues[key] = try PropertyListSerialization.data(
+                fromPropertyList: ["value": value], format: .binary, options: 0
+            )
+            manifest.removedPreferences.remove(key)
+        } else {
+            manifest.preferenceValues.removeValue(forKey: key)
+            manifest.removedPreferences.insert(key)
+        }
+    }
+
+    func close() {
+        Self.inProgress = false
+        if !FileManager.default.fileExists(atPath: directory.appendingPathComponent("pending.json").path) {
+            try? FileManager.default.removeItem(at: directory)
+            _ = rmdir(Self.root.path)
+        }
+    }
+
+    func commit(_ database: LegadoDatabase) async throws {
+        let marker = directory.appendingPathComponent("pending.json")
+        try JSONEncoder().encode(manifest).write(to: marker, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let id = manifest.id
+        let writes = databaseWrites
+        do {
+            try await database.applyBatch { connection in
+                guard try connection.cacheValue(for: Self.key, now: 0) == nil else {
+                    throw CocoaError(.fileWriteFileExists)
+                }
+                for write in writes { try write(connection) }
+                try connection.putCache(LegadoCache(key: Self.key, value: id))
+                #if DEBUG
+                LegadoDatabase.interruptionCheckpoint("restore-before-commit")
+                #endif
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+        #if DEBUG
+        LegadoDatabase.interruptionCheckpoint("restore-after-commit")
+        #endif
+        try await Self.finish(manifest, directory: directory, database: database)
+    }
+
+    static func recover() async throws {
+        guard !inProgress, FileManager.default.fileExists(atPath: root.path) else { return }
+        inProgress = true
+        defer { inProgress = false }
+        let database = try LegadoDatabase(url: LegadoDatabase.defaultURL())
+        let pending = try await database.cacheValue(for: key, now: 0)
+        if let pending {
+            guard UUID(uuidString: pending) != nil else { throw CocoaError(.fileReadCorruptFile) }
+            let directory = root.appendingPathComponent(pending, isDirectory: true)
+            let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: directory.appendingPathComponent("pending.json")))
+            guard manifest.id == pending else { throw CocoaError(.fileReadCorruptFile) }
+            try await finish(manifest, directory: directory, database: database)
+        }
+        let items = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        for item in items where UUID(uuidString: item.lastPathComponent) != nil {
+            try FileManager.default.removeItem(at: item)
+        }
+        _ = rmdir(root.path)
+        if pending != nil || !items.isEmpty {
+            Logger(subsystem: "com.epiboly.legado", category: "restore").notice("Recovered interrupted configuration restore")
+            DiagnosticLog.shared.record(.warning, category: "数据恢复", message: "已处理上次中断的配置恢复")
+        }
+    }
+
+    private static func finish(_ manifest: Manifest, directory: URL, database: LegadoDatabase) async throws {
+        try await Task.detached(priority: .utility) {
+            let manager = FileManager.default
+            let scratch = directory.appendingPathComponent("replacement")
+            for file in manifest.files {
+                guard let name = file.staged else {
+                    if manager.fileExists(atPath: file.destination.path) { try manager.removeItem(at: file.destination) }
+                    continue
+                }
+                if manager.fileExists(atPath: scratch.path) { try manager.removeItem(at: scratch) }
+                try manager.copyItem(at: directory.appendingPathComponent(name), to: scratch)
+                try manager.createDirectory(at: file.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if manager.fileExists(atPath: file.destination.path) {
+                    guard renameatx_np(AT_FDCWD, scratch.path, AT_FDCWD, file.destination.path, UInt32(RENAME_SWAP)) == 0 else {
+                        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                    }
+                } else {
+                    try manager.moveItem(at: scratch, to: file.destination)
+                }
+            }
+        }.value
+        if !manifest.preferenceValues.isEmpty || !manifest.removedPreferences.isEmpty {
+            let preferences = try manifest.preferenceValues.mapValues { data in
+                guard let entry = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+                      let value = entry["value"] else { throw CocoaError(.fileReadCorruptFile) }
+                return value
+            }
+            CFPreferencesSetMultiple(preferences as CFDictionary, Array(manifest.removedPreferences) as CFArray,
+                                     kCFPreferencesCurrentApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+            guard CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication) else { throw CocoaError(.fileWriteUnknown) }
+            NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: UserDefaults.standard)
+        }
+        for (id, values) in manifest.login {
+            for (key, value) in values { BookSourceRuntimeStore.shared.put(sourceID: id, key: key, value: value) }
+        }
+        for data in manifest.systemCookies {
+            let cookie = try decodeCookie(data)
+            HTTPCookieStorage.shared.setCookie(cookie)
+            await WKWebsiteDataStore.default().httpCookieStore.setCookie(cookie)
+        }
+        try await database.deleteCache(key)
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    static func decodeCookie(_ data: Data) throws -> HTTPCookie {
+        guard let values = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let cookie = HTTPCookie(properties: Dictionary(uniqueKeysWithValues: values.map {
+                  (HTTPCookiePropertyKey(rawValue: $0.key), $0.value)
+              })) else { throw CocoaError(.fileReadCorruptFile) }
+        return cookie
+    }
 }

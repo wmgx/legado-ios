@@ -419,41 +419,82 @@ final class ICloudSyncModel: ObservableObject {
     }
     private func applyConfiguration() async throws {
         guard let library, let sources, let rules, let rss, let subscriptions, let activity else { return }
-        try await sources.applySyncedSources(try merged("source", current: sources.sources))
-        try await rules.applySyncedRules(try merged("replace", current: rules.rules))
-        try await rss.applySyncedSources(try merged("rss", current: rss.sources))
-        let repository = SQLiteConfigurationRepository(database: try LegadoDatabase(url: LegadoDatabase.defaultURL()))
-        let toc: [TxtTocRule] = try merged("toc", current: await repository.loadTxtTocRules())
-        for item in toc where !item.rule.isEmpty { _ = try NSRegularExpression(pattern: item.rule, options: .anchorsMatchLines) }
-        try await repository.saveTxtTocRules(toc)
-        try await repository.saveHttpTTS(try merged("tts", current: await repository.loadHttpTTS()))
-        try await repository.saveRuleSubs(try merged("subscription", current: subscriptions.values))
-        try await repository.saveKeyboardAssists(try merged("keyboard", current: await repository.loadKeyboardAssists()))
-        try await repository.saveServers(try merged("server", current: await repository.loadServers()))
-        await subscriptions.load()
-        await library.applySyncedGroups(try merged("group", current: library.groups))
-        try await activity.applySyncedActivity(bookmarks: merged("bookmark", current: activity.bookmarks), records: merged("history", current: activity.readRecords))
-        for (key, value) in values where key.hasPrefix("font.") && !value.data.isEmpty {
-            if let source = files[key] { _ = try ReaderFontStore.install(from: source) }
+        var batch = try ConfigurationRestoreBatch()
+        defer { batch.close() }
+        let database = try LegadoDatabase(url: LegadoDatabase.defaultURL())
+        try batch.setSources(merged("source", current: sources.sources))
+        try batch.setRules(merged("replace", current: rules.rules))
+        try batch.setRSS(merged("rss", current: rss.sources))
+        let toc = try merged("toc", current: await database.loadTxtTocRules())
+        for item in toc where !item.rule.isEmpty {
+            _ = try NSRegularExpression(pattern: item.rule, options: .anchorsMatchLines)
         }
-        if let background = values["background"] {
-            if background.data.isEmpty { ReaderBackgroundStore.remove() }
-            else if let source = files["background"], source != ReaderBackgroundStore.url {
-                guard ReaderBackgroundStore.load(from: source) != nil else { throw CocoaError(.fileReadCorruptFile) }
-                try FileManager.default.createDirectory(at: ReaderBackgroundStore.url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try Data(contentsOf: source).write(to: ReaderBackgroundStore.url, options: .atomic)
-                NotificationCenter.default.post(name: .legadoConfigurationChanged, object: nil)
+        let speech = try merged("tts", current: await database.loadHttpTTS())
+        let ruleSubs = try merged("subscription", current: subscriptions.values)
+        let keyboard = try merged("keyboard", current: await database.loadKeyboardAssists())
+        let servers = try merged("server", current: await database.loadServers())
+        let groups = try merged("group", current: library.groups)
+        let bookmarks = try merged("bookmark", current: activity.bookmarks)
+        let history = try merged("history", current: activity.readRecords)
+        batch.databaseWrites.append { connection in
+            try connection.replaceTxtTocRules(toc)
+            try connection.replaceHttpTTS(speech)
+            try connection.replaceRuleSubs(ruleSubs)
+            try connection.replaceKeyboardAssists(keyboard)
+            try connection.replaceServers(servers)
+            try connection.replaceBookGroups(groups)
+            try connection.replaceBookmarks(bookmarks)
+            try connection.replaceReadRecords(history)
+        }
+        let manager = FileManager.default
+        for (key, value) in values where key.hasPrefix("font.") && !value.data.isEmpty {
+            if let source = files[key] {
+                guard ReaderFontStore.font(at: source.path, size: 20, weight: 0) != nil else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                let staged = batch.stagingURL()
+                try manager.copyItem(at: source, to: staged)
+                batch.install(staged, at: ReaderFontStore.directory.appendingPathComponent(source.lastPathComponent))
             }
         }
+        if let background = values["background"] {
+            if background.data.isEmpty { batch.install(nil, at: ReaderBackgroundStore.url) }
+            else if let source = files["background"], source != ReaderBackgroundStore.url {
+                guard ReaderBackgroundStore.load(from: source) != nil else { throw CocoaError(.fileReadCorruptFile) }
+                let staged = batch.stagingURL()
+                try manager.copyItem(at: source, to: staged)
+                batch.install(staged, at: ReaderBackgroundStore.url)
+            }
+        }
+        let localDirectory = library.localFiles.directory
+        let localStage = batch.stagingURL()
+        let initialShelf = library.books
+        var shelf = initialShelf
+        var nextObserved = observed
+
+        func stageLocal(_ source: URL, metadata: Book) async throws -> Book {
+            if !manager.fileExists(atPath: localStage.path), manager.fileExists(atPath: localDirectory.path) {
+                try manager.copyItem(at: localDirectory, to: localStage)
+            }
+            let stored = try await LocalFileService(directory: localStage).importFile(from: source)
+            let report = try await Task.detached(priority: .utility) { try LocalBookService.live().openFile(at: stored) }.value
+            var book = metadata
+            book.bookUrl = localDirectory.appendingPathComponent(stored.lastPathComponent).absoluteString
+            book.tocUrl = report.book.tocUrl
+            book.originName = stored.lastPathComponent
+            book.coverUrl = report.book.coverUrl
+            return book
+        }
+
         for (key, value) in values where key.hasPrefix("shelf.") {
-            guard isEnabled else { return }
+            guard isEnabled, !Task.isCancelled else { throw CancellationError() }
             if value.data.isEmpty {
-                let urls = Set(library.books.filter { "shelf." + Self.bookKey($0) == key }.map(\.bookUrl))
-                await library.removeSyncedBooks(urls)
+                shelf.removeAll { "shelf." + Self.bookKey($0) == key }
             } else {
                 var remote = try JSONDecoder().decode(Book.self, from: value.data)
                 guard key == "shelf." + Self.bookKey(remote) else { throw CocoaError(.fileReadCorruptFile) }
-                if let local = library.books.first(where: { Self.bookKey($0) == Self.bookKey(remote) }) {
+                if let index = shelf.firstIndex(where: { Self.bookKey($0) == Self.bookKey(remote) }) {
+                    let local = shelf[index]
                     // Each device keeps its valid local path or source URL for the same logical book.
                     remote.bookUrl = local.bookUrl; remote.tocUrl = local.tocUrl; remote.origin = local.origin
                     remote.originName = local.originName; remote.coverUrl = local.coverUrl
@@ -463,42 +504,59 @@ final class ICloudSyncModel: ObservableObject {
                     if baseline.origin == "local" { baseline.bookUrl = "local://" + Self.bookKey(baseline); baseline.tocUrl = ""; baseline.originName = ""; baseline.coverUrl = nil }
                     baseline.durChapterIndex = 0; baseline.durChapterPos = 0; baseline.durChapterTime = 0; baseline.durChapterTitle = nil
                     baseline.readConfig = nil; baseline.lastCheckTime = 0; baseline.lastCheckCount = 0
-                    observed[key] = try Self.encode(baseline)
+                    nextObserved[key] = try Self.encode(baseline)
                     let fileKey = "file." + Self.bookKey(remote)
                     if local.origin == "local", let source = files[fileKey], source != URL(string: local.bookUrl) {
-                        observed[fileKey] = values[fileKey]?.data
-                        try await library.importSyncedBook(from: source, metadata: remote, replacing: local.bookUrl)
-                        continue
+                        nextObserved[fileKey] = values[fileKey]?.data
+                        remote = try await stageLocal(source, metadata: remote)
                     }
-                    await library.addOrUpdate(remote)
+                    shelf[index] = remote
                 } else if remote.origin == "local" {
                     guard let source = files["file." + Self.bookKey(remote)] else { throw CocoaError(.fileReadNoSuchFile) }
-                    observed["book." + Self.bookKey(remote)] = try Self.encode(BookReadConfig())
-                    try await library.importSyncedBook(from: source, metadata: remote)
+                    nextObserved["book." + Self.bookKey(remote)] = try Self.encode(BookReadConfig())
+                    shelf.append(try await stageLocal(source, metadata: remote))
                 } else {
-                    observed["book." + Self.bookKey(remote)] = try Self.encode(BookReadConfig())
-                    await library.addOrUpdate(remote)
+                    nextObserved["book." + Self.bookKey(remote)] = try Self.encode(BookReadConfig())
+                    shelf.append(remote)
                 }
+            }
+        }
+        if manager.fileExists(atPath: localStage.path) { batch.install(localStage, at: localDirectory) }
+        let restoredShelf = shelf
+        if restoredShelf != initialShelf {
+            batch.databaseWrites.append { connection in
+                guard try connection.loadBooks() == initialShelf else { throw CocoaError(.fileWriteFileExists) }
+                try connection.replaceBooks(restoredShelf)
             }
         }
         for key in Self.preferenceKeys {
             if let data = values["setting." + key]?.data,
                let object = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
                 if key == ApplicationSettingsStore.key, let data = object["value"] as? Data {
-                    try ApplicationSettingsStore.shared.save(JSONDecoder().decode(ApplicationSettings.self, from: data))
-                    if let value = defaults.object(forKey: key) {
-                        observed["setting." + key] = try PropertyListSerialization.data(fromPropertyList: ["value": value], format: .binary, options: 0)
-                    }
+                    let settings = try JSONDecoder().decode(ApplicationSettings.self, from: data).validated()
+                    let value = try JSONEncoder().encode(settings)
+                    try batch.setPreference(value, key: key)
+                    nextObserved["setting." + key] = batch.manifest.preferenceValues[key]
                 } else if let value = object["value"] {
                     // Older clients still sync night as a reader preset.
                     if key == "readerTheme", let theme = value as? String, theme == "night" || theme == "dark" { continue }
-                    defaults.set(value, forKey: key)
-                } else if object["removed"] as? Bool == true { defaults.removeObject(forKey: key) }
+                    try batch.setPreference(value, key: key)
+                } else if object["removed"] as? Bool == true { try batch.setPreference(nil, key: key) }
             }
         }
         if let data = values["selectedFont"]?.data, let name = try? JSONDecoder().decode(String.self, from: data) {
             guard name.isEmpty || name == URL(fileURLWithPath: name).lastPathComponent else { throw CocoaError(.fileReadCorruptFile) }
-            defaults.set(name.isEmpty ? "" : ReaderFontStore.directory.appendingPathComponent(name).path, forKey: "textFont")
+            try batch.setPreference(name.isEmpty ? "" : ReaderFontStore.directory.appendingPathComponent(name).path, key: "textFont")
         }
+        guard isEnabled, !Task.isCancelled else { throw CancellationError() }
+        try await batch.commit(database)
+        observed = nextObserved
+        await library.load()
+        await sources.load(force: true)
+        await rules.load()
+        await activity.load()
+        await rss.load()
+        await subscriptions.load()
+        NotificationCenter.default.post(name: .legadoConfigurationChanged, object: nil)
     }
 }

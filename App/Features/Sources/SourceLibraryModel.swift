@@ -121,8 +121,8 @@ final class SourceLibraryModel: ObservableObject {
         SourceLibraryModel(repository: InMemoryBookSourceRepository(sources: sources))
     }
 
-    func load() async {
-        guard sources.isEmpty else { return }
+    func load(force: Bool = false) async {
+        guard force || sources.isEmpty else { return }
         isWorking = true
         defer { isWorking = false }
         do {
@@ -133,18 +133,9 @@ final class SourceLibraryModel: ObservableObject {
         }
     }
 
-    func applySyncedSources(_ values: [BookSource]) async throws {
-        let issues = values.flatMap(BookSourceValidator.validate).filter { $0.severity == .error }
-        guard issues.isEmpty else { throw BookSourceImportError.invalidSources(issues) }
-        let sorted = values.sorted { $0.customOrder == $1.customOrder ? $0.id < $1.id : $0.customOrder < $1.customOrder }
-        if sorted != sources {
-            let previous = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
-            let changed = Set(sorted.filter { previous[$0.id] != $0 }.map(\.id))
-            try await saveSources(sorted, clearing: changed)
-        }
-    }
-
     func importFiles(_ urls: [URL]) async {
+        let background = ImportBackgroundTask()
+        defer { background.end() }
         isWorking = true
         defer { isWorking = false }
         var combined = sources
@@ -171,7 +162,7 @@ final class SourceLibraryModel: ObservableObject {
             notice = .init(
                 kind: .success,
                 title: "书源导入完成",
-                detail: "新增 \(inserted) 个，覆盖 \(replaced) 个，警告 \(warnings) 条"
+                detail: "已导入 \(inserted + replaced) 个书源（警告 \(warnings) 条）"
             )
         } catch {
             notice = .init(kind: .error, title: "书源导入失败", detail: error.localizedDescription)
@@ -181,6 +172,8 @@ final class SourceLibraryModel: ObservableObject {
     func importText(_ text: String) async { await importRemoteURL(text) }
 
     func importRemoteURL(_ value: String) async {
+        let background = ImportBackgroundTask()
+        defer { background.end() }
         isWorking = true
         defer { isWorking = false }
         do {
@@ -198,7 +191,7 @@ final class SourceLibraryModel: ObservableObject {
     func remove(at offsets: IndexSet) async {
         var updated = sources
         updated.remove(atOffsets: offsets)
-        await persist(updated, successTitle: "已删除书源")
+        await persist(updated, successTitle: nil)
     }
 
     func remove(sourceIDs: Set<String>) async {
@@ -214,6 +207,8 @@ final class SourceLibraryModel: ObservableObject {
     }
 
     func applySilentSubscription(_ data: Data) async throws {
+        let background = ImportBackgroundTask()
+        defer { background.end() }
         let incoming = try await Task.detached(priority: .userInitiated) { [importer] in
             try importer.decode(data)
         }.value
@@ -323,6 +318,8 @@ final class SourceLibraryModel: ObservableObject {
         addCustomGroup: Bool
     ) async {
         guard let pendingImport else { return }
+        let background = ImportBackgroundTask()
+        defer { background.end() }
         var updated = sources
         var inserted = 0
         var replaced = 0
@@ -355,7 +352,7 @@ final class SourceLibraryModel: ObservableObject {
             notice = .init(
                 kind: .success,
                 title: "书源导入完成",
-                detail: "新增 \(inserted) 个，更新 \(replaced) 个"
+                detail: "已导入 \(inserted + replaced) 个书源"
             )
         } catch {
             notice = .init(kind: .error, title: "保存失败", detail: error.localizedDescription)
@@ -390,7 +387,7 @@ final class SourceLibraryModel: ObservableObject {
         } else {
             updated.append(source)
         }
-        return await persist(updated, successTitle: "书源已保存", clearing: [oldSourceID, source.id])
+        return await persist(updated, successTitle: nil, clearing: [oldSourceID, source.id])
     }
 
     func setEnabled(_ enabled: Bool, for sourceIDs: Set<String>) async {
@@ -399,7 +396,7 @@ final class SourceLibraryModel: ObservableObject {
         for index in updated.indices where sourceIDs.contains(updated[index].id) {
             updated[index].enabled = enabled
         }
-        await persist(updated, successTitle: enabled ? "已批量启用" : "已批量停用")
+        await persist(updated, successTitle: enabled ? "已启用 \(sourceIDs.count) 个书源" : "已停用 \(sourceIDs.count) 个书源")
     }
 
     func addGroup(_ group: String, to sourceIDs: Set<String>) async {
@@ -409,7 +406,7 @@ final class SourceLibraryModel: ObservableObject {
         for index in updated.indices where sourceIDs.contains(updated[index].id) {
             updated[index].addGroups(values.joined(separator: ","))
         }
-        await persist(updated, successTitle: "已加入分组 \(values.joined(separator: "、"))")
+        await persist(updated, successTitle: "已将 \(sourceIDs.count) 个书源加入分组")
     }
 
     func removeGroup(_ group: String, from sourceIDs: Set<String>, announce: Bool = true) async {
@@ -418,7 +415,7 @@ final class SourceLibraryModel: ObservableObject {
         for index in updated.indices where sourceIDs.contains(updated[index].id) {
             updated[index].removeGroups(group)
         }
-        await persist(updated, successTitle: announce ? "已移出分组" : nil)
+        await persist(updated, successTitle: announce ? "已将 \(sourceIDs.count) 个书源移出分组" : nil)
     }
 
     func renameGroup(_ oldValue: String, to newValue: String) async {
@@ -427,7 +424,7 @@ final class SourceLibraryModel: ObservableObject {
         for index in updated.indices where updated[index].hasGroup(oldValue) {
             updated[index].replaceGroup(oldValue, with: newValue)
         }
-        await persist(updated, successTitle: "分组已重命名")
+        await persist(updated, successTitle: nil)
     }
 
     func deleteGroup(_ group: String) async {
@@ -435,7 +432,7 @@ final class SourceLibraryModel: ObservableObject {
         for index in updated.indices where updated[index].hasGroup(group) {
             updated[index].removeGroups(group)
         }
-        await persist(updated, successTitle: "已删除分组 \(group)")
+        await persist(updated, successTitle: nil)
     }
 
     func handleDeepLink(_ url: URL) async {
@@ -468,7 +465,7 @@ final class SourceLibraryModel: ObservableObject {
         notice = .init(
             kind: .success,
             title: successTitle,
-            detail: "新增 \(result.inserted) 个，覆盖 \(result.replaced) 个，警告 \(result.warnings.count) 条"
+            detail: "已导入 \(result.inserted + result.replaced) 个书源（警告 \(result.warnings.count) 条）"
         )
     }
 

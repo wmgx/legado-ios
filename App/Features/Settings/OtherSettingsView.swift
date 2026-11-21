@@ -24,6 +24,7 @@ struct SyncSettingsView: View {
 }
 
 struct StartupSettingsView: View {
+    @AppStorage("restoreLastReadingOnLaunch") private var restoresLastReading = false
     @AppStorage("auto_refresh") private var autoRefresh = false
     @AppStorage("onlyUpdateRead") private var onlyUpdateRead = false
     @AppStorage("defaultHomePage") private var defaultHomePage = "bookshelf"
@@ -36,6 +37,7 @@ struct StartupSettingsView: View {
                     Text("我的 · 阅读统计").tag("statistics")
                     Text("我的").tag("settings")
                 }
+                Toggle("启动时回到上次阅读", isOn: $restoresLastReading)
             } header: {
                 Text("启动与书架")
             } footer: {
@@ -110,7 +112,7 @@ struct StorageMaintenanceView: View {
         } message: {
             Text(maintenance == .webCache ? "清理网页和图片的临时缓存，保留登录 Cookie、书架和阅读进度。" : "回收数据库中的空闲空间，保留全部书籍、规则和阅读记录。")
         }
-        .alert("操作结果", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+        .alert("操作失败", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("好") { message = nil }
         } message: { Text(message ?? "") }
     }
@@ -129,7 +131,7 @@ struct StorageMaintenanceView: View {
                 try await database.compact()
             }
             DiagnosticLog.shared.record(category: "存储", message: "\(operation.rawValue)完成")
-            message = "\(operation.rawValue)完成"
+            Toast.show("\(operation.rawValue)完成")
         } catch {
             DiagnosticLog.shared.record(.error, category: "存储", message: error.localizedDescription)
             message = error.localizedDescription

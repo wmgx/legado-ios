@@ -47,7 +47,10 @@ struct ReplaceRuleImportReviewView: View {
                 Button("导入 \(selected.count) 条") {
                     saving = true
                     Task {
-                        _ = await library.commitImport(review, selected: selected)
+                        let count = selected.count
+                        if await library.commitImport(review, selected: selected) {
+                            Toast.show("已导入 \(count) 条净化规则")
+                        }
                         saving = false
                     }
                 }

@@ -125,8 +125,9 @@ struct BookDetailView: View {
                 SourceSwitchView(book: model.book, sources: sourceLibrary.sources) { report, source in
                     let oldURL = model.book.bookUrl
                     downloads.pause(oldURL)
+                    guard await library.replace(oldBookURL: oldURL, with: report.book, chapters: report.chapters) else { return false }
                     model.applySourceSwitch(report, source: source)
-                    Task { await library.replace(oldBookURL: oldURL, with: report.book) }
+                    return true
                 }
             }
         }
@@ -267,16 +268,11 @@ struct BookDetailView: View {
             switchError = "无法读取目标书源的目录或当前章节正文，请稍后重试。"
             return
         }
-        do { try await service.saveDirectory(for: report) }
-        catch {
-            switchError = "换源目录保存失败，已保留当前书源和进度。\(error.localizedDescription)"
-            return
-        }
         guard shelfBook == book else {
             switchError = "书架条目已更新，请重试。"
             return
         }
-        guard await library.replace(oldBookURL: book.bookUrl, with: report.book) else {
+        guard await library.replace(oldBookURL: book.bookUrl, with: report.book, chapters: report.chapters) else {
             switchError = library.errorMessage ?? "无法保存到书架，请重试。"
             library.clearError()
             return

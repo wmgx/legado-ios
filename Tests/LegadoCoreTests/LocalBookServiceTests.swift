@@ -3,6 +3,32 @@ import Testing
 @testable import LegadoCore
 
 struct LocalBookServiceTests {
+    @Test func splitsHeadinglessTextAtParagraphBoundariesAndNumbersSections() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".txt")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let first = String(repeating: "甲", count: 2_799) + "\n"
+        let second = String(repeating: "乙", count: 1_400)
+        try Data((first + second).utf8).write(to: file)
+        let book = Book(bookUrl: file.absoluteString, name: "测试书", origin: "local")
+        let report = try LocalBookService().previewTextChapters(book: book, mode: LocalBookService.lengthBasedTOC)
+        #expect(report.chapters.map(\.title) == ["第 1 节", "第 2 节"])
+        #expect(report.chapters.first?.end == Int64(first.utf8.count))
+        #expect(report.chapters.last?.start == Int64(first.utf8.count))
+        var oldBook = book
+        oldBook.durChapterPos = first.utf16.count + 29
+        let resumed = try LocalBookService().remapTextProgress(from: oldBook, oldChapter: nil, to: report)
+        #expect(resumed.durChapterIndex == 1)
+        #expect(resumed.durChapterPos == 29)
+    }
+
+    @Test func emptyTextHasNoLengthBasedSections() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".txt")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data().write(to: file)
+        let book = Book(bookUrl: file.absoluteString, name: "空书", origin: "local")
+        let report = try LocalBookService().previewTextChapters(book: book, mode: LocalBookService.lengthBasedTOC)
+        #expect(report.chapters.isEmpty)
+    }
     @Test func decodesDefaultTocRuleWithMissingReplacement() throws {
         let data = Data(#"{"id":-1,"name":"目录","rule":"^第.+章$","serialNumber":0,"enable":true}"#.utf8)
         let value = try JSONDecoder().decode(TxtTocRule.self, from: data)

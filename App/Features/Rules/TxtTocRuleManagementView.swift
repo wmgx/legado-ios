@@ -27,7 +27,7 @@ final class TxtTocRuleManagementModel: ObservableObject {
         guard !defaults.isEmpty else { message = "应用内置目录规则缺失"; return }
         var updated = rules.filter { $0.id >= 0 }
         updated.append(contentsOf: defaults)
-        if await persist(updated), report { message = "已恢复内置目录规则" }
+        if await persist(updated), report { Toast.show("已恢复 \(defaults.count) 条内置目录规则") }
     }
 
     func save(_ rule: TxtTocRule) async -> Bool {
@@ -72,7 +72,7 @@ final class TxtTocRuleManagementModel: ObservableObject {
                 else { merged.append(value) }
             }
             for index in merged.indices { merged[index].serialNumber = index + 1 }
-            if await persist(merged) { message = "已导入 \(decoded.count) 条目录规则" }
+            if await persist(merged) { Toast.show("已导入 \(decoded.count) 条目录规则") }
         } catch { message = error.localizedDescription }
     }
 

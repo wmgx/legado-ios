@@ -104,8 +104,8 @@ extension View {
         modifier(ReadingSearchModifier(text: text, isPresented: isPresented, prompt: prompt))
     }
 
-    func readingSearchable(text: Binding<String>, prompt: String) -> some View {
-        modifier(ReadingSearchModifier(text: text, isPresented: .constant(false), prompt: prompt))
+    func readingSearchable(text: Binding<String>, prompt: String, isReady: Bool = true) -> some View {
+        modifier(ReadingSearchModifier(text: text, isPresented: .constant(false), prompt: prompt, isReady: isReady))
     }
 
     @ViewBuilder
@@ -122,6 +122,7 @@ private struct ReadingSearchModifier: ViewModifier {
     @Binding var text: String
     @Binding var isPresented: Bool
     let prompt: String
+    var isReady = true
     @FocusState private var isFocused: Bool
 
     func body(content: Content) -> some View {
@@ -131,11 +132,17 @@ private struct ReadingSearchModifier: ViewModifier {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
-                    TextField(prompt, text: $text)
-                        .focused($isFocused)
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                        .submitLabel(.search)
+                    if isReady {
+                        TextField(prompt, text: $text)
+                            .focused($isFocused)
+                            .textInputAutocapitalization(.never)
+                            .disableAutocorrection(true)
+                            .submitLabel(.search)
+                    } else {
+                        Text(prompt)
+                            .foregroundStyle(Color(uiColor: .placeholderText))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     if !text.isEmpty {
                         Button { text = "" } label: {
                             Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)

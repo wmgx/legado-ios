@@ -77,9 +77,8 @@ final class LiveReadingFlowUITests: XCTestCase {
         attach("01-import-preview")
         XCTAssertTrue(app.navigationBars["书源导入预检"].buttons["导入"].isEnabled)
         app.navigationBars["书源导入预检"].buttons["导入"].tap()
-        XCTAssertTrue(app.alerts["书源导入完成"].waitForExistence(timeout: 90))
+        XCTAssertTrue(app.descendants(matching: .any)["globalToast"].waitForExistence(timeout: 90))
         attach("02-import-completed")
-        app.alerts.buttons["好"].tap()
         app.navigationBars["书源"].buttons["返回"].tap()
         selectSearchSource("https://www.aixiaxsw.com")
         let search = app.textFields["书名或作者"]
@@ -192,9 +191,11 @@ final class LiveReadingFlowUITests: XCTestCase {
         let top = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.3))
         top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.85)))
         let alert = app.alerts["书架更新"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 120), "Pull to refresh must run a manual update and report it")
+        let toast = app.descendants(matching: .any)["globalToast"]
+        let outcome = expectation(for: NSPredicate { _, _ in alert.exists || toast.exists }, evaluatedWith: nil)
+        wait(for: [outcome], timeout: 120)
         attach("bookshelf-pull-refresh")
-        alert.buttons["好"].tap()
+        if alert.exists { alert.buttons["好"].tap() }
     }
 
     func testRealBookSpreadTapsAndLiveChapterScrubbing() throws {

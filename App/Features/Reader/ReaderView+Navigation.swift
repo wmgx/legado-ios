@@ -169,16 +169,15 @@ extension ReaderView {
                 .accessibilityIdentifier(showsTableOfContents ? "reader.toc.drawer" : "")
                 .task(id: tocOpening) {
                     guard showsTableOfContents else { return }
+                    // Let the drawer shell draw before constructing its table.
+                    try? await Task.sleep(nanoseconds: 16_000_000)
+                    guard !Task.isCancelled, showsTableOfContents else { return }
+                    tocPrepared = true
                     // Cover the rest of a same-coordinate double tap after the slide.
-                    try? await Task.sleep(nanoseconds: 320_000_000)
+                    try? await Task.sleep(nanoseconds: 304_000_000)
                     guard !Task.isCancelled, showsTableOfContents else { return }
                     if #unavailable(iOS 17) { tocAnimationFinished = true }
                     tocAcceptsRepeatTap = true
-                }
-                .task(id: tocAnimationFinished) {
-                    guard tocAnimationFinished, showsTableOfContents else { return }
-                    // Keep table creation and initial positioning out of the slide.
-                    tocPrepared = true
                     await downloads.refresh(book: book)
                 }
             }
@@ -264,7 +263,19 @@ extension ReaderView {
                             Button { tocDescending.toggle() } label: {
                                 Image(systemName: "arrow.up.arrow.down").frame(width: 40, height: 40)
                             }.accessibilityLabel(tocDescending ? "切换为正序" : "切换为倒序")
-                            if book.origin != "local" {
+                            if book.origin == "local", URL(string: book.bookUrl)?.pathExtension.lowercased() == "txt" {
+                                RechapterMenu(book: model.bookForSourceSwitch(position: readerPosition),
+                                              currentChapter: model.currentChapter) { saved, chapters in
+                                    stopSpeechIfNeeded()
+                                    isAutoReading = false
+                                    closeTableOfContents()
+                                    model.applyLocalDirectory(book: saved, chapters: chapters)
+                                    readerPosition = saved.durChapterPos
+                                    readerJumpPosition = nil
+                                    readerPageRanges = []
+                                    readerRenderRevision &+= 1
+                                }
+                            } else if book.origin != "local" {
                                 Button {
                                     closeTableOfContents()
                                     showsDownloads = true
@@ -603,7 +614,7 @@ private struct TOCChapterTable<Row: View>: UIViewRepresentable {
         table.register(ChapterCell.self, forCellReuseIdentifier: "chapter")
         table.separatorStyle = .none
         table.backgroundColor = .clear
-        table.estimatedRowHeight = 0
+        table.estimatedRowHeight = 54
         table.rowHeight = UITableView.automaticDimension
         table.contentInsetAdjustmentBehavior = .never
         table.keyboardDismissMode = .interactive
@@ -634,11 +645,7 @@ private struct TOCChapterTable<Row: View>: UIViewRepresentable {
                     table.reloadData()
                     table.layoutIfNeeded()
                 }
-                let row = table.rectForRow(at: IndexPath(row: target, section: 0))
-                let top = -table.adjustedContentInset.top
-                let bottom = max(top, table.contentSize.height - table.bounds.height + table.adjustedContentInset.bottom)
-                let offset = min(max(row.midY - table.bounds.height / 2, top), bottom)
-                table.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+                table.scrollToRow(at: IndexPath(row: target, section: 0), at: .middle, animated: false)
                 table.layoutIfNeeded()
                 onPositioned()
             }

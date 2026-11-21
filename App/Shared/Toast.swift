@@ -1,0 +1,122 @@
+import SwiftUI
+import UIKit
+
+@MainActor
+enum Toast {
+    enum Kind { case success, information }
+
+    private static var window: ToastWindow?
+    private static var dismissal: Task<Void, Never>?
+
+    static func show(_ message: String, kind: Kind = .success) {
+        guard !message.isEmpty,
+              let main = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .flatMap(\.windows).first(where: \.isKeyWindow),
+              let scene = main.windowScene, let root = main.rootViewController else { return }
+        dismissal?.cancel()
+        window?.isHidden = true
+
+        let overlay = ToastWindow(windowScene: scene)
+        overlay.windowLevel = .alert - 1
+        overlay.backgroundColor = .clear
+        overlay.overrideUserInterfaceStyle = main.traitCollection.userInterfaceStyle
+        let container = UIViewController()
+        container.view.backgroundColor = .clear
+        overlay.rootViewController = container
+        let content = UIHostingController(rootView: ToastLabel(message: message, kind: kind))
+        content.view.backgroundColor = .clear
+        container.addChild(content)
+        container.view.addSubview(content.view)
+        content.didMove(toParent: container)
+        content.view.translatesAutoresizingMaskIntoConstraints = false
+        overlay.isHidden = false
+        container.view.layoutIfNeeded()
+        var presented = root
+        while let next = presented.presentedViewController, !next.isBeingDismissed { presented = next }
+        let barTop = visibleBottomBar(in: presented.view, window: main)
+        let barClearance = barTop.map { max(0, main.bounds.maxY - main.safeAreaInsets.bottom - $0) + 12 }
+        NSLayoutConstraint.activate([
+            content.view.centerXAnchor.constraint(equalTo: container.view.centerXAnchor),
+            content.view.bottomAnchor.constraint(equalTo: container.view.safeAreaLayoutGuide.bottomAnchor,
+                                                  constant: -(barClearance ?? 24)),
+            content.view.widthAnchor.constraint(lessThanOrEqualTo: container.view.widthAnchor, constant: -32),
+            content.view.heightAnchor.constraint(equalToConstant: 40)
+        ])
+        content.view.setContentHuggingPriority(.required, for: .horizontal)
+        content.view.alpha = 0
+        content.view.transform = .init(translationX: 0, y: 8)
+        window = overlay
+        UIView.animate(withDuration: 0.2) {
+            content.view.alpha = 1
+            content.view.transform = .identity
+        }
+        UIAccessibility.post(notification: .announcement, argument: message)
+
+        dismissal = Task {
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            guard !Task.isCancelled, window === overlay else { return }
+            await withCheckedContinuation { continuation in
+                UIView.animate(withDuration: 0.2, animations: { content.view.alpha = 0 }) { _ in
+                    continuation.resume()
+                }
+            }
+            guard window === overlay else { return }
+            overlay.isHidden = true
+            window = nil
+        }
+    }
+
+    private static func visibleBottomBar(in view: UIView, window: UIWindow) -> CGFloat? {
+        guard !view.isHidden, view.alpha > 0, view.window === window else { return nil }
+        if view is UITabBar || view is UIToolbar || view is BottomBarMarker {
+            let frame = view.convert(view.bounds, to: window)
+            if frame.height > 0, frame.minY < window.bounds.maxY - window.safeAreaInsets.bottom,
+               frame.maxY > window.bounds.maxY - 95 {
+                return frame.minY
+            }
+        }
+        return view.subviews.compactMap { visibleBottomBar(in: $0, window: window) }.min()
+    }
+
+    struct BottomBar: UIViewRepresentable {
+        func makeUIView(context: Context) -> UIView {
+            let marker = BottomBarMarker()
+            marker.isUserInteractionEnabled = false
+            return marker
+        }
+
+        func updateUIView(_ view: UIView, context: Context) {}
+    }
+}
+
+private final class BottomBarMarker: UIView {}
+
+private final class ToastWindow: UIWindow {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+}
+
+private struct ToastLabel: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let message: String
+    let kind: Toast.Kind
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: kind == .success ? "checkmark.circle.fill" : "info.circle.fill")
+                .font(.system(size: 16))
+                .foregroundStyle(kind == .success ? Color.green : Color.secondary)
+            Text(message).font(.system(size: 15)).lineLimit(1)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 40)
+        .background(colorScheme == .dark ? Color(white: 0.24) : .white, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.08), lineWidth: 0.5)
+        }
+        .shadow(color: .black.opacity(0.20), radius: 12, y: 4)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(message)
+        .accessibilityIdentifier("globalToast")
+    }
+}

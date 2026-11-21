@@ -46,6 +46,8 @@ final class RuleSubscriptionModel: ObservableObject {
     }
     func checkAutomaticUpdates(bookSources: SourceLibraryModel, rssSources: RSSLibraryModel, replaceRules: ReplaceRuleLibraryModel) async {
         guard !isCheckingUpdates else { return }
+        let background = ImportBackgroundTask()
+        defer { background.end() }
         isCheckingUpdates = true
         defer { isCheckingUpdates = false }
         let now = Int64(Date().timeIntervalSince1970 * 1_000)
@@ -59,10 +61,7 @@ final class RuleSubscriptionModel: ObservableObject {
                   values[index].update <= now else { continue }
             let elapsedHours = (now - max(values[index].update, 0)) / 3_600_000
             guard Int64(max(values[index].updateInterval, 0)) <= elapsedHours else { continue }
-            var subscription = values[index]
-            subscription.update = now
-            var timestamped = values; timestamped[index] = subscription
-            guard await persist(timestamped) else { continue }
+            let subscription = values[index]
             do {
                 let data = try await fetch(subscription.url)
                 try Task.checkCancellation()
@@ -74,8 +73,13 @@ final class RuleSubscriptionModel: ObservableObject {
                     default: try await bookSources.applySilentSubscription(data)
                     }
                 } else if try hasUpdates(data, type: subscription.type, bookSources: bookSources, rssSources: rssSources, replaceRules: replaceRules) {
-                    pendingIDs.insert(subscription.id)
+                    if values.contains(subscription) { pendingIDs.insert(subscription.id) }
+                    continue
                 }
+                guard let currentIndex = values.firstIndex(of: subscription) else { continue }
+                var timestamped = values
+                timestamped[currentIndex].update = now
+                _ = await persist(timestamped)
             } catch is CancellationError {
                 return
             } catch { errorMessage = "\(subscription.name.isEmpty ? subscription.url : subscription.name)：\(error.localizedDescription)" }

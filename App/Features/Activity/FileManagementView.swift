@@ -67,6 +67,7 @@ struct FileManagementView: View {
     @State private var tab = 0
     @State private var query = ""
     @State private var sortBySize = false
+    @State private var pendingSingleTXT: LocalBookImportFile?
     @State private var importsFile = false
     @State private var confirmsPartialExport = false
     @State private var selecting = false
@@ -165,9 +166,16 @@ struct FileManagementView: View {
     private var importAndRenameView: some View {
         fileList
         .readingLocalBookFileImporter(isPresented: $importsFile) { files in
-            Task { await model.importFiles(files, library: library) }
+            if files.count == 1, let file = files.first, file.url.pathExtension.lowercased() == "txt" {
+                pendingSingleTXT = file
+            } else {
+                Task { await model.importFiles(files, library: library) }
+            }
         } onError: { error in
             model.errorMessage = error.localizedDescription
+        }
+        .sheet(item: $pendingSingleTXT) { file in
+            TXTChapterPreviewView(file: file).environmentObject(library)
         }
         .alert("重命名文件", isPresented: Binding(get: { renameURL != nil }, set: { if !$0 { renameURL = nil } }), presenting: renameURL) { url in
             TextField("文件名", text: $newName)

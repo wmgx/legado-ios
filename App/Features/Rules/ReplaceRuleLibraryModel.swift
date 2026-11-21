@@ -6,6 +6,7 @@ import Foundation
 @MainActor
 final class ReplaceRuleLibraryModel: ObservableObject {
     @Published private(set) var rules: [ReplaceRule] = []
+    @Published private(set) var hasLoaded = false
     @Published var notice: Notice?
 
     struct Notice: Identifiable {
@@ -53,14 +54,9 @@ final class ReplaceRuleLibraryModel: ObservableObject {
     }
 
     func load() async {
+        defer { if !hasLoaded { hasLoaded = true } }
         do { rules = try await repository.load(); persistedRules = rules }
         catch { notice = .init(kind: .error, title: "净化规则读取失败", detail: error.localizedDescription) }
-    }
-
-    func applySyncedRules(_ values: [ReplaceRule]) async throws {
-        for rule in values { try ReplaceRuleValidator.validate(rule) }
-        let sorted = values.sorted { $0.sortOrder == $1.sortOrder ? $0.id < $1.id : $0.sortOrder < $1.sortOrder }
-        if sorted != rules { try await saveRules(sorted) }
     }
 
     struct ImportReview: Identifiable {
@@ -118,6 +114,8 @@ final class ReplaceRuleLibraryModel: ObservableObject {
     }
 
     func commitImport(_ review: ImportReview, selected: Set<Int64>) async -> Bool {
+        let background = ImportBackgroundTask()
+        defer { background.end() }
         let incoming = (review.added + review.updated + review.existing).filter { selected.contains($0.id) }
         guard !incoming.isEmpty else { return false }
         do {
@@ -157,6 +155,8 @@ final class ReplaceRuleLibraryModel: ObservableObject {
     func remove(id: Int64) async { await persist(rules.filter { $0.id != id }) }
 
     func applySilentSubscription(_ data: Data) async throws {
+        let background = ImportBackgroundTask()
+        defer { background.end() }
         let incoming = try importer.decode(data)
         let changed = incoming.filter { value in
             guard let old = rules.first(where: { $0.id == value.id }) else { return true }

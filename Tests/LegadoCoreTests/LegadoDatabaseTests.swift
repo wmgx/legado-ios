@@ -59,6 +59,33 @@ struct LegadoDatabaseTests {
         #expect(try await chapters.load(bookURL: book.bookUrl).isEmpty)
     }
 
+    @Test func replacesShelfBookAndDirectoryInOneTransaction() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = try LegadoDatabase(url: directory.appendingPathComponent("legado.sqlite3"))
+        let original = Book(bookUrl: "https://old.example/book", name: "书")
+        var replacement = Book(bookUrl: "https://new.example/book", name: original.name)
+        replacement.durChapterPos = 42
+        let chapter = BookChapter(url: "/old", title: "旧章", bookUrl: original.bookUrl, index: 0)
+        let newChapter = BookChapter(url: "/new", title: "新章", bookUrl: replacement.bookUrl, index: 0)
+        try await database.replaceBooks([original], directory: (original.bookUrl, [chapter]))
+
+        await #expect(throws: (any Error).self) {
+            try await database.applyBatch { [replacement] connection in
+                try connection.replaceBookGroups([BookGroup(groupId: 1, groupName: "测试分组")])
+                try connection.replaceBooks([replacement], directory: (replacement.bookUrl, [newChapter, newChapter]))
+            }
+        }
+        #expect(try await database.loadBookGroups().isEmpty)
+        #expect(try await database.loadBooks() == [original])
+        #expect(try await database.loadChapters(bookURL: original.bookUrl) == [chapter])
+        #expect(try await database.loadChapters(bookURL: replacement.bookUrl).isEmpty)
+
+        try await database.replaceBooks([replacement], directory: (replacement.bookUrl, [newChapter]))
+        #expect(try await database.loadBooks() == [replacement])
+        #expect(try await database.loadChapters(bookURL: replacement.bookUrl) == [newChapter])
+    }
+
     @Test func importsLegacyJSONOnlyIntoEmptyTables() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appending(path: UUID().uuidString, directoryHint: .isDirectory)
