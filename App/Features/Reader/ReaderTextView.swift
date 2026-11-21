@@ -65,6 +65,7 @@ struct ReaderTextView: UIViewRepresentable {
     let onTapAction: (Int) -> Void
     var onAddPurification: ((String) -> Void)? = nil
     var onManualNavigation: (() -> Void)? = nil
+    var speechFollowPosition: Int? = nil
     var speechRange: NSRange? = nil
     var speechIsPaused = false
     var onSpeakParagraph: ((Int, Int) -> Void)? = nil
@@ -169,7 +170,7 @@ struct ReaderTextView: UIViewRepresentable {
             ? "\(showsPrevious)|\(previousTitle ?? "")|\(previousText)|\(showsContinuation)|\(continuationTitle ?? "")|\(continuationText)".hashValue : 0
         let displaysTitle = titleMode != 2 || isVolume
         let titlePrefix = displaysTitle && !title.isEmpty ? title + "\n" : ""
-        let styleKey = "\(chapterRevision)|\(contentKey)|\(usesTwoPages)|\(title)|\(isVolume)|\(fontSize)|\(fontPath)|\(letterSpacing)|\(lineSpacing)|\(paragraphSpacing)|\(paragraphIndent)|\(paddingLeft)|\(paddingRight)|\(paddingTop)|\(paddingBottom)|\(headerInset)|\(footerInset)|\(fontWeight)|\(titleMode)|\(titleSize)|\(titleTopSpacing)|\(titleBottomSpacing)|\(underlineMode)|\(isSelectable)|\(fullJustify)|\(effectivePageAnimation)|\(foregroundColor.hash)|\(onSpeakParagraph != nil)"
+        let styleKey = "\(chapterRevision)|\(contentKey)|\(usesTwoPages)|\(title)|\(isVolume)|\(fontSize)|\(fontPath)|\(letterSpacing)|\(lineSpacing)|\(paragraphSpacing)|\(paragraphIndent)|\(paddingLeft)|\(paddingRight)|\(paddingTop)|\(paddingBottom)|\(headerInset)|\(footerInset)|\(fontWeight)|\(titleMode)|\(titleSize)|\(titleTopSpacing)|\(titleBottomSpacing)|\(underlineMode)|\(isSelectable)|\(fullJustify)|\(effectivePageAnimation)|\(foregroundColor.hash)"
         if context.coordinator.styleKey != styleKey || context.coordinator.adjacentContentKey != adjacentContentKey {
             if context.coordinator.shouldDeferRender(in: view) {
                 context.coordinator.needsDeferredRender = true
@@ -264,11 +265,10 @@ struct ReaderTextView: UIViewRepresentable {
                 coordinator?.reportPageRanges(in: view)
             }
         }
-        if let jumpPosition, context.coordinator.lastJumpPosition != jumpPosition {
-            context.coordinator.cancelTransitions()
+        if let jumpPosition = jumpPosition ?? speechFollowPosition, context.coordinator.lastJumpPosition != jumpPosition {
             context.coordinator.lastJumpPosition = jumpPosition
-            context.coordinator.scroll(to: jumpPosition, in: view)
-        } else if jumpPosition == nil {
+            context.coordinator.scroll(to: jumpPosition, in: view, interruptsPageTurn: true)
+        } else if jumpPosition == nil && speechFollowPosition == nil {
             context.coordinator.lastJumpPosition = nil
         }
         if let selectable = view as? ReaderLayoutTextView {
@@ -319,6 +319,7 @@ struct ReaderTextView: UIViewRepresentable {
         var lastJumpPosition: Int?
         private(set) var layoutGeneration = 0
         private var pendingScrollPosition: Int?
+        private var pendingScrollInterruptsPageTurn = false
         private var isApplyingScroll = false
         var hasPendingScroll: Bool { pendingScrollPosition != nil }
         var lastViewportSize = CGSize.zero
@@ -522,11 +523,12 @@ struct ReaderTextView: UIViewRepresentable {
             resetAutoPage()
         }
 
-        func scroll(to characterPosition: Int, in view: UITextView) {
+        func scroll(to characterPosition: Int, in view: UITextView, interruptsPageTurn: Bool = false) {
             guard !view.text.isEmpty else { return }
             layoutGeneration &+= 1
             let generation = layoutGeneration
             pendingScrollPosition = characterPosition
+            pendingScrollInterruptsPageTurn = interruptsPageTurn
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.layoutGeneration == generation else { return }
                 self.applyPendingScroll(in: view)
@@ -570,8 +572,11 @@ struct ReaderTextView: UIViewRepresentable {
                     target = min(max(point.y - view.adjustedContentInset.top, limits.minimum), limits.maximum)
                 }
             }
-            view.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+            let interruptsPageTurn = pendingScrollInterruptsPageTurn
             pendingScrollPosition = nil
+            if interruptsPageTurn, abs(view.contentOffset.y - target) < 0.5 { return true }
+            if interruptsPageTurn { cancelTransitions() }
+            view.setContentOffset(CGPoint(x: 0, y: target), animated: false)
             reportPage(in: view)
             reportPageRanges(in: view)
             animatePageTurn(in: view)

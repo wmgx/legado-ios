@@ -145,7 +145,7 @@ struct ReaderScrollView: UIViewRepresentable {
                     top: CGFloat(config.paddingTop), bottom: CGFloat(config.paddingBottom),
                     viewportHeight: view.bounds.height, scale: view.traitCollection.displayScale
                 )
-                let targetY = anchor.flatMap { offset(for: $0, blocks: newBlocks, frames: geometry.frames) }
+                let targetY = anchor.flatMap { lineRect(for: $0, blocks: newBlocks, frames: geometry.frames)?.minY }
                 let correction = targetY.map { $0 - view.contentOffset.y } ?? 0
                 let newIDs = newBlocks.map(\.id)
                 let oldSet = Set(oldIDs), newSet = Set(newIDs)
@@ -187,17 +187,18 @@ struct ReaderScrollView: UIViewRepresentable {
                 restored = true
                 seek(chapter: chapter.chapter.id, position: config.requestedPosition, includeHeading: config.requestedPosition == 0)
             }
-            if let position = config.jumpPosition {
-                let key = "\(parent.activeIndex):\(position)"
+            if let position = config.jumpPosition ?? config.speechFollowPosition {
+                let followsSpeech = config.jumpPosition == nil
+                let key = "\(parent.activeIndex):\(position):\(followsSpeech)"
                 if jumpKey != key {
                     jumpKey = key
                     let anchor = Anchor(chapter: parent.activeIndex, position: position, inHeading: false, screenY: 0)
                     let layout = view.collectionViewLayout as! ReaderContinuousLayout
-                    let y = offset(for: anchor, blocks: blocks, frames: layout.frames)
-                    let visible = y.map { $0 >= view.bounds.minY && $0 < view.bounds.maxY - CGFloat(config.fontSize * 2) } ?? false
-                    if config.speechRange == nil {
+                    let line = lineRect(for: anchor, blocks: blocks, frames: layout.frames)
+                    let visible = line.map { $0.maxY > view.bounds.minY && $0.minY < view.bounds.maxY } ?? false
+                    if !followsSpeech {
                         seek(chapter: parent.activeIndex, position: position, includeHeading: position == 0)
-                    } else if !visible, let y {
+                    } else if !visible, let y = line?.minY {
                         // 朗读跟随：正在读的行刚滑出屏幕时，平滑滚动让它停在上方约 1/4 处，而不是瞬间跳到段首顶格。
                         let near = y >= view.bounds.minY - view.bounds.height && y < view.bounds.maxY + view.bounds.height
                         let maximum = max(layout.collectionViewContentSize.height - view.bounds.height, 0)
@@ -288,14 +289,17 @@ struct ReaderScrollView: UIViewRepresentable {
             parent.onPositionChanged(anchor.chapter, anchor.position)
             let config = parent.configuration
             let layout = view.collectionViewLayout as! ReaderContinuousLayout
-            let ranges = chapter.pageRanges(height: max(view.bounds.height, 1), scale: max(view.traitCollection.displayScale, 1))
-            let total = max(ranges.count, 1)
-            let page = ranges.firstIndex(where: { anchor.position < NSMaxRange($0) }).map { $0 + 1 } ?? total
-            if config.currentPage != page { config.currentPage = page }
-            if config.totalPages != total { config.totalPages = total }
-            if config.pageRanges != ranges { config.pageRanges = ranges }
-            let key = "\(anchor.chapter):\(page)"
-            if lastPageKey != key { lastPageKey = key; config.onPageChanged() }
+            // While following speech, a visible neighboring chapter cannot replace the active chapter's ranges.
+            if anchor.chapter == parent.activeIndex {
+                let ranges = chapter.pageRanges(height: max(view.bounds.height, 1), scale: max(view.traitCollection.displayScale, 1))
+                let total = max(ranges.count, 1)
+                let page = ranges.firstIndex(where: { anchor.position < NSMaxRange($0) }).map { $0 + 1 } ?? total
+                if config.currentPage != page { config.currentPage = page }
+                if config.totalPages != total { config.totalPages = total }
+                if config.pageRanges != ranges { config.pageRanges = ranges }
+                let key = "\(anchor.chapter):\(page)"
+                if lastPageKey != key { lastPageKey = key; config.onPageChanged() }
+            }
             let runway = view.bounds.height * 3
             if let last = parent.chapters.last, layout.collectionViewContentSize.height - view.bounds.maxY < runway,
                requestedAhead != last.id {
@@ -354,7 +358,7 @@ struct ReaderScrollView: UIViewRepresentable {
             )
         }
 
-        private func offset(for anchor: Anchor, blocks: [ReaderScrollBlock], frames: [CGRect]) -> CGFloat? {
+        private func lineRect(for anchor: Anchor, blocks: [ReaderScrollBlock], frames: [CGRect]) -> CGRect? {
             guard let chapter = blocks.first(where: { $0.chapter.chapter.id == anchor.chapter })?.chapter else { return nil }
             let character = anchor.inHeading ? 0 : ReaderPositionResolver.renderedLocation(
                 position: anchor.position, prefixLength: chapter.bodyStart, renderedLength: chapter.storage.length
@@ -363,17 +367,17 @@ struct ReaderScrollView: UIViewRepresentable {
             guard let row = blocks.firstIndex(where: {
                 $0.chapter.chapter.id == anchor.chapter && NSLocationInRange(glyph, $0.glyphRange)
             }) else { return nil }
-            let lineY = chapter.manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+            let line = chapter.manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
             let block = blocks[row]
             let top = block.secondGlyphRange.map { NSLocationInRange(glyph, $0) } == true ? block.secondTop : block.top
-            return frames[row].minY + lineY - top - anchor.screenY
+            return line.offsetBy(dx: 0, dy: frames[row].minY - top - anchor.screenY)
         }
 
         private func seek(chapter: Int, position: Int, includeHeading: Bool) {
             guard let view else { return }
             let layout = view.collectionViewLayout as! ReaderContinuousLayout
             let anchor = Anchor(chapter: chapter, position: max(position, 0), inHeading: includeHeading, screenY: 0)
-            guard let y = offset(for: anchor, blocks: blocks, frames: layout.frames) else { return }
+            guard let y = lineRect(for: anchor, blocks: blocks, frames: layout.frames)?.minY else { return }
             let maximum = max(layout.collectionViewContentSize.height - view.bounds.height, 0)
             view.setContentOffset(CGPoint(x: 0, y: min(max(y, 0), maximum)), animated: false)
         }

@@ -214,14 +214,20 @@ extension ReaderView {
             floatingSpeechPositionButton("原进度", icon: "arrow.uturn.backward", action: returnToSpeechPosition)
                 .accessibilityLabel("回到朗读位置")
                 .accessibilityIdentifier("reader.returnToSpeech")
-            Rectangle().fill(foregroundColor.opacity(0.25)).frame(width: 0.5, height: 14)
+            Rectangle().fill(foregroundColor.opacity(0.12)).frame(width: 0.5, height: 14)
             floatingSpeechPositionButton("从本页听", icon: "headphones", action: speakFromCurrentPage)
                 .accessibilityIdentifier("reader.speechFromPage")
         }
         .buttonStyle(.plain)
-        .background(Capsule().fill(foregroundColor.opacity(0.10)))
+        .background {
+            Capsule().fill(backgroundColor)
+                .overlay { Capsule().fill(foregroundColor.opacity(0.08)) }
+                .overlay { Capsule().strokeBorder(foregroundColor.opacity(0.12), lineWidth: 0.5) }
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        }
         .fixedSize()
-        .transition(.opacity)
+        .transition(.asymmetric(insertion: .offset(y: 6).combined(with: .opacity),
+                                removal: .offset(y: -6).combined(with: .opacity)))
     }
 
     private func floatingSpeechPositionButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -230,10 +236,10 @@ extension ReaderView {
                 Image(systemName: icon).font(.system(size: 13))
                 Text(title).font(.system(size: 14))
             }
-            .foregroundStyle(foregroundColor.opacity(0.75))
-            .padding(.horizontal, 14)
-            .frame(height: 32)
-            .contentShape(SpeechPositionHitArea())
+            .foregroundStyle(foregroundColor)
+            .padding(.horizontal, 16)
+            .frame(height: 36)
+            .contentShape(Rectangle())
         }
     }
 
@@ -430,10 +436,6 @@ extension ReaderView {
     }
 }
 
-private struct SpeechPositionHitArea: Shape {
-    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: 0, dy: -6)) }
-}
-
 struct SpeechMenuHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
@@ -454,7 +456,7 @@ extension ReaderView {
                 .font(.caption)
                 .padding(12)
                 .background(ReadingTheme.canvas, in: RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 12).padding(.bottom, 40)
+                .padding(.horizontal, 12).padding(.bottom, readerFloatingBottomInset)
                 .accessibilityIdentifier("reader.speechError")
             } else if isAutoReading {
                 Button {
@@ -466,7 +468,7 @@ extension ReaderView {
                         .background(ReadingTheme.canvas, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .padding(.leading, 12).padding(.bottom, 40)
+                .padding(.leading, 12).padding(.bottom, readerFloatingBottomInset)
                 .accessibilityIdentifier("reader.autoReadingStatus")
             }
         }
@@ -491,8 +493,10 @@ extension ReaderView {
                 let nearEdge = sideInset + halfWidth + 12
                 let farEdge = max(nearEdge, size.width - nearEdge)
                 let top = min(56, size.height / 2)
+                let floatingControlHeight: CGFloat = showsSpeechPositionOverlay
+                    || (returnPoint != nil && !showsReaderMenu) ? 36 + 8 : 0
                 let bottomClearance = showsReaderMenu ? speechMenuHeight + 40
-                    : (showsSpeechPositionOverlay ? max(56, footerPaddingBottom + 58) : 56)
+                    : readerFloatingBottomInset + floatingControlHeight + 28
                 let bottom = max(size.height - bottomClearance, top)
                 let x = speechPlayerTrailing ? farEdge : nearEdge
                 let y: CGFloat = speechPlayerHeight < 0 ? size.height - 148 : size.height * CGFloat(speechPlayerHeight)

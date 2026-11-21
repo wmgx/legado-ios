@@ -12,6 +12,10 @@ final class LiveReadingFlowUITests: XCTestCase {
         return app
     }()
 
+    private var realBookOnShelf: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "家父汉高祖、历史系之狼")).firstMatch
+    }
+
     func testSearchLatencyAndCachedQuery() throws {
         guard ProcessInfo.processInfo.environment["LEGADO_SEARCH_UI_BENCHMARK"] == "1" else {
             throw XCTSkip("Use the LegadoSearchPerformanceUITests scheme with the imported catalog")
@@ -172,7 +176,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-pageAnim", "0", "-themeMode", "1"]
         app.launch()
-        let resume = app.buttons["bookshelf.continue"]
+        let resume = realBookOnShelf
         XCTAssertTrue(resume.waitForExistence(timeout: 30))
         resume.tap()
         waitForBody(containing: "隔壁家的太子")
@@ -184,7 +188,7 @@ final class LiveReadingFlowUITests: XCTestCase {
     func testBookshelfPullToRefreshReportsUpdate() throws {
         app.launchArguments = ["-defaultHomePage", "bookshelf", "-themeMode", "1"]
         app.launch()
-        XCTAssertTrue(app.buttons["bookshelf.continue"].waitForExistence(timeout: 30))
+        XCTAssertTrue(realBookOnShelf.waitForExistence(timeout: 30))
         let top = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.3))
         top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.85)))
         let alert = app.alerts["书架更新"]
@@ -204,7 +208,7 @@ final class LiveReadingFlowUITests: XCTestCase {
             app.terminate()
             app.launchArguments = ["-pageAnim", String(mode), "-textSize", "32", "-themeMode", "1", "-screenOrientation", "0"]
             app.launch()
-            let resume = app.buttons["bookshelf.continue"]
+            let resume = realBookOnShelf
             XCTAssertTrue(resume.waitForExistence(timeout: 30))
             resume.tap()
             let body = mode == 3 ? app.collectionViews["reader.continuous"] : app.textViews["reader.text"]
@@ -266,7 +270,7 @@ final class LiveReadingFlowUITests: XCTestCase {
                                    "-pageAnim", "0", "-tipFooterRight", "4",
                                    "-themeMode", light ? "1" : "2", "-readerTheme", light ? "preset1" : "night"]
             app.launch()
-            let resume = app.buttons["bookshelf.continue"]
+            let resume = realBookOnShelf
             XCTAssertTrue(resume.waitForExistence(timeout: 20))
             resume.tap()
             XCTAssertTrue(body.waitForExistence(timeout: 30))
@@ -398,7 +402,7 @@ final class LiveReadingFlowUITests: XCTestCase {
             attach("review-\(theme)-\(tab)")
         }
         app.buttons["书架"].firstMatch.tap()
-        let resume = app.buttons["bookshelf.continue"]
+        let resume = realBookOnShelf
         XCTAssertTrue(resume.waitForExistence(timeout: 20))
         resume.tap()
         XCTAssertTrue(app.textViews["reader.text"].firstMatch.waitForExistence(timeout: 30))
@@ -480,7 +484,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.buttons["关闭"].tap()
         showReaderMenu()
         app.buttons["返回"].tap()
-        XCTAssertTrue(app.buttons["bookshelf.continue"].waitForExistence(timeout: 10))
+        XCTAssertTrue(realBookOnShelf.waitForExistence(timeout: 10))
         app.buttons["我的"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["page.header.我的"].waitForExistence(timeout: 10))
         let profile = app.scrollViews["profile.scroll"]
@@ -524,7 +528,7 @@ final class LiveReadingFlowUITests: XCTestCase {
                                "-readAloudByPage", "0", "-tipFooterRight", "6", "-themeMode", theme, "-readerTheme", theme == "2" ? "night" : "preset1"]
         app.launch()
         XCUIDevice.shared.orientation = orientation
-        let resume = app.buttons["bookshelf.continue"]
+        let resume = realBookOnShelf
         XCTAssertTrue(resume.waitForExistence(timeout: 20)); resume.tap()
         XCTAssertTrue(app.textViews["reader.text"].firstMatch.waitForExistence(timeout: 30))
         if mode == "3" { XCTAssertTrue(app.collectionViews["reader.continuous"].exists) }
@@ -667,7 +671,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.launchArguments = ["-defaultHomePage", "bookshelf", "-screenOrientation", "0", "-themeMode", theme,
                                "-readerTheme", theme == "2" ? "night" : "preset1"]
         app.launch()
-        let resume = app.buttons["bookshelf.continue"]
+        let resume = realBookOnShelf
         XCTAssertTrue(resume.waitForExistence(timeout: 20)); resume.tap()
         XCTAssertTrue(app.textViews["reader.text"].firstMatch.waitForExistence(timeout: 30))
         if let templateMode = ProcessInfo.processInfo.environment["LEGADO_REVIEW_TEMPLATE"] {
@@ -807,7 +811,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["-defaultHomePage", "bookshelf", "-screenOrientation", "0"]
         app.launch()
-        let resume = app.buttons["bookshelf.continue"]
+        let resume = realBookOnShelf
         XCTAssertTrue(resume.waitForExistence(timeout: 20))
         resume.tap()
         XCTAssertTrue(app.textViews["reader.text"].firstMatch.waitForExistence(timeout: 30))
@@ -867,7 +871,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.navigationBars["导入朗读引擎"].buttons["导入"].tap()
         XCTAssertTrue(app.navigationBars["导入完成"].waitForExistence(timeout: 10))
         app.buttons["完成"].tap()
-        let resume = app.buttons["bookshelf.continue"]
+        let resume = realBookOnShelf
         XCTAssertTrue(resume.waitForExistence(timeout: 20))
         resume.tap()
         XCTAssertTrue(app.collectionViews["reader.continuous"].waitForExistence(timeout: 30))
@@ -919,7 +923,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         let mode = ProcessInfo.processInfo.environment["LEGADO_SELECTION_MODE"] ?? "3"
         app.launchArguments = ["-pageAnim", mode, "-themeMode", ProcessInfo.processInfo.environment["LEGADO_READER_THEME_MODE"] ?? "1", "-readerTheme", ProcessInfo.processInfo.environment["LEGADO_READER_THEME"] ?? "night", "-screenOrientation", "0", "-defaultHomePage", "bookshelf"]
         app.launch()
-        let resume = app.buttons["bookshelf.continue"]
+        let resume = realBookOnShelf
         XCTAssertTrue(resume.waitForExistence(timeout: 20))
         resume.tap()
         let text = app.textViews["reader.text"].firstMatch
@@ -1029,7 +1033,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["-pageAnim", "3", "-themeMode", "1", "-screenOrientation", "0"]
         app.launch()
-        let resume = app.buttons["bookshelf.continue"]
+        let resume = realBookOnShelf
         XCTAssertTrue(resume.waitForExistence(timeout: 30))
         resume.tap()
         let reader = app.collectionViews["reader.continuous"]

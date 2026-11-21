@@ -419,9 +419,14 @@ extension ReaderView {
                     List(contentSearchResults) { paragraph in
                         Button {
                             rememberReturnPoint()
+                            detachSpeechPosition()
                             readerPosition = paragraph.id
                             readerJumpPosition = nil
-                            DispatchQueue.main.async { readerJumpPosition = paragraph.id }
+                            let generation = model.chapterLoadGeneration
+                            DispatchQueue.main.async {
+                                guard model.chapterLoadGeneration == generation else { return }
+                                readerJumpPosition = paragraph.id
+                            }
                             showsContentSearch = false
                         } label: {
                             Text(paragraph.text)
@@ -561,7 +566,11 @@ extension ReaderView {
         if point.chapter == model.currentIndex, model.hasLoadedCurrentChapter {
             readerPosition = point.position
             readerJumpPosition = nil
-            DispatchQueue.main.async { readerJumpPosition = point.position }
+            let generation = model.chapterLoadGeneration
+            DispatchQueue.main.async {
+                guard model.chapterLoadGeneration == generation else { return }
+                readerJumpPosition = point.position
+            }
         } else {
             spreadStarts[point.chapter] = point.position
             previousSpreads[point.chapter] = nil

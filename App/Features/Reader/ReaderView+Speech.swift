@@ -30,6 +30,8 @@ extension ReaderView {
 
     func resetSpeechSessionUI() {
         speechStartGeneration &+= 1
+        readerJumpPosition = nil
+        speechFollowPosition = nil
         showsParagraphPlayback = false
         followsSpeechPosition = false
         speechChapterIndex = nil
@@ -68,6 +70,7 @@ extension ReaderView {
         }
         showsParagraphPlayback = true
         followsSpeechPosition = true
+        speechFollowPosition = nil
         startConfiguredSpeech()
     }
 
@@ -404,9 +407,11 @@ extension ReaderView {
             pendingChapter = nil
             model.select(index: chapter, position: position)
         } else {
+            let generation = model.chapterLoadGeneration
             readerJumpPosition = nil
             DispatchQueue.main.async {
-                guard followsSpeechPosition, speechChapterIndex == model.currentIndex else { return }
+                guard followsSpeechPosition, model.chapterLoadGeneration == generation,
+                      speechChapterIndex == model.currentIndex else { return }
                 readerJumpPosition = speech.currentCharacterPosition
             }
         }
@@ -425,6 +430,7 @@ extension ReaderView {
     func startParagraphSpeech(chapter: Int, position: Int) {
         speechStartGeneration &+= 1
         speech.stop(preservingNowPlaying: true)
+        speechFollowPosition = nil
         followsSpeechPosition = true
         showsParagraphPlayback = true
         showsReaderMenu = false
@@ -437,6 +443,7 @@ extension ReaderView {
                 saveProgress(immediate: true)
                 resumesSpeechAfterChapterLoad = true
                 readerJumpPosition = nil
+                readerPageRanges = []
                 model.select(index: chapter, position: position)
                 configureSpeech()
             } else {
@@ -528,18 +535,22 @@ extension ReaderView {
             return
         }
         // 用户手动翻走（不再跟随朗读）时，只推进朗读，不把画面拉回朗读页。
-        if followsSpeechPosition { readerPosition = NSMaxRange(speechPageRanges[speechPageIndex]) }
-        guard speechPageRanges.indices.contains(speechPageIndex + 1) else {
+        let position = NSMaxRange(speechPageRanges[speechPageIndex])
+        if speechChapterIndex == model.currentIndex, !readerPageRanges.isEmpty {
+            speechPageRanges = readerPageRanges
+        }
+        guard let nextPage = speechPageRanges.firstIndex(where: { position < NSMaxRange($0) }) else {
             continueSpeechToNextChapter()
             return
         }
-        speechPageIndex += 1
-        let nextPosition = speechPageRanges[speechPageIndex].location
+        speechPageIndex = nextPage
+        let nextPosition = max(position, speechPageRanges[nextPage].location)
         if followsSpeechPosition {
             readerPosition = nextPosition
-            readerJumpPosition = nextPosition
+            readerJumpPosition = nil
+            speechFollowPosition = nextPosition
         }
-        speakPage(at: speechPageIndex, startsPaused: startsPaused)
+        speakPage(at: speechPageIndex, from: nextPosition, startsPaused: startsPaused)
     }
 
     func prefetchNextChapterSpeech(engine: HttpTTS) {
@@ -569,6 +580,7 @@ extension ReaderView {
                 if followsSpeechPosition {
                     resumesSpeechAfterChapterLoad = true
                     readerJumpPosition = nil
+                    readerPageRanges = []
                     model.select(index: next)
                     return
                 }
@@ -587,6 +599,7 @@ extension ReaderView {
         saveProgress(immediate: true)
         resumesSpeechAfterChapterLoad = true
         readerJumpPosition = nil
+        readerPageRanges = []
         model.goNext()
         configureSpeech()
         previousSpreads[model.currentIndex] = nil
@@ -602,6 +615,7 @@ extension ReaderView {
         speech.stop(preservingNowPlaying: true)
         resumesSpeechAfterChapterLoad = true
         readerJumpPosition = nil
+        readerPageRanges = []
         if direction < 0 { model.goPrevious() } else { model.goNext() }
         configureSpeech()
         previousSpreads[model.currentIndex] = nil

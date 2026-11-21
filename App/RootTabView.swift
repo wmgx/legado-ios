@@ -187,7 +187,7 @@ private struct BookshelfView: View {
                     if displayedBooks.isEmpty {
                         EmptyBookshelfHero { showsLocalImporter = true }
                     } else {
-                        if let book = recentBook {
+                        if library.books.count >= 7, let book = recentBook {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text("最近阅读")
                                     .font(.subheadline.weight(.medium))

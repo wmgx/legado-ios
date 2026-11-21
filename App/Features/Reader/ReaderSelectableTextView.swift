@@ -1,13 +1,46 @@
 import SwiftUI
 import UIKit
 
+private final class ReaderHighlightLayoutManager: NSLayoutManager {
+    private(set) var speechRange: NSRange?
+    private var speechColor: UIColor = .clear
+
+    func setSpeechHighlight(_ range: NSRange?, color: UIColor) {
+        guard range != speechRange || (range != nil && color != speechColor) else { return }
+        let previous = speechRange
+        speechRange = range
+        speechColor = color
+        let textRange = NSRange(location: 0, length: textStorage?.length ?? 0)
+        for highlight in [previous, range].compactMap({ $0 }) {
+            let visible = NSIntersectionRange(highlight, textRange)
+            if visible.length > 0 { invalidateDisplay(forCharacterRange: visible) }
+        }
+    }
+
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
+        // Draw speech decoration without invalidating TextKit layout or its scroll offset.
+        if glyphsToShow.length > 0, let speechRange, let textStorage, NSMaxRange(speechRange) <= textStorage.length,
+           let container = textContainer(forGlyphAt: glyphsToShow.location, effectiveRange: nil) {
+            let highlighted = NSIntersectionRange(glyphsToShow, glyphRange(forCharacterRange: speechRange, actualCharacterRange: nil))
+            if highlighted.length > 0 {
+                speechColor.setFill()
+                enumerateEnclosingRects(forGlyphRange: highlighted,
+                    withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container) { rect, _ in
+                    UIRectFillUsingBlendMode(rect.offsetBy(dx: origin.x, dy: origin.y), .normal)
+                }
+            }
+        }
+        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+    }
+}
+
 // 可选择正文视图：选区菜单、净化规则、朗读高亮与段落播放按钮
 class ReaderSelectableTextView: UITextView, UITextViewDelegate {
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         if let textContainer { super.init(frame: frame, textContainer: textContainer) }
         else {
             let storage = NSTextStorage()
-            let manager = NSLayoutManager()
+            let manager = ReaderHighlightLayoutManager()
             let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
             storage.addLayoutManager(manager)
             manager.addTextContainer(container)
@@ -28,7 +61,6 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
     }
 
     private var speechBodyRange = NSRange(location: 0, length: 0)
-    private var speechHighlight: NSRange?
     private var paragraphPlayback: ((Int) -> Void)?
     private var paragraphButtonPrefix = "reader.paragraph"
     private var paragraphButtons: [Int: UIButton] = [:]
@@ -44,7 +76,6 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
     }
 
     var speechBackgroundIsDark = false
-    private var lastSpeechBackgroundIsDark = false
 
     func updateSpeechPresentation(bodyRange: NSRange, highlight: NSRange?, buttonPrefix: String,
                                   onPlay: ((Int) -> Void)?) {
@@ -53,24 +84,9 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
             let range = NSIntersectionRange(value, body)
             return range.length > 0 ? range : nil
         }
-        let missing = next.map { textStorage.attribute(.backgroundColor, at: $0.location, effectiveRange: nil) == nil } ?? false
-        if next != speechHighlight || missing || (next != nil && lastSpeechBackgroundIsDark != speechBackgroundIsDark) {
-            lastSpeechBackgroundIsDark = speechBackgroundIsDark
-            let old = speechHighlight
-            speechHighlight = next
-            // 修改文本属性会触发重新排版，分页模式下可能重置 contentOffset，把用户翻到的页拉回去。
-            let offset = contentOffset
-            defer { if contentOffset != offset { setContentOffset(offset, animated: false) } }
-            textStorage.beginEditing()
-            if let old {
-                textStorage.removeAttribute(.backgroundColor, range: NSIntersectionRange(old, NSRange(location: 0, length: textStorage.length)))
-            }
-            if let next {
-                let color = UIColor.readerSpeechOrange.withAlphaComponent(speechBackgroundIsDark ? 0.30 : 0.22)
-                textStorage.addAttribute(.backgroundColor, value: color, range: next)
-            }
-            textStorage.endEditing()
-        }
+        (layoutManager as? ReaderHighlightLayoutManager)?.setSpeechHighlight(
+            next, color: UIColor.readerSpeechOrange.withAlphaComponent(speechBackgroundIsDark ? 0.30 : 0.22)
+        )
         speechBodyRange = body
         paragraphPlayback = onPlay
         paragraphButtonPrefix = buttonPrefix
@@ -116,7 +132,7 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
                         paragraphButtons[offset] = button; addSubview(button)
                     }
                     button.tag = offset
-                    let active = speechHighlight.map { NSIntersectionRange($0, paragraph).length > 0 } == true
+                    let active = (layoutManager as? ReaderHighlightLayoutManager)?.speechRange.map { NSIntersectionRange($0, paragraph).length > 0 } == true
                     let color = (textStorage.attribute(.foregroundColor, at: first.location, effectiveRange: nil) as? UIColor) ?? .label
                     var configuration = UIButton.Configuration.plain()
                     configuration.image = UIImage(systemName: active && !speechIsPaused ? "pause.fill" : "play.fill")
@@ -193,7 +209,7 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
 final class ReaderLayoutTextView: ReaderSelectableTextView {
     init() {
         let storage = NSTextStorage()
-        let manager = NSLayoutManager()
+        let manager = ReaderHighlightLayoutManager()
         let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         storage.addLayoutManager(manager)
         manager.addTextContainer(container)

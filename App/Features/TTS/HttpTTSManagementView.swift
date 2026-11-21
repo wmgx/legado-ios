@@ -117,8 +117,9 @@ struct SpeechSettingsView: View {
         } label: {
             SpeechVoiceValueRow(title: title,
                 value: speechVoiceName(bookVoice == nil ? defaultEngine : bookVoice?.wrappedValue.engine ?? "__global__",
-                                      voice: bookVoice?.wrappedValue.voice ?? voice, engines: model.engines,
-                                      onlineVoice: bookVoice?.wrappedValue.voice))
+                                      voice: bookVoice?.wrappedValue.engine == "" ? bookVoice?.wrappedValue.voice ?? voice : voice,
+                                      engines: model.engines, onlineVoice: bookVoice?.wrappedValue.voice,
+                                      defaultEngine: defaultEngine, includesService: bookVoice == nil))
                 .id(defaultVoiceRevision)
         }
     }
@@ -134,15 +135,27 @@ struct SpeechSettingsView: View {
 }
 
 @MainActor
-private func speechVoiceName(_ id: String, voice: String, engines: [HttpTTS], onlineVoice: String? = nil) -> String {
-    if id == "__global__" { return "跟随默认" }
-    if id.isEmpty {
-        guard !voice.isEmpty else { return "默认中文声音" }
-        return AVSpeechSynthesisVoice(identifier: voice).map { "\($0.name) · \($0.language)" } ?? "默认中文声音"
+private func speechVoiceName(_ id: String, voice: String, engines: [HttpTTS], onlineVoice: String? = nil,
+                             defaultEngine: String, includesService: Bool = false) -> String {
+    let engineID = id == "__global__" ? defaultEngine : id
+    let name: String
+    if engineID.isEmpty {
+        let system = AVSpeechSynthesisVoice(identifier: voice)
+        name = system.map { includesService ? "\($0.name) · \($0.language)" : $0.name } ?? "默认中文声音"
+    } else if let engine = engines.first(where: { String($0.id) == engineID }) {
+        let selected = (id == "__global__" ? nil : onlineVoice) ?? savedSpeechVoice(engine)
+        let voices = engine.openAIServiceAddress.map { HttpTTSServiceSetupView.cachedVoices(for: $0) }
+        if includesService {
+            name = engine.voiceDisplayName(voice: selected, voices: voices)
+        } else {
+            let match = voices?.first { $0.id == selected }
+            name = match.map { $0.localizedName ?? $0.name }
+                ?? (engine.openAIServiceAddress == nil ? engine.voiceServiceDisplayName : selected)
+        }
+    } else {
+        name = "引擎已移除"
     }
-    guard let engine = engines.first(where: { String($0.id) == id }) else { return "引擎已移除" }
-    return engine.voiceDisplayName(voice: onlineVoice ?? savedSpeechVoice(engine),
-                                   voices: engine.openAIServiceAddress.map { HttpTTSServiceSetupView.cachedVoices(for: $0) })
+    return id == "__global__" ? "默认（\(name)）" : name
 }
 
 private func speechLoginValues(_ engine: HttpTTS) -> [String: Any] {
@@ -201,33 +214,31 @@ private struct SpeechVoiceSelectionView: View {
 
     var body: some View {
         List {
-            Section {
-                if let bookVoice {
-                    Picker("声音模式", selection: Binding(
-                        get: { followsDefault },
-                        set: { follows in
-                            stopPreview()
-                            bookVoice.wrappedValue = .init(engine: follows ? nil : defaultEngine, voice: nil)
+            Section { voiceCard }
+            if let bookVoice {
+                Section {
+                    Button {
+                        stopPreview()
+                        bookVoice.wrappedValue = .init(engine: nil, voice: nil)
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("使用默认声音").foregroundStyle(.primary)
+                                Text("\(defaultVoiceName) · \(defaultServiceName)")
+                                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if followsDefault {
+                                Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                                    .accessibilityHidden(true)
+                            }
                         }
-                    )) {
-                        Text("跟随默认").tag(true)
-                        Text("本书单独设置").tag(false)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("speech.bookMode")
-                }
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(currentVoiceName).font(.system(size: 17, weight: .semibold))
-                        Text(effectiveEngine?.voiceServiceDisplayName ?? "系统声音")
-                            .font(.system(size: 13)).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if bookVoice == nil { previewButton }
-                }
-                if bookVoice != nil { previewButton }
-                if let error = saveError ?? preview.errorMessage {
-                    Text(error).font(.system(size: 13)).foregroundStyle(.red).lineLimit(1)
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(followsDefault ? .isSelected : [])
+                    .accessibilityIdentifier("speech.useDefaultVoice")
                 }
             }
             ForEach(sortedServices) { engine in
@@ -246,14 +257,10 @@ private struct SpeechVoiceSelectionView: View {
                         }
                     }
                 } header: { Text(engine.voiceServiceDisplayName).textCase(nil) }
-                .disabled(followsDefault)
-                .opacity(followsDefault ? 0.5 : 1)
             }
             Section {
                 voiceRow("默认中文声音", engine: "", voice: nil, id: "speech.choose.system")
             } header: { Text("系统声音").textCase(nil) }
-            .disabled(followsDefault)
-            .opacity(followsDefault ? 0.5 : 1)
             Section {
                 NavigationLink("管理朗读服务") {
                     HttpTTSManagementView(sampleText: sampleText)
@@ -287,11 +294,41 @@ private struct SpeechVoiceSelectionView: View {
         .onDisappear { stopPreview() }
     }
 
-    private var currentVoiceName: String {
-        guard let engine = effectiveEngine else {
-            return effectiveEngineID.isEmpty ? "默认中文声音" : "引擎已移除"
+    private var effectiveServiceName: String { effectiveEngine?.voiceServiceDisplayName ?? "系统声音" }
+
+    private var defaultServiceName: String {
+        model.engines.first { String($0.id) == defaultEngine }?.voiceServiceDisplayName ?? "系统声音"
+    }
+
+    private var defaultVoiceName: String {
+        voiceName(engineID: defaultEngine, voice: nil, systemID: systemVoice)
+    }
+
+    private var voiceCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(voiceName(engineID: effectiveEngineID, voice: bookVoice?.wrappedValue.voice,
+                                   systemID: bookVoice?.wrappedValue.voice ?? systemVoice))
+                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(.primary)
+                    Text(bookVoice == nil ? effectiveServiceName
+                         : "\(followsDefault ? "跟随默认" : "本书专用") · \(effectiveServiceName)")
+                        .font(.system(size: 13)).foregroundStyle(.secondary)
+                }
+                Spacer()
+                previewButton
+            }
+            if let error = saveError ?? preview.errorMessage {
+                Text(error).font(.system(size: 13)).foregroundStyle(.red).lineLimit(1)
+            }
         }
-        let current = selectedVoice(for: engine)
+    }
+
+    private func voiceName(engineID: String, voice: String?, systemID: String) -> String {
+        guard let engine = model.engines.first(where: { String($0.id) == engineID }) else {
+            return speechVoiceName(engineID, voice: systemID, engines: model.engines, defaultEngine: defaultEngine)
+        }
+        let current = voice ?? savedSpeechVoice(engine)
         return voices(for: engine).first { $0.id == current }.map { $0.localizedName ?? $0.name }
             ?? (engine.openAIServiceAddress == nil ? "默认" : current)
     }
@@ -323,8 +360,10 @@ private struct SpeechVoiceSelectionView: View {
             HStack {
                 Text(title).foregroundStyle(.primary)
                 Spacer()
-                if match {
-                    if preview.isBuffering { ProgressView().controlSize(.small) }
+                if match && followsDefault {
+                    Text("默认").font(.system(size: 13)).foregroundStyle(.secondary)
+                } else if match {
+                    if preview.isBuffering && bookVoice == nil { ProgressView().controlSize(.small) }
                     else {
                         Image(systemName: "checkmark")
                             .foregroundStyle(Color.accentColor)
@@ -336,7 +375,7 @@ private struct SpeechVoiceSelectionView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(match ? .isSelected : [])
+        .accessibilityAddTraits(match && !followsDefault ? .isSelected : [])
         .accessibilityIdentifier(id)
     }
 
@@ -793,7 +832,7 @@ struct HttpTTSImportView: View {
                                 NavigationLink("配置参数 · \(engine.name)") { httpTTSConfiguration(engine, library: library) }
                             }
                         }
-                        Text("已保存配置，可用性尚未检测。请先试听；书籍选择“跟随默认”即可使用默认朗读声音。")
+                        Text("已保存配置，可用性尚未检测。请先试听；书籍选择“使用默认声音”即可使用默认朗读声音。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 } else if engines.isEmpty {

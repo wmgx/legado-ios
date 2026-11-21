@@ -64,6 +64,7 @@ struct ReaderView: View {
     @State var fontError: String?
     @State var editsParagraphIndent = false
     @State var readerJumpPosition: Int?
+    @State var speechFollowPosition: Int?
     @State var contentSearchQuery = ""
     @State var readerPosition = 0
     @State var readerPageRanges: [NSRange] = []
@@ -71,6 +72,7 @@ struct ReaderView: View {
     @State var speechChapterIndex: Int?
     @State var speechChapterText = ""
     @State var speechPageRanges: [NSRange] = []
+    @State var footerRowHeight: CGFloat = 0
     @State var miniPlayerDrag: CGSize = .zero
     @State var speechMenuHeight: CGFloat = 0
     @AppStorage("readerSpeechPlayerHeight") var speechPlayerHeight = -1.0
@@ -344,11 +346,14 @@ struct ReaderView: View {
             Task { @MainActor in speechMenuHeight = height }
         }
         .overlay(alignment: .bottom) {
-            if showsSpeechPositionOverlay && !footerVisible {
-                floatingSpeechPositionCapsule.padding(.bottom, 12)
+            if showsSpeechPositionOverlay {
+                floatingSpeechPositionCapsule.padding(.bottom, readerFloatingBottomInset)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: showsSpeechPositionOverlay)
+        .onPreferenceChange(ReaderFooterHeightKey.self) { height in
+            Task { @MainActor in footerRowHeight = height }
+        }
         .overlay { speechMiniPlayerOverlay }
         .overlay(alignment: .bottomLeading) { readerPlaybackNotice }
         .overlay(alignment: .bottomTrailing) {
@@ -363,7 +368,8 @@ struct ReaderView: View {
                         .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
                 }
                 .buttonStyle(.plain)
-                .padding(16)
+                .padding(.trailing, 16)
+                .padding(.bottom, readerFloatingBottomInset)
                 .transition(.opacity)
                 .accessibilityIdentifier("reader.returnPoint")
             }
@@ -383,7 +389,7 @@ struct ReaderView: View {
                         .contentShape(Rectangle())
                         .onTapGesture { showsAutoReadControls = false }
                         .accessibilityHidden(true)
-                    autoReadControls.padding(12)
+                    autoReadControls.padding(.horizontal, 12).padding(.bottom, readerFloatingBottomInset)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -466,6 +472,7 @@ struct ReaderView: View {
                 }
             }
             readerJumpPosition = nil
+            speechFollowPosition = nil
             readerPageRanges = []
             if needsInitialPosition { readerPosition = model.requestedPosition }
             await model.load(rules: model.usesReplaceRules ? replaceRules.rules : [])
@@ -542,11 +549,8 @@ struct ReaderView: View {
             guard followsSpeechPosition, speechChapterIndex == model.currentIndex, model.hasLoadedCurrentChapter,
                   speech.isSpeaking || speech.isPaused else { return }
             let position = min(max(position, 0), model.content.utf16.count)
-            let generation = speechStartGeneration
             readerJumpPosition = nil
-            DispatchQueue.main.async {
-                if followsSpeechPosition, speechStartGeneration == generation { readerJumpPosition = position }
-            }
+            speechFollowPosition = position
         }
         .onChange(of: speech.isPaused) { _ in updateSpeechTimer() }
         .onChange(of: chapterScrub != nil) { _ in updateSpeechTimer() }
@@ -899,6 +903,8 @@ struct ReaderView: View {
                     readerJumpPosition = nil
                 }
             },
+            speechFollowPosition: followsSpeechPosition && speechChapterIndex == model.currentIndex
+                && (speech.isSpeaking || speech.isPaused) ? speechFollowPosition : nil,
             speechRange: speechParagraphRange,
             speechIsPaused: speech.isPaused,
             onSpeakParagraph: paragraphSpeechAction,
@@ -977,6 +983,10 @@ struct ReaderView: View {
 
     var footerVisible: Bool { footerMode == 0 }
 
+    var readerFloatingBottomInset: CGFloat {
+        footerVisible ? footerRowHeight + footerPaddingBottom + 12 : 16
+    }
+
     var footerSliderClearance: CGFloat {
         guard footerVisible, activeSlider?.id.hasPrefix("页脚") == true else { return 0 }
         return footerPaddingBottom + ceil(UIFont.systemFont(ofSize: 12).lineHeight)
@@ -1013,10 +1023,13 @@ struct ReaderView: View {
                 isHeader: isHeader
             )
             .allowsHitTesting(false)
-            .overlay {
-                if !isHeader && showsSpeechPositionOverlay { floatingSpeechPositionCapsule }
+            .background {
+                if !isHeader {
+                    GeometryReader { geometry in
+                        Color.clear.preference(key: ReaderFooterHeightKey.self, value: geometry.size.height)
+                    }
+                }
             }
-            .animation(.easeInOut(duration: 0.2), value: showsSpeechPositionOverlay)
             .padding(.top, isHeader ? headerPaddingTop : footerPaddingTop)
             .padding(.bottom, isHeader ? headerPaddingBottom : footerPaddingBottom)
         }
@@ -1026,18 +1039,12 @@ struct ReaderView: View {
         _ values: [Int], date: Date, showDivider: Bool, isHeader: Bool, previewScale: CGFloat? = nil
     ) -> some View {
         let scale = previewScale ?? 1
-        let showsPosition = previewScale == nil && !isHeader && showsSpeechPositionOverlay
-        let middle = showsPosition ? "" : readerTipText(values[1], date: date)
-        let hasCenter = showsPosition || !middle.isEmpty
+        let middle = readerTipText(values[1], date: date)
+        let hasCenter = !middle.isEmpty
         return HStack(spacing: 8) {
             Text(readerTipText(values[0], date: date))
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if showsPosition {
-                Color.clear
-                    .frame(width: 200 + abs(footerPaddingLeft - footerPaddingRight), height: 1)
-                    .layoutPriority(1)
-                    .accessibilityHidden(true)
-            } else if !middle.isEmpty {
+            if hasCenter {
                 Text(middle)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
@@ -1168,3 +1175,8 @@ private struct ReaderFailureTestLoader: ChapterContentLoading {
     }
 }
 #endif
+
+private struct ReaderFooterHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
