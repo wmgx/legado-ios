@@ -552,9 +552,10 @@ struct ReaderScrollBlock {
 @MainActor
 final class ReaderScrollChapterLayout {
     let chapter: ReaderScrollChapter
-    let storage: NSTextStorage
-    let manager = NSLayoutManager()
-    let container: NSTextContainer
+    private let layout: ReaderLayoutTextView
+    var storage: NSTextStorage { layout.textStorage }
+    var manager: NSLayoutManager { layout.layoutManager }
+    var container: NSTextContainer { layout.textContainer }
     let bodyStart: Int
     let left: CGFloat
     let columnWidth: CGFloat
@@ -590,8 +591,8 @@ final class ReaderScrollChapterLayout {
         let available = columnWidth - baseLeft - CGFloat(configuration.paddingRight) - 4
         let grid = ReaderTypography.gridAlignedWidth(available: available, cell: typography.cell)
         left = baseLeft + grid.inset
-        container = ReaderLineContainer(size: CGSize(width: grid.width, height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = 0
+        layout = ReaderLayoutTextView.layoutPreview(geometry: .init(
+            width: grid.width, padding: 0, height: max(viewportHeight, 1), scale: max(scale, 1)))
         let attributed = NSMutableAttributedString(string: "")
         if configuration.titleMode != 2, !chapter.title.isEmpty {
             attributed.append(typography.heading(chapter.title + "\n"))
@@ -599,10 +600,8 @@ final class ReaderScrollChapterLayout {
         bodyStart = attributed.length
         let body = chapter.error.map { "本章加载失败\n\n\($0)\n\n轻点打开阅读菜单。\n" } ?? (chapter.content.isEmpty ? "本章暂无正文\n" : chapter.content)
         attributed.append(typography.body(body))
-        if configuration.fullJustify { ReaderTypography.fitLineEndPunctuation(in: attributed, width: grid.width) }
-        storage = NSTextStorage(attributedString: attributed)
-        storage.addLayoutManager(manager)
-        manager.addTextContainer(container)
+        if configuration.fullJustify { ReaderTypography.fitLineEndPunctuation(in: attributed, layout: layout) }
+        layout.attributedText = attributed
         manager.ensureLayout(for: container)
         if twoPages {
             let height = max(viewportHeight - CGFloat(configuration.paddingTop + configuration.paddingBottom), 1)

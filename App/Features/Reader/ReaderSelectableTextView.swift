@@ -270,21 +270,31 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
               height: max(bounds.height - textContainerInset.top - textContainerInset.bottom, 1),
               scale: paginationScale ?? max(traitCollection.displayScale, 1))
     }
-    func paginationPreview(for text: NSAttributedString) -> ReaderLayoutTextView {
+    func layoutPreview() -> ReaderLayoutTextView {
+        Self.layoutPreview(geometry: pageGeometry, insets: textContainerInset, selectable: isSelectable)
+    }
+
+    static func layoutPreview(geometry: ReaderPageGeometry, insets: UIEdgeInsets = .zero,
+                              selectable: Bool = true) -> ReaderLayoutTextView {
         let preview = ReaderLayoutTextView()
-        let geometry = pageGeometry
-        let insets = textContainerInset
         // Prepare individual leaves. The live view groups leaves into spreads.
-        preview.frame = CGRect(x: 0, y: 0, width: geometry.width + insets.left + insets.right, height: bounds.height)
+        preview.frame = CGRect(x: 0, y: 0, width: geometry.width + insets.left + insets.right,
+                               height: geometry.height + insets.top + insets.bottom)
         preview.paginationScale = geometry.scale
         preview.isEditable = false
-        preview.isSelectable = isSelectable
-        preview.paginates = true
+        preview.isSelectable = selectable
         preview.contentInsetAdjustmentBehavior = .never
         preview.textContainerInset = insets
         preview.textContainer.lineFragmentPadding = geometry.padding
         preview.textContainer.size.width = geometry.width
+        return preview
+    }
+
+    func paginationPreview(for text: NSMutableAttributedString, fullJustify: Bool = false) -> ReaderLayoutTextView {
+        let preview = layoutPreview()
+        if fullJustify { ReaderTypography.fitLineEndPunctuation(in: text, layout: preview) }
         preview.attributedText = text
+        preview.paginates = true
         preview.updatePagination()
         return preview
     }

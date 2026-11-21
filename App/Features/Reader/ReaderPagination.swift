@@ -342,24 +342,55 @@ struct ReaderTypography {
         }
     }
 
-    static func fitLineEndPunctuation(in text: NSMutableAttributedString, width: CGFloat, padding: CGFloat = 0) {
-        guard width > 0, text.length > 0 else { return }
+    static func fitLineEndPunctuation(in text: NSMutableAttributedString, layout: ReaderLayoutTextView) {
+        guard layout.pageGeometry.width > 0, text.length > 0 else { return }
         let original = NSAttributedString(attributedString: text)
-        // shortcut: a squeeze can move later breaks; cap synchronous relayout until line fitting runs outside view updates.
+        let manager = layout.layoutManager
+        let container = layout.textContainer
+        func relayout() {
+            layout.attributedText = text
+            manager.ensureLayout(for: container)
+        }
+        relayout()
+        var compressed = Set<NSRange>()
+        // A squeeze moves later breaks. Bound the number of attempts on the main thread.
         for _ in 0..<3 {
-            if !squeezeLineEnds(in: text, original: original, width: width, padding: padding) { break }
+            let edits = squeezeLineEnds(in: text, original: original, manager: manager, padding: container.lineFragmentPadding)
+            guard !edits.isEmpty else { relayout(); break }
+            compressed.formUnion(edits)
+            relayout()
+        }
+        let string = text.string as NSString
+        // A successful fit can admit one more glyph, turning a proposed end mark into an interior mark.
+        while !compressed.isEmpty {
+            var trailingMarks = Set<NSRange>()
+            manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)) { _, _, _, glyphs, _ in
+                let line = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+                var end = NSMaxRange(line)
+                while end > line.location {
+                    let range = string.rangeOfComposedCharacterSequence(at: end - 1)
+                    guard let mark = string.substring(with: range).first,
+                          mark.isWhitespace || ReaderTextRules.forbiddenStart.contains(mark) else { break }
+                    if compressed.contains(range) { trailingMarks.insert(range) }
+                    end = range.location
+                }
+            }
+            let interior = compressed.subtracting(trailingMarks)
+            guard !interior.isEmpty else { break }
+            for range in interior {
+                if let kern = original.attribute(.kern, at: range.location, effectiveRange: nil) {
+                    text.addAttribute(.kern, value: kern, range: range)
+                } else {
+                    text.removeAttribute(.kern, range: range)
+                }
+            }
+            compressed.subtract(interior)
+            relayout()
         }
     }
 
     private static func squeezeLineEnds(in text: NSMutableAttributedString, original: NSAttributedString,
-                                        width: CGFloat, padding: CGFloat) -> Bool {
-        let storage = NSTextStorage(attributedString: text)
-        let manager = NSLayoutManager()
-        let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = padding
-        storage.addLayoutManager(manager)
-        manager.addTextContainer(container)
-        manager.ensureLayout(for: container)
+                                        manager: NSLayoutManager, padding: CGFloat) -> [NSRange] {
         let string = text.string as NSString
         var edits: [(NSRange, CGFloat)] = []
         var longLines: [(NSRange, CGFloat)] = []
@@ -411,10 +442,9 @@ struct ReaderTypography {
             var needed = natural - available
             var candidateEdits: [(NSRange, CGFloat)] = []
             var position = NSMaxRange(combined)
-            while position > line.location {
+            while position > beforeMarks {
                 let range = string.rangeOfComposedCharacterSequence(at: position - 1)
                 position = range.location
-                if position < beforeMarks, needed <= 0.01 { break }
                 let character = string.substring(with: range)
                 guard let punctuation = character.first, ReaderTextRules.isFullWidthPunctuation(punctuation),
                       !ReaderTextRules.forbiddenEnd.contains(punctuation) else { continue }
@@ -423,7 +453,7 @@ struct ReaderTypography {
                 if let following = UnicodeScalar(string.character(at: min(NSMaxRange(range), string.length - 1))).map(Character.init),
                    ReaderTextRules.isFullWidthPunctuation(following) { continue }
                 let remaining = max(0, kern - originalKern + em / 2)
-                let compression = position >= beforeMarks ? remaining : min(remaining, needed)
+                let compression = remaining
                 guard compression > 0.01 else { continue }
                 candidateEdits.append((range, kern - compression))
                 needed -= compression
@@ -432,7 +462,7 @@ struct ReaderTypography {
         }
         for (range, width) in longLines { text.addAttribute(readerLineWidth, value: width, range: range) }
         for (range, value) in edits { text.addAttribute(.kern, value: value, range: range) }
-        return !edits.isEmpty
+        return edits.map { $0.0 }
     }
 
     func heading(_ text: String) -> NSAttributedString {

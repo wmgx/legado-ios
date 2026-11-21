@@ -268,7 +268,6 @@ struct ReaderTextView: UIViewRepresentable {
                 rendered.append(typography.body(continuationText.isEmpty ? String(repeating: "\n", count: 80) : continuationText))
             }
             if let layoutView {
-                let geometry = layoutView.pageGeometry
                 if let prepared {
                     layoutView.preparedPages = (prepared.geometry, prepared.pages)
                     if primaryContentChanged, speechRange == nil,
@@ -276,7 +275,7 @@ struct ReaderTextView: UIViewRepresentable {
                         context.coordinator.preparedTurnImage = prepared.preview
                     }
                 } else if fullJustify {
-                    ReaderTypography.fitLineEndPunctuation(in: rendered, width: geometry.width, padding: geometry.padding)
+                    ReaderTypography.fitLineEndPunctuation(in: rendered, layout: layoutView.layoutPreview())
                 }
                 layoutView.spreadStartCharacter = context.coordinator.renderedPrefixLength
                     + min(max(spreadStartPosition, 0), text.utf16.count)
@@ -285,7 +284,7 @@ struct ReaderTextView: UIViewRepresentable {
                     let next = NSMutableAttributedString(attributedString: heading)
                     layoutView.continuationBodyStart = next.length
                     next.append(typography.body(continuationText))
-                    if fullJustify { ReaderTypography.fitLineEndPunctuation(in: next, width: geometry.width, padding: geometry.padding) }
+                    if fullJustify { ReaderTypography.fitLineEndPunctuation(in: next, layout: layoutView.layoutPreview()) }
                     layoutView.continuationText = next
                 } else {
                     layoutView.continuationText = nil
@@ -350,8 +349,7 @@ struct ReaderTextView: UIViewRepresentable {
                             titleMode != 2 && !chapter.title.isEmpty ? chapter.title + "\n" : ""
                         ))
                         text.append(typography.body(chapter.content))
-                        if fullJustify { ReaderTypography.fitLineEndPunctuation(in: text, width: geometry.width, padding: geometry.padding) }
-                        let preview = selectable.paginationPreview(for: text)
+                        let preview = selectable.paginationPreview(for: text, fullJustify: fullJustify)
                         let image = usesTwoPages || !(0...2).contains(effectivePageAnimation) ? nil :
                             preparedPageImage(preview, atEnd: previewsEnd, matching: selectable)
                         coordinator.preparedChapters[chapter.id] = (chapter.title, chapter.content, geometry, text, preview.pages, image, previewsEnd)
