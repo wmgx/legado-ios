@@ -314,10 +314,10 @@ private struct ExploreSourceRow: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
-                Text(source.groups.isEmpty ? (URL(string: source.bookSourceUrl)?.host ?? source.bookSourceUrl) : source.groups.joined(separator: " · "))
-                    .font(.caption)
+                Text(source.listSubtitle)
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(1).truncationMode(.middle)
             }
         }
         .padding(.vertical, 7)

@@ -6,19 +6,28 @@ struct RuleSubscriptionView: View {
     @EnvironmentObject private var model: RuleSubscriptionModel
     @State private var editing: RuleSub?
 
+    @State private var loading = Set<Int64>()
+    @State private var rowErrors: [Int64: String] = [:]
+
     private var visibleValues: [RuleSub] { model.values.filter { $0.type != 1 } }
 
     var body: some View {
         List {
             if visibleValues.isEmpty { ReadingUnavailableView("没有规则订阅", systemImage: "link.badge.plus") }
             ForEach(visibleValues) { value in
-                Button { open(value) } label: {
-                    HStack(spacing: 12) {
-                        Text(typeName(value.type)).font(.caption.bold()).foregroundStyle(ReadingTheme.accent).frame(width: 48)
-                        VStack(alignment: .leading, spacing: 4) { Text(value.name.isEmpty ? value.url : value.name).foregroundStyle(.primary); Text(value.url).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                        Spacer()
-                        if value.autoUpdate { Image(systemName: value.silentUpdate ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.triangle.2.circlepath.circle").foregroundStyle(.secondary) }
-                        if model.pendingIDs.contains(value.id) { Text("有更新").font(.caption2).foregroundStyle(.orange) }
+                VStack(alignment: .leading, spacing: 5) {
+                    Button { open(value) } label: {
+                        HStack(spacing: 12) {
+                            Text(typeName(value.type)).font(.caption.bold()).foregroundStyle(ReadingTheme.accent).frame(width: 48)
+                            VStack(alignment: .leading, spacing: 4) { Text(value.name.isEmpty ? value.url : value.name).foregroundStyle(.primary); Text(value.url).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                            Spacer()
+                            if loading.contains(value.id) { ProgressView().controlSize(.small) }
+                            if value.autoUpdate { Image(systemName: value.silentUpdate ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.triangle.2.circlepath.circle").foregroundStyle(.secondary) }
+                            if model.pendingIDs.contains(value.id) { Text("有更新").font(.caption2).foregroundStyle(.orange) }
+                        }
+                    }.disabled(!loading.isEmpty)
+                    if let error = rowErrors[value.id] {
+                        Text(error).font(.system(size: 13)).foregroundStyle(.red).lineLimit(1)
                     }
                 }.swipeActions(edge: .leading) { Button("编辑", systemImage: "pencil") { editing = value }.tint(.blue) }
             }.onDelete { offsets in
@@ -35,11 +44,18 @@ struct RuleSubscriptionView: View {
     }
 
     private func open(_ value: RuleSub) {
-        model.clearPending(value.id)
+        guard loading.insert(value.id).inserted else { return }
+        rowErrors[value.id] = nil
         Task {
-            switch value.type {
-            case 2: await replaceRules.importRemoteURL(value.url)
-            default: await bookSources.importRemoteURL(value.url)
+            defer { loading.remove(value.id) }
+            do {
+                switch value.type {
+                case 2: try await replaceRules.previewImport(value.url)
+                default: await bookSources.previewRemoteURL(value.url) { rowErrors[value.id] = $0.localizedDescription }
+                }
+                if rowErrors[value.id] == nil { model.clearPending(value.id) }
+            } catch {
+                rowErrors[value.id] = error.localizedDescription
             }
         }
     }

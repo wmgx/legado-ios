@@ -237,7 +237,7 @@ public struct BookSearchService: Sendable {
         await search(keyword: keyword, page: page, source: source, timeoutLimit: 30)
     }
 
-    private func search(keyword: String, page: Int, source: BookSource, timeoutLimit: TimeInterval) async -> SourceSearchOutcome {
+    public func search(keyword: String, page: Int, source: BookSource, timeoutLimit: TimeInterval) async -> SourceSearchOutcome {
         guard let template = source.searchUrl, let rules = source.ruleSearch else {
             return failure(source, code: "search.configuration", message: "书源缺少搜索地址或规则")
         }

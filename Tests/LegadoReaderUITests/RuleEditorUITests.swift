@@ -177,7 +177,7 @@ final class RuleEditorUITests: XCTestCase {
         app.launchArguments = ["-uiDemo", "-uiDemoTab", "sources"]
         app.launch()
         XCTAssertTrue(app.navigationBars["书源"].waitForExistence(timeout: 20))
-        app.buttons["更多"].firstMatch.tap()
+        app.buttons["添加书源"].firstMatch.tap()
         app.buttons["从文件导入"].tap()
         let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 10))
@@ -186,7 +186,7 @@ final class RuleEditorUITests: XCTestCase {
             !cancel.exists && app.navigationBars["书源"].buttons["更多"].isHittable
         }, evaluatedWith: nil)
         wait(for: [pickerClosed], timeout: 10)
-        app.buttons["更多"].firstMatch.tap()
+        app.buttons["添加书源"].firstMatch.tap()
         app.buttons["从文件导入"].tap()
         XCTAssertTrue(cancel.waitForExistence(timeout: 10))
 
@@ -272,7 +272,7 @@ final class RuleEditorUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "UI Source")).firstMatch.tap()
         attach(app, name: "Source selection actions")
         app.buttons["删除"].tap()
-        XCTAssertTrue(app.alerts["删除所选书源？"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts["删除这个书源？"].waitForExistence(timeout: 5))
         app.alerts.buttons["删除 1 个书源"].tap()
         if app.alerts.firstMatch.waitForExistence(timeout: 5), app.alerts.buttons["好"].exists { app.alerts.buttons["好"].tap() }
         XCTAssertFalse(app.staticTexts["UI Source"].exists)

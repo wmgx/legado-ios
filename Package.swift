@@ -42,8 +42,8 @@ let package = Package(
                 "Explore", "TTS", "Settings",
                 "Activity/CacheManagementView.swift", "Activity/FileManagementView.swift", "Activity/ReadingHistoryView.swift", "Activity/ReadingStatisticsView.swift",
                 "RSS/RSSAddBookView.swift", "RSS/RSSSourceDebugView.swift", "RSS/RSSSourceEditorView.swift", "RSS/RSSViews.swift", "RSS/RSSWebReaderView.swift",
-                "Sources/SourceManagementView.swift", "Sources/SourceDebugView.swift", "Sources/SourceLoginView.swift", "Sources/SourceEditorView.swift",
-                "Rules/ReplaceRuleManagementView.swift", "Rules/ReplaceRuleEditorView.swift", "Rules/RuleSubscriptionView.swift", "Rules/TxtTocRuleManagementView.swift", "Rules/Editor",
+                "Sources/SourceManagementView.swift", "Sources/SourceCheckViews.swift", "Sources/SourceDebugView.swift", "Sources/SourceLoginView.swift", "Sources/SourceEditorView.swift",
+                "Rules/ReplaceRuleManagementView.swift", "Rules/ReplaceRuleImportReviewView.swift", "Rules/ReplaceRuleEditorView.swift", "Rules/RuleSubscriptionView.swift", "Rules/TxtTocRuleManagementView.swift", "Rules/Editor",
                 "Books/BookDownloadView.swift", "Books/BookDownloadManagementView.swift", "Books/BookDetailView.swift", "Books/LocalBookDetailView.swift", "Books/SourceSwitchView.swift",
                 "Reader/ReaderAppearance.swift", "Reader/ReaderSpeechController.swift", "Reader/ReaderSupport.swift",
                 "Reader/EPUBReaderView.swift", "Reader/EPUBIllustrationsView.swift", "Reader/ReaderTextView.swift", "Reader/ReaderScrollView.swift", "Reader/ReaderView.swift"
@@ -51,7 +51,7 @@ let package = Package(
             sources: [
                 "Activity/ReadingActivityModel.swift", "RSS/RSSLibraryModel.swift",
                 "Rules/RuleSubscriptionModel.swift",
-                "Sources/SourceLibraryModel.swift", "Rules/ReplaceRuleLibraryModel.swift", "Search/SearchViewModel.swift",
+                "Sources/SourceLibraryModel.swift", "Sources/SourceCheck.swift", "Rules/ReplaceRuleLibraryModel.swift", "Search/SearchViewModel.swift",
                 "Books/BookLibraryModel.swift", "Books/BookDetailViewModel.swift", "Books/BookDownloadModel.swift", "Books/BookDownloadQueue.swift",
                 "Books/BookshelfReadViewModel.swift", "Reader/ReaderViewModel.swift"
             ]

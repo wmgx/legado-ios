@@ -140,6 +140,10 @@ struct LegadoApp: App {
                         } else { await sourceLibrary.handleDeepLink(url) }
                     }
                 }
+                .fullScreenCover(item: $replaceRuleLibrary.pendingImport) { review in
+                    ReplaceRuleImportReviewView(review: review)
+                        .environmentObject(replaceRuleLibrary)
+                }
                 .sheet(item: $pendingTTSImport) { request in
                     HttpTTSImportView(input: request.input, library: ttsLibrary)
                 }

@@ -63,42 +63,71 @@ final class ReplaceRuleLibraryModel: ObservableObject {
         if sorted != rules { try await saveRules(sorted) }
     }
 
-    func importFiles(_ urls: [URL]) async {
-        do {
-            var updated = rules
-            var count = 0
-            for url in urls {
-                let granted = url.startAccessingSecurityScopedResource()
-                defer { if granted { url.stopAccessingSecurityScopedResource() } }
-                let incoming = try importer.decode(Data(contentsOf: url, options: .mappedIfSafe))
-                updated = importer.merge(incoming, into: updated)
-                count += incoming.count
-            }
-            try await saveRules(updated)
-            notice = .init(kind: .success, title: "净化规则已导入", detail: "本次读取 \(count) 条，当前共 \(rules.count) 条。")
-        } catch {
-            notice = .init(kind: .error, title: "净化规则导入失败", detail: error.localizedDescription)
-        }
+    struct ImportReview: Identifiable {
+        let id = UUID()
+        let added: [ReplaceRule]
+        let updated: [ReplaceRule]
+        let existing: [ReplaceRule]
     }
 
-    func importRemoteURL(_ value: String) async { await importText(value) }
+    @Published var pendingImport: ImportReview?
+
+    func importFiles(_ urls: [URL]) async {
+        do {
+            let incoming = try urls.flatMap { url in
+                let granted = url.startAccessingSecurityScopedResource()
+                defer { if granted { url.stopAccessingSecurityScopedResource() } }
+                return try importer.decode(Data(contentsOf: url, options: .mappedIfSafe))
+            }
+            try stageImport(incoming)
+        } catch { notice = .init(kind: .error, title: "净化规则导入失败", detail: error.localizedDescription) }
+    }
 
     func importText(_ value: String) async {
-        do {
-            let input = try RuleImportInput.parse(value, kind: "replaceRule")
-            let data: Data
-            switch input {
-            case .json(let value): data = Data(value.utf8)
-            case .remote:
-                let (body, response) = try await URLSessionHTTPTransport.shared.download(for: input.request()!)
-                if let response = response as? HTTPURLResponse, !(200...299).contains(response.statusCode) { throw URLError(.badServerResponse) }
-                data = body
+        do { try await previewImport(value) }
+        catch { notice = .init(kind: .error, title: "净化规则导入失败", detail: error.localizedDescription) }
+    }
+
+    func previewImport(_ value: String) async throws {
+        let input = try RuleImportInput.parse(value, kind: "replaceRule")
+        let data: Data
+        switch input {
+        case .json(let value): data = Data(value.utf8)
+        case .remote:
+            let (body, response) = try await URLSessionHTTPTransport.shared.download(for: input.request()!)
+            if let response = response as? HTTPURLResponse, !(200...299).contains(response.statusCode) {
+                throw URLError(.badServerResponse)
             }
-            let incoming = try importer.decode(data)
-            let updated = importer.merge(incoming, into: rules)
-            try await saveRules(updated)
-            notice = .init(kind: .success, title: "净化规则已导入", detail: "本次读取 \(incoming.count) 条，当前共 \(rules.count) 条。")
-        } catch { notice = .init(kind: .error, title: "净化规则导入失败", detail: error.localizedDescription) }
+            data = body
+        }
+        try Task.checkCancellation()
+        try stageImport(importer.decode(data))
+    }
+
+    private func stageImport(_ incoming: [ReplaceRule]) throws {
+        guard !incoming.isEmpty else { throw ReplaceRuleImportError.emptyDocument }
+        let previous = Dictionary(uniqueKeysWithValues: rules.map { ($0.id, $0) })
+        var added: [ReplaceRule] = [], updated: [ReplaceRule] = [], existing: [ReplaceRule] = []
+        for rule in importer.merge(incoming, into: []) {
+            if let old = previous[rule.id] {
+                if old == rule { existing.append(rule) }
+                else { updated.append(rule) }
+            } else { added.append(rule) }
+        }
+        pendingImport = .init(added: added, updated: updated, existing: existing)
+    }
+
+    func commitImport(_ review: ImportReview, selected: Set<Int64>) async -> Bool {
+        let incoming = (review.added + review.updated + review.existing).filter { selected.contains($0.id) }
+        guard !incoming.isEmpty else { return false }
+        do {
+            try await saveRules(importer.merge(incoming, into: rules))
+            pendingImport = nil
+            return true
+        } catch {
+            notice = .init(kind: .error, title: "净化规则导入失败", detail: error.localizedDescription)
+            return false
+        }
     }
 
     func newRule(copying original: ReplaceRule? = nil) -> ReplaceRule {

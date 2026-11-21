@@ -21,14 +21,23 @@ struct SourceManagementView: View {
     @State private var exportsFile = false
     @State private var exportDocument = ConfigurationJSONDocument(data: Data("[]".utf8))
     @State private var selectedGroup: String?
+    @State private var onlyFailed = false
     @State private var searchText = ""
     @State private var isSelecting = false
     @State private var selectedSourceIDs = Set<String>()
     @AppStorage("bookSourceSort") private var sortMode = "manual"
     @AppStorage("bookSourceSortDescending") private var sortDescending = false
 
+    private var orderedSources: [BookSource] {
+        guard sortMode != "manual" else { return library.sources }
+        return library.sources.sorted { lhs, rhs in
+            sortDescending ? isOrdered(rhs, before: lhs) : isOrdered(lhs, before: rhs)
+        }
+    }
+
     private var filteredSources: [BookSource] {
-        let filtered = library.sources.filter { source in
+        let failed = onlyFailed ? library.failedCheckIDs : []
+        return orderedSources.filter { source in
             let matchesGroup: Bool
             if let selectedGroup {
                 matchesGroup = selectedGroup.isEmpty ? source.groups.isEmpty : source.hasGroup(selectedGroup)
@@ -36,14 +45,10 @@ struct SourceManagementView: View {
                 matchesGroup = true
             }
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-            return matchesGroup && (query.isEmpty
+            return matchesGroup && (!onlyFailed || failed.contains(source.id)) && (query.isEmpty
                 || source.bookSourceName.localizedCaseInsensitiveContains(query)
                 || source.bookSourceUrl.localizedCaseInsensitiveContains(query)
                 || source.groups.contains(where: { $0.localizedCaseInsensitiveContains(query) }))
-        }
-        guard sortMode != "manual" else { return filtered }
-        return filtered.sorted { lhs, rhs in
-            sortDescending ? isOrdered(rhs, before: lhs) : isOrdered(lhs, before: rhs)
         }
     }
 
@@ -61,6 +66,7 @@ struct SourceManagementView: View {
     }
 
     var body: some View {
+        let numbers = duplicateSourceNumbers(orderedSources)
         Group {
             if library.sources.isEmpty, !library.isWorking {
                 ReadingUnavailableView {
@@ -73,6 +79,10 @@ struct SourceManagementView: View {
                 }
             } else {
                 List {
+                    SourceCheckSection(onlyFailed: $onlyFailed) { ids in
+                        pendingDeletion = ids
+                        confirmsDelete = true
+                    }
                     Section {
                         Picker("分组", selection: $selectedGroup) {
                             Text("全部").tag(String?.none)
@@ -92,7 +102,7 @@ struct SourceManagementView: View {
                                         Image(systemName: selectedSourceIDs.contains(source.id) ? "checkmark.circle.fill" : "circle")
                                             .font(.title3)
                                             .foregroundStyle(selectedSourceIDs.contains(source.id) ? ReadingTheme.accent : .secondary)
-                                        SourceRow(source: source)
+                                        SourceRow(source: source, number: numbers[source.id])
                                     }
                                     .contentShape(Rectangle())
                                 }
@@ -101,7 +111,7 @@ struct SourceManagementView: View {
                                 NavigationLink {
                                     SourceDetailView(source: source)
                                 } label: {
-                                    SourceRow(source: source)
+                                    SourceRow(source: source, number: numbers[source.id])
                                 }
                                 .swipeActions(edge: .leading) {
                                     Button(source.enabled ? "停用" : "启用") { Task { await library.setEnabled(!source.enabled, for: source.id) } }
@@ -167,6 +177,8 @@ struct SourceManagementView: View {
                     Button("选择") { isSelecting = true }.disabled(library.sources.isEmpty)
                     Menu("添加书源", systemImage: "plus") { addSourceActions }
                     Menu("更多", systemImage: "ellipsis.circle") {
+                        Button("检测书源", systemImage: "stethoscope") { library.startCheck(service: .init()) }
+                            .disabled(library.checkTask != nil || !library.sources.contains(where: \.enabled))
                         Button("测试当前列表", systemImage: "checkmark.circle") { testSourceIDs = Set(filteredSources.map(\.id)); showsBatchTest = true }
                         Menu("排序", systemImage: "arrow.up.arrow.down") {
                             Toggle("倒序", isOn: $sortDescending)
@@ -191,6 +203,9 @@ struct SourceManagementView: View {
         .safeAreaInset(edge: .bottom) {
             if isSelecting {
                 HStack {
+                    Button("检测") { library.startCheck(sourceIDs: selectedSourceIDs, service: .init()) }
+                        .disabled(library.checkTask != nil || !library.sources.contains { $0.enabled && selectedSourceIDs.contains($0.id) })
+                    Spacer()
                     Button("测试") { testSourceIDs = selectedSourceIDs; showsBatchTest = true }
                     Spacer()
                     Menu("启停") {
@@ -382,23 +397,6 @@ private struct SourceTextImportView: View {
     }
 }
 
-private struct SourceRow: View {
-    let source: BookSource
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(source.bookSourceName).font(.body).lineLimit(2)
-                if !source.enabled { Text("已停用").font(.caption).foregroundStyle(.secondary) }
-            }
-            Text(source.groups.isEmpty ? (URL(string: source.bookSourceUrl)?.host ?? source.bookSourceUrl) : source.groups.joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 2)
-    }
-}
-
 private struct SourceGroupManagerView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: SourceLibraryModel
@@ -482,13 +480,14 @@ private struct SourceGroupContentsView: View {
     }
 
     var body: some View {
+        let numbers = duplicateSourceNumbers(library.sources)
         List {
             Section {
                 ForEach(sources) { source in
                     NavigationLink {
                         SourceDetailView(source: source)
                     } label: {
-                        SourceRow(source: source)
+                        SourceRow(source: source, number: numbers[source.id])
                     }
                 }
                 if sources.isEmpty {
@@ -582,6 +581,7 @@ private struct SourceDetailView: View {
                 ))
             }
             Section("兼容检查") {
+                if let result = library.checkResults[current.id] { SourceLastCheck(result: result) }
                 NavigationLink {
                     SearchView(fixedSource: current)
                 } label: {
@@ -592,8 +592,6 @@ private struct SourceDetailView: View {
                 } label: {
                     Label("运行端到端调试", systemImage: "stethoscope")
                 }
-                Text("使用你输入的关键词，逐步验证搜索、详情、目录和正文规则。")
-                    .font(.footnote).foregroundStyle(.secondary)
             }
             if current.loginUrl?.isEmpty == false {
                 Section("账户") {

@@ -40,9 +40,9 @@ struct ReplaceRuleManagementView: View {
                                         .foregroundStyle(rule.isEnabled ? ReadingTheme.accent : .secondary)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(rule.name.isEmpty ? rule.pattern : rule.name).foregroundStyle(.primary).lineLimit(1)
+                                        ReplaceRuleMatchText(rule: rule)
                                         Text(rule.group ?? (rule.scopeTitle && rule.scopeContent ? "标题与正文" : rule.scopeTitle ? "标题" : "正文"))
                                             .font(.caption).foregroundStyle(.secondary)
-                                        Text(rule.pattern).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
                                     }
                                     Spacer()
                                 }

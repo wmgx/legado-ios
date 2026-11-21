@@ -169,6 +169,8 @@ struct SourceSwitchView: View {
                         .background(ReadingTheme.accentSoft.opacity(0.55), in: RoundedRectangle(cornerRadius: 13))
                     VStack(alignment: .leading, spacing: 5) {
                         Text(candidate.book.originName).font(.headline).foregroundStyle(.primary)
+                        Text(sourceHost(candidate.book.origin))
+                            .font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         Text(candidate.book.author.isEmpty ? "作者信息缺失" : candidate.book.author)
                             .font(.subheadline).foregroundStyle(.secondary)
                         Text(available ? "目录和当前章节正文可读" : failed ? "目录或正文验证失败，暂不可用" : "正在校验目录和当前章节正文…")

@@ -706,6 +706,10 @@ struct HttpTTSManagementView: View {
         HStack {
             VStack(alignment: .leading, spacing: 5) {
                 Text(engine.name).font(.body).lineLimit(1).truncationMode(.tail).foregroundStyle(.primary)
+                let address = engine.openAIServiceAddress ?? engine.url
+                let endpoint = address.range(of: #"https?://[^/\s"',{}<>]+"#, options: .regularExpression)
+                Text(endpoint.flatMap { URLComponents(string: String(address[$0]))?.host } ?? "#\(engine.id)")
+                    .font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 if let result = testResults[engine.id] {
                     Text(result).font(.caption).foregroundStyle(result.hasPrefix("失败") ? Color.red : Color.secondary)
                         .lineLimit(2).accessibilityIdentifier("speech.testResult.\(engine.id)")

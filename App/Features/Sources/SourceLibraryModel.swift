@@ -41,6 +41,15 @@ final class SourceLibraryModel: ObservableObject {
     @Published var notice: Notice?
     @Published var pendingImport: PendingImport?
 
+    @Published var checkResults: [String: SourceCheckResult] = [:]
+    @Published var checkTask: Task<Void, Never>?
+    @Published var checkTotal = 0
+    @Published var checkedCount = 0
+    @Published var checkedIDs = Set<String>()
+    @Published var showCheckSummary = false
+    var invalidatedChecks = Set<String>()
+    let checkFile: URL?
+
     struct PendingImport: Identifiable, Sendable {
         struct Item: Identifiable, Sendable {
             let source: BookSource
@@ -88,19 +97,24 @@ final class SourceLibraryModel: ObservableObject {
         Array(Set(sources.flatMap(\.groups))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    init(repository: any BookSourceRepository, importTransport: any HTTPTransport = URLSessionHTTPTransport.shared) {
+    init(repository: any BookSourceRepository, importTransport: any HTTPTransport = URLSessionHTTPTransport.shared, checkFile: URL? = nil) {
         self.repository = repository
         self.importTransport = importTransport
+        self.checkFile = checkFile
+        if let checkFile, let data = try? Data(contentsOf: checkFile) {
+            checkResults = (try? JSONDecoder().decode([String: SourceCheckResult].self, from: data)) ?? [:]
+        }
     }
 
     static func live() -> SourceLibraryModel {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Legado", isDirectory: true)
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let base = support.appendingPathComponent("Legado", isDirectory: true)
+        let checkFile = support.appendingPathComponent("sources/check.json")
         let legacy = base.appendingPathComponent("book-sources.json")
         guard let database = try? LegadoDatabase(url: base.appendingPathComponent("legado.sqlite3")) else {
-            return SourceLibraryModel(repository: FileBookSourceRepository(fileURL: legacy))
+            return SourceLibraryModel(repository: FileBookSourceRepository(fileURL: legacy), checkFile: checkFile)
         }
-        return SourceLibraryModel(repository: SQLiteBookSourceRepository(database: database, legacyFileURL: legacy))
+        return SourceLibraryModel(repository: SQLiteBookSourceRepository(database: database, legacyFileURL: legacy), checkFile: checkFile)
     }
 
     static func demo(sources: [BookSource]) -> SourceLibraryModel {
@@ -123,13 +137,18 @@ final class SourceLibraryModel: ObservableObject {
         let issues = values.flatMap(BookSourceValidator.validate).filter { $0.severity == .error }
         guard issues.isEmpty else { throw BookSourceImportError.invalidSources(issues) }
         let sorted = values.sorted { $0.customOrder == $1.customOrder ? $0.id < $1.id : $0.customOrder < $1.customOrder }
-        if sorted != sources { try await saveSources(sorted) }
+        if sorted != sources {
+            let previous = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
+            let changed = Set(sorted.filter { previous[$0.id] != $0 }.map(\.id))
+            try await saveSources(sorted, clearing: changed)
+        }
     }
 
     func importFiles(_ urls: [URL]) async {
         isWorking = true
         defer { isWorking = false }
         var combined = sources
+        var imported = Set<String>()
         var inserted = 0
         var replaced = 0
         var warnings = 0
@@ -137,15 +156,18 @@ final class SourceLibraryModel: ObservableObject {
             for url in urls {
                 let granted = url.startAccessingSecurityScopedResource()
                 defer { if granted { url.stopAccessingSecurityScopedResource() } }
-                let result = try await Task.detached(priority: .userInitiated) { [importer, existing = combined] in
-                    try importer.prepare(data: Data(contentsOf: url), existing: existing, duplicatePolicy: .replace)
+                let (result, ids) = try await Task.detached(priority: .userInitiated) { [importer, existing = combined] in
+                    let data = try Data(contentsOf: url)
+                    return (try importer.prepare(data: data, existing: existing, duplicatePolicy: .replace),
+                            try importer.decode(data).map(\.id))
                 }.value
+                imported.formUnion(ids)
                 combined = result.sources
                 inserted += result.inserted
                 replaced += result.replaced
                 warnings += result.warnings.count
             }
-            try await saveSources(combined)
+            try await saveSources(combined, clearing: imported)
             notice = .init(
                 kind: .success,
                 title: "书源导入完成",
@@ -196,14 +218,16 @@ final class SourceLibraryModel: ObservableObject {
             try importer.decode(data)
         }.value
         var updated = sources
+        var imported = Set<String>()
         for var source in incoming {
             if let index = updated.firstIndex(where: { $0.bookSourceUrl == source.bookSourceUrl }) {
                 guard updated[index].lastUpdateTime < source.lastUpdateTime else { continue }
                 source.bookSourceGroup = updated[index].bookSourceGroup
                 updated[index] = source
             } else { updated.append(source) }
+            imported.insert(source.id)
         }
-        try await saveSources(updated)
+        try await saveSources(updated, clearing: imported)
     }
 
     func previewFiles(_ urls: [URL]) async {
@@ -235,19 +259,21 @@ final class SourceLibraryModel: ObservableObject {
 
     func previewText(_ text: String) async { await previewInput(text) }
 
-    func previewRemoteURL(_ value: String) async { await previewInput(value) }
-
-    func previewInput(_ value: String) async {
-        isWorking = true
-        defer { isWorking = false }
+    func previewRemoteURL(_ value: String, onError: ((Error) -> Void)? = nil) async {
+        if onError == nil { isWorking = true }
+        defer { if onError == nil { isWorking = false } }
         do {
             var budget = 100
             let batch = try await resolveImport(value, depth: 0, visited: [], budget: &budget)
+            try Task.checkCancellation()
             stage(batch.sources, invalidItems: batch.invalidItems)
         } catch {
-            notice = .init(kind: .error, title: "书源导入失败", detail: error.localizedDescription)
+            if let onError { onError(error) }
+            else { notice = .init(kind: .error, title: "书源导入失败", detail: error.localizedDescription) }
         }
     }
+
+    func previewInput(_ value: String) async { await previewRemoteURL(value) }
 
     private nonisolated func resolveImport(_ value: String, depth: Int, visited: Set<String>, budget: inout Int) async throws -> (
         sources: [BookSource], invalidItems: [PendingImport.InvalidItem]
@@ -324,7 +350,7 @@ final class SourceLibraryModel: ObservableObject {
             }
         }
         do {
-            try await saveSources(updated)
+            try await saveSources(updated, clearing: selectedIDs)
             self.pendingImport = nil
             notice = .init(
                 kind: .success,
@@ -364,7 +390,7 @@ final class SourceLibraryModel: ObservableObject {
         } else {
             updated.append(source)
         }
-        return await persist(updated, successTitle: "书源已保存")
+        return await persist(updated, successTitle: "书源已保存", clearing: [oldSourceID, source.id])
     }
 
     func setEnabled(_ enabled: Bool, for sourceIDs: Set<String>) async {
@@ -386,13 +412,13 @@ final class SourceLibraryModel: ObservableObject {
         await persist(updated, successTitle: "已加入分组 \(values.joined(separator: "、"))")
     }
 
-    func removeGroup(_ group: String, from sourceIDs: Set<String>) async {
+    func removeGroup(_ group: String, from sourceIDs: Set<String>, announce: Bool = true) async {
         guard !sourceIDs.isEmpty else { return }
         var updated = sources
         for index in updated.indices where sourceIDs.contains(updated[index].id) {
             updated[index].removeGroups(group)
         }
-        await persist(updated, successTitle: "已移出分组")
+        await persist(updated, successTitle: announce ? "已移出分组" : nil)
     }
 
     func renameGroup(_ oldValue: String, to newValue: String) async {
@@ -421,9 +447,9 @@ final class SourceLibraryModel: ObservableObject {
     }
 
     @discardableResult
-    private func persist(_ updated: [BookSource], successTitle: String?) async -> Bool {
+    private func persist(_ updated: [BookSource], successTitle: String?, clearing: Set<String> = []) async -> Bool {
         do {
-            try await saveSources(updated)
+            try await saveSources(updated, clearing: clearing)
             if let successTitle {
                 notice = .init(kind: .success, title: successTitle, detail: "")
             }
@@ -438,7 +464,7 @@ final class SourceLibraryModel: ObservableObject {
         let result = try await Task.detached(priority: .userInitiated) { [importer, existing = sources] in
             try importer.prepare(data: data, existing: existing, duplicatePolicy: .replace)
         }.value
-        try await saveSources(result.sources)
+        try await saveSources(result.sources, clearing: Set(try importer.decode(data).map(\.id)))
         notice = .init(
             kind: .success,
             title: successTitle,
@@ -446,7 +472,10 @@ final class SourceLibraryModel: ObservableObject {
         )
     }
 
-    private func saveSources(_ updated: [BookSource]) async throws {
+    private func saveSources(_ updated: [BookSource], clearing: Set<String> = []) async throws {
+        let removed = Set(sources.map(\.id)).subtracting(updated.map(\.id))
+        let invalidated = clearing.union(removed)
+        if checkTask != nil { invalidatedChecks.formUnion(invalidated) }
         sources = updated
         saveGeneration &+= 1
         let generation = saveGeneration
@@ -456,6 +485,7 @@ final class SourceLibraryModel: ObservableObject {
             do {
                 try await repository.save(updated)
                 self?.persistedSources = updated
+                self?.clearChecks(invalidated)
                 return .success(())
             } catch {
                 if let self, saveGeneration == generation { sources = persistedSources }

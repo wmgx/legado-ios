@@ -21,6 +21,8 @@
 		A10000000000000000000001 /* LegadoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* LegadoApp.swift */; };
 		A10000000000000000000002 /* RootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* RootTabView.swift */; };
 		A10000000000000000000003 /* SourceLibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* SourceLibraryModel.swift */; };
+		FA1302000000000000000001 /* SourceCheckViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1302000000000000000002 /* SourceCheckViews.swift */; };
+		FA1301000000000000000001 /* SourceCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1301000000000000000002 /* SourceCheck.swift */; };
 		A10000000000000000000004 /* SourceManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* SourceManagementView.swift */; };
 		A10000000000000000000005 /* SearchViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* SearchViewModel.swift */; };
 		A10000000000000000000006 /* BookLibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* BookLibraryModel.swift */; };
@@ -47,6 +49,7 @@
 		A1000000000000000000000E /* LocalBookDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000F /* LocalBookDetailView.swift */; };
 		A1000000000000000000000F /* ReplaceRuleLibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010 /* ReplaceRuleLibraryModel.swift */; };
 		A10000000000000000000010 /* ReplaceRuleManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* ReplaceRuleManagementView.swift */; };
+		FA1303000000000000000001 /* ReplaceRuleImportReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1303000000000000000002 /* ReplaceRuleImportReviewView.swift */; };
 		A10000000000000000000011 /* ReadingActivityModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000012 /* ReadingActivityModel.swift */; };
 		A10000000000000000000012 /* ReadingHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* ReadingHistoryView.swift */; };
 		A10000000000000000000013 /* CacheManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* CacheManagementView.swift */; };
@@ -165,6 +168,8 @@
 		A20000000000000000000001 /* LegadoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegadoApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* SourceLibraryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceLibraryModel.swift; sourceTree = "<group>"; };
+		FA1302000000000000000002 /* SourceCheckViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceCheckViews.swift; sourceTree = "<group>"; };
+		FA1301000000000000000002 /* SourceCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceCheck.swift; sourceTree = "<group>"; };
 		A20000000000000000000004 /* SourceManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceManagementView.swift; sourceTree = "<group>"; };
 		A20000000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A20000000000000000000006 /* SearchViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchViewModel.swift; sourceTree = "<group>"; };
@@ -192,6 +197,7 @@
 		A2000000000000000000000F /* LocalBookDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalBookDetailView.swift; sourceTree = "<group>"; };
 		A20000000000000000000010 /* ReplaceRuleLibraryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplaceRuleLibraryModel.swift; sourceTree = "<group>"; };
 		A20000000000000000000011 /* ReplaceRuleManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplaceRuleManagementView.swift; sourceTree = "<group>"; };
+		FA1303000000000000000002 /* ReplaceRuleImportReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplaceRuleImportReviewView.swift; sourceTree = "<group>"; };
 		A20000000000000000000012 /* ReadingActivityModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingActivityModel.swift; sourceTree = "<group>"; };
 		A20000000000000000000013 /* ReadingHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingHistoryView.swift; sourceTree = "<group>"; };
 		A20000000000000000000014 /* CacheManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CacheManagementView.swift; sourceTree = "<group>"; };
@@ -365,6 +371,8 @@
 			isa = PBXGroup;
 			children = (
 				A20000000000000000000003 /* SourceLibraryModel.swift */,
+				FA1302000000000000000002 /* SourceCheckViews.swift */,
+				FA1301000000000000000002 /* SourceCheck.swift */,
 				A20000000000000000000004 /* SourceManagementView.swift */,
 				A2000000000000000000000D /* SourceDebugView.swift */,
 				A2000000000000000000000E /* SourceLoginView.swift */,
@@ -432,6 +440,7 @@
 			children = (
 				A20000000000000000000010 /* ReplaceRuleLibraryModel.swift */,
 				A20000000000000000000011 /* ReplaceRuleManagementView.swift */,
+				FA1303000000000000000002 /* ReplaceRuleImportReviewView.swift */,
 				A20000000000000000000022 /* RuleSubscriptionView.swift */,
 				F92000000000000000000001 /* RuleSubscriptionModel.swift */,
 				A20000000000000000000023 /* TxtTocRuleManagementView.swift */,
@@ -787,6 +796,8 @@
 				A10000000000000000000001 /* LegadoApp.swift in Sources */,
 				A10000000000000000000002 /* RootTabView.swift in Sources */,
 				A10000000000000000000003 /* SourceLibraryModel.swift in Sources */,
+				FA1302000000000000000001 /* SourceCheckViews.swift in Sources */,
+				FA1301000000000000000001 /* SourceCheck.swift in Sources */,
 				A10000000000000000000004 /* SourceManagementView.swift in Sources */,
 				A10000000000000000000005 /* SearchViewModel.swift in Sources */,
 				A10000000000000000000006 /* BookLibraryModel.swift in Sources */,
@@ -821,6 +832,7 @@
 				A1000000000000000000000E /* LocalBookDetailView.swift in Sources */,
 				A1000000000000000000000F /* ReplaceRuleLibraryModel.swift in Sources */,
 				A10000000000000000000010 /* ReplaceRuleManagementView.swift in Sources */,
+				FA1303000000000000000001 /* ReplaceRuleImportReviewView.swift in Sources */,
 				A10000000000000000000011 /* ReadingActivityModel.swift in Sources */,
 				A10000000000000000000012 /* ReadingHistoryView.swift in Sources */,
 				F11000000000000000000001 /* FileManagementView.swift in Sources */,
