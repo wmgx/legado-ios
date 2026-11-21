@@ -58,12 +58,12 @@
 - **整本下载**：只预览过整本范围，没有实际跑完 950 章。
 - **自动阅读面板断言失败**：`testDownloadAndMainInterfaceReview` 只在设了 `LEGADO_REVIEW_PANELS=1` 时才检查各面板，本次在自动阅读面板一步找不到 `reader.autoToggle` 而失败。本次改动没有涉及自动阅读，是否是原有问题还没有确认。
 
-## 待你决定
+## 已定事项
 
-1. 应用名「小浣熊阅读」和应用图标是否更换（本次未改）。
-2. README 中的 TestFlight 公测链接仍指向上游；没有自己的 TestFlight 时是否删除这一句。
-3. `docs/altstore.json` 仍描述上游 v0.1.14 安装包，分支还没有同名 Release；发正式版后用 `scripts/update-altstore-source.py` 重新生成。
-4. Bundle ID（`com.epiboly.legado`）不建议更换：已安装的用户会变成装了一个新应用，书架数据会丢失。
+1. 应用名「小浣熊阅读」和应用图标不更换。
+2. 删除 README 中指向上游的 TestFlight 公测入口。
+3. 删除 AltStore 应用源（`docs/altstore.json`、生成脚本及其测试、开发文档对应章节）。
+4. Bundle ID（`com.epiboly.legado`）不更换，避免已安装用户丢失书架数据。
 
 ## 后续可做（调研中未排进本次的项）
 

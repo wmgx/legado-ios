@@ -11,7 +11,6 @@
 ![iOS 15+](https://img.shields.io/badge/iOS-15%2B-315C50)
 ![Swift](https://img.shields.io/badge/Swift-F05138?logo=swift&logoColor=white)
 [![GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue)](LICENSE)
-[![TestFlight 公测](https://img.shields.io/badge/TestFlight-Beta-0D96F6?logo=apple&logoColor=white)](https://testflight.apple.com/join/RSmhQ9Xn)
 
 [下载安装](#下载安装) · [主要功能](#主要功能) · [应用截图](#应用截图) · [书源说明](#书源说明) · [问题反馈](https://github.com/wmgx/legado-ios/issues)
 
@@ -28,16 +27,6 @@
 ## 下载安装
 
 支持 **iOS / iPadOS 15.0 及以上**。
-
-### TestFlight 公测（推荐）
-
-**[点击加入小浣熊阅读 TestFlight 公测](https://testflight.apple.com/join/RSmhQ9Xn)**
-
-1. 在 iPhone 或 iPad 上安装 Apple 官方的 [TestFlight](https://apps.apple.com/app/testflight/id899247664)。
-2. 使用同一台设备打开上方公测链接，按页面提示接受邀请并安装「小浣熊阅读」。
-3. 后续可在 TestFlight 中获取测试版更新，也欢迎通过 TestFlight 或 [GitHub Issues](https://github.com/wmgx/legado-ios/issues) 反馈问题。
-
-通过 TestFlight 安装无需自行签名。
 
 ### IPA 与源码安装
 
