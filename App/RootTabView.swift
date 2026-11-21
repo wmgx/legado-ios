@@ -1415,12 +1415,10 @@ private struct SettingsView: View {
                     Text("E-Ink 模式").tag("3")
                 }
             } label: {
-                settingRow("应用外观", icon: "circle.lefthalf.filled", subtitle: appearanceDescription,
-                           value: appearanceTitle, showsValuePill: true)
+                settingRow("应用外观", icon: "circle.lefthalf.filled", value: appearanceTitle, showsValuePill: true)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("应用外观")
-            .accessibilityHint(appearanceDescription)
             .accessibilityValue(appearanceTitle)
             .accessibilityIdentifier("profile.appearance")
             settingLink("启动与书架", icon: "gearshape") { StartupSettingsView() }
@@ -1463,12 +1461,6 @@ private struct SettingsView: View {
         case "3": "E-Ink 模式"
         default: "跟随系统"
         }
-    }
-
-    private var appearanceDescription: String {
-        themeMode == "3"
-            ? "E-Ink：浅色界面、减少动画，正文使用黑白样式并隐藏背景图。"
-            : "只影响书架、找书、我的等界面；正文颜色在阅读页「设置 → 外观」调整。"
     }
 
     private func settingSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

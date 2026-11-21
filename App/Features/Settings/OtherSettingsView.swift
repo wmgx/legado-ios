@@ -44,8 +44,6 @@ struct StartupSettingsView: View {
             Section {
                 Toggle("启动时更新书架", isOn: $autoRefresh)
                 Toggle("自动更新仅检查读过的书", isOn: $onlyUpdateRead).disabled(!autoRefresh)
-            } footer: {
-                Text("需先开启“启动时更新书架”。")
             }
         }
         .navigationTitle("启动与书架")
