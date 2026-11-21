@@ -1367,6 +1367,7 @@ private struct SearchBookRow: View {
 }
 
 private struct SettingsView: View {
+    @ObservedObject private var downloads = BookDownloadModel.shared
     @AppStorage("themeMode") private var themeMode = "0"
     @ScaledMetric(relativeTo: .body) private var rowHeight = 52
 
@@ -1424,6 +1425,10 @@ private struct SettingsView: View {
             settingLink("启动与书架", icon: "gearshape") { StartupSettingsView() }
             settingLink("同步", icon: "icloud") { SyncSettingsView() }
             settingLink("备份与恢复", icon: "arrow.up.arrow.down.circle") { BackupSettingsView() }
+            settingLink("下载管理", icon: "arrow.down.circle",
+                        value: downloads.activeCount > 0 ? "\(downloads.activeCount) 本下载中" : nil) {
+                BookDownloadManagementView()
+            }
             settingLink("文件管理", icon: "folder") { FileManagementView() }
             settingLink("存储空间", icon: "internaldrive") { CacheManagementView() }
             settingLink("帮助与诊断", icon: "stethoscope") { DiagnosticsSettingsView() }
@@ -1476,10 +1481,11 @@ private struct SettingsView: View {
         _ title: String,
         icon: String,
         showsSeparator: Bool = true,
+        value: String? = nil,
         @ViewBuilder destination: () -> Destination
     ) -> some View {
         NavigationLink(destination: destination) {
-            settingRow(title, icon: icon, showsSeparator: showsSeparator)
+            settingRow(title, icon: icon, value: value, showsSeparator: showsSeparator)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("profile.\(icon)")

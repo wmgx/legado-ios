@@ -146,6 +146,8 @@
         ED1000000000000000000003 /* EPUBReaderIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED2000000000000000000003; };
 		EA1100000000000000000001 = {isa = PBXBuildFile; fileRef = EA1200000000000000000001; };
 		EA1100000000000000000002 = {isa = PBXBuildFile; fileRef = EA1200000000000000000002; };
+		EA1100000000000000000003 = {isa = PBXBuildFile; fileRef = EA1200000000000000000003; };
+		EA1100000000000000000004 = {isa = PBXBuildFile; fileRef = EA1200000000000000000004; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -287,6 +289,8 @@
         ED2000000000000000000003 /* EPUBReaderIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/LegadoReaderTests/EPUBReaderIntegrationTests.swift; sourceTree = SOURCE_ROOT; };
 		EA1200000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDownloadModel.swift; sourceTree = "<group>"; };
 		EA1200000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDownloadView.swift; sourceTree = "<group>"; };
+		EA1200000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDownloadQueue.swift; sourceTree = "<group>"; };
+		EA1200000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDownloadManagementView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -382,6 +386,8 @@
 				A20000000000000000000007 /* BookLibraryModel.swift */,
 				B20000000000000000000028 /* BookDetailViewModel.swift */,
 				EA1200000000000000000002,
+				EA1200000000000000000003,
+				EA1200000000000000000004,
 				EA1200000000000000000001,
 				B20000000000000000000027 /* BookshelfReadViewModel.swift */,
 				A20000000000000000000008 /* BookDetailView.swift */,
@@ -786,6 +792,8 @@
 				A10000000000000000000006 /* BookLibraryModel.swift in Sources */,
 				B10000000000000000000028 /* BookDetailViewModel.swift in Sources */,
 				EA1100000000000000000002,
+				EA1100000000000000000003,
+				EA1100000000000000000004,
 				EA1100000000000000000001,
 				B10000000000000000000027 /* BookshelfReadViewModel.swift in Sources */,
 				A10000000000000000000007 /* BookDetailView.swift in Sources */,

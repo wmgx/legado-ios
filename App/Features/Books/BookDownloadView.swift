@@ -46,7 +46,7 @@ struct BookDownloadView: View {
                         }
                     }
                 }
-                if downloads.progress[book.bookUrl]?.stage != .downloading {
+                if downloads.progress[book.bookUrl]?.stage.continuesAutomatically != true {
                     Section {
                         Picker("范围", selection: $wholeBook) {
                             Text("整本书").tag(true)
@@ -82,13 +82,13 @@ struct BookDownloadView: View {
                             .lineLimit(1).truncationMode(.middle)
                         }
                         Button {
-                            guard !isStarting, downloads.progress[book.bookUrl]?.stage != .downloading else { return }
+                            guard !isStarting, downloads.progress[book.bookUrl]?.stage.continuesAutomatically != true else { return }
                             isStarting = true
                             Task {
                                 defer { isStarting = false }
                                 if !library.contains(book) { await library.addOrUpdate(book) }
                                 guard library.contains(book) else { startError = library.errorMessage ?? "无法保存到书架"; return }
-                                guard downloads.progress[book.bookUrl]?.stage != .downloading else { return }
+                                guard downloads.progress[book.bookUrl]?.stage.continuesAutomatically != true else { return }
                                 downloads.start(book: book, source: source, jobs: remaining)
                             }
                         } label: {
@@ -135,8 +135,8 @@ struct BookDownloadProgressView: View {
                     .tint(ReadingTheme.accent)
                 HStack {
                     if progress.stage == .downloading { Button("暂停") { downloads.pause(bookURL) } }
-                    else if progress.stage == .paused { Button("继续下载") { downloads.resume(bookURL) } }
-                    else if !progress.failures.isEmpty { Button("重试失败章节") { downloads.resume(bookURL) } }
+                    else if progress.stage == .paused || progress.stage == .waiting { Button("继续下载") { downloads.resume(bookURL) } }
+                    else if !progress.failures.isEmpty { Button("重试失败章节") { downloads.retryFailures(bookURL) } }
                     Spacer()
                     if !progress.failures.isEmpty { Text("失败 \(progress.failures.count) 章").foregroundStyle(.red) }
                 }.font(.caption).buttonStyle(.borderless)

@@ -8,7 +8,7 @@ private final class CacheManagementModel: ObservableObject {
     @Published private(set) var downloadedBytes = 0
     @Published private(set) var isWorking = false
     @Published var errorMessage: String?
-    private let cache = ChapterContentCache.live()
+    private let cache = BookDownloadModel.shared.cache
 
     func load() async {
         do {
@@ -28,9 +28,8 @@ private final class CacheManagementModel: ObservableObject {
             if temporaryOnly {
                 try await cache.removeTemporaryCache()
             } else {
-                BookDownloadModel.shared.pauseAll()
-                try await cache.removeAll()
                 BookDownloadModel.shared.reset()
+                try await cache.removeAll()
             }
             await load()
         } catch { errorMessage = error.localizedDescription }

@@ -510,7 +510,7 @@ final class BookLibraryModel: ObservableObject {
     private func cleanupRemovedBooks(_ urls: Set<String>) async {
         for url in urls where !books.contains(where: { $0.bookUrl == url }) {
             pendingProgress[url] = nil
-            BookDownloadModel.shared.pause(url)
+            BookDownloadModel.shared.remove(url)
             try? await chapterRepository.remove(bookURL: url)
         }
         persistPendingProgress()

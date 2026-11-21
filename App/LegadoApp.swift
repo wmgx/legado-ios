@@ -55,6 +55,16 @@ struct LegadoApp: App {
                         }
                     }
                     await bookLibrary.load()
+                    if !ProcessInfo.processInfo.arguments.contains("-uiDemo"),
+                       bookLibrary.errorMessage == nil, sourceLibrary.notice?.title != "无法读取书源" {
+                        await BookDownloadModel.shared.restore(books: bookLibrary.books) { [weak sourceLibrary] id in
+                            sourceLibrary?.sources.first { $0.id == id }
+                        } book: { [weak bookLibrary] url in
+                            bookLibrary?.books.first { $0.bookUrl == url }
+                        }
+                        if UIApplication.shared.applicationState == .active { BookDownloadModel.shared.foreground() }
+                        if UIApplication.shared.applicationState == .background { BookDownloadModel.shared.background() }
+                    }
                     await replaceRuleLibrary.load()
                     await readingActivity.load()
                     await rssLibrary.load()
@@ -87,6 +97,8 @@ struct LegadoApp: App {
                     Task { await ICloudSyncModel.shared.refreshConfiguration() }
                 }
                 .onChange(of: scenePhase) { phase in
+                    if phase == .active { BookDownloadModel.shared.foreground() }
+                    if phase == .background { BookDownloadModel.shared.background() }
                     if phase == .active { Task {
                         await ICloudSyncModel.shared.refreshConfiguration()
                         await ICloudSyncModel.shared.synchronize()

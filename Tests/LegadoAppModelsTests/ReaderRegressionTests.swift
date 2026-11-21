@@ -40,6 +40,36 @@ struct ReaderRegressionTests {
         #expect(stoppedAtChapterEnd)
     }
 
+    @Test func downloadQueueRoundTripsAndOnlyRestartsActiveRecords() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queue = BookDownloadQueue(url: root.appendingPathComponent("queue.json"))
+        let books = ["active", "paused"].map { Book(bookUrl: $0, name: $0, origin: "source") }
+        let source = BookSource(bookSourceUrl: "source", bookSourceName: "源")
+        let records = books.map { book in
+            BookDownloadRecord(bookURL: book.bookUrl, name: book.name, sourceID: source.id,
+                               jobs: [.init(chapter: .init(url: book.bookUrl, title: "第一章",
+                                                           bookUrl: book.bookUrl, index: 0), nextChapterURL: "next")],
+                               stage: book.bookUrl == "active" ? .downloading : .paused)
+        }
+        queue.save(records)
+        #expect(queue.load() == records)
+
+        let loader = DownloadRetryLoader()
+        let cache = ChapterContentCache(directory: root.appendingPathComponent("cache"))
+        try await cache.save(.init(bookURL: "active", chapterURL: "active", content: "正文", sourceID: source.id),
+                             downloaded: true)
+        let model = BookDownloadModel(loader: loader, cache: cache, queue: queue)
+        await model.restore(books: books, source: { _ in source }, book: { url in books.first { $0.bookUrl == url } })
+        model.foreground()
+        let active = try #require(model.tasks["active"])
+        await active.value
+        #expect(model.progress["active"]?.succeeded == ["active"])
+        #expect(model.progress["paused"]?.stage == .paused)
+        #expect(await loader.calls(for: "active") == 0)
+        #expect(await loader.calls(for: "paused") == 0)
+    }
+
     @Test func downloadsTrackFailuresAndRetryOnlyUnfinishedChapters() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
