@@ -194,7 +194,7 @@ struct BookDetailView: View {
                 Spacer(minLength: 0)
             }
             if let latest = model.book.latestChapterTitle, !latest.isEmpty {
-                Text("更新至 \(latest)")
+                Text("最新：\(latest)")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Group {

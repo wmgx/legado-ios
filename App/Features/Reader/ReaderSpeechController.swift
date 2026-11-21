@@ -881,7 +881,7 @@ final class ReaderSpeechController: NSObject, ObservableObject, @preconcurrency 
         guard player === audioPlayer else { return }
         audioPlayer = nil
         guard flag else {
-            errorMessage = "HTTP TTS 音频播放失败"
+            errorMessage = "朗读服务音频播放失败"
             stop()
             return
         }

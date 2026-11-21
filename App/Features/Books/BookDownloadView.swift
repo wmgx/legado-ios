@@ -88,7 +88,7 @@ struct BookDownloadView: View {
                             }
                         }.disabled(remaining.isEmpty)
                             .accessibilityIdentifier("download.start")
-                    } header: { Text("下载范围") } footer: { Text("跳过已有正文，已下载章节不会被自动清理。") }
+                    } header: { Text("下载范围") } footer: { Text("已下载章节可离线阅读，不会被自动清理。") }
                 }
             }
             .navigationTitle("下载章节").navigationBarTitleDisplayMode(.inline)

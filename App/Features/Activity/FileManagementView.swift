@@ -293,7 +293,9 @@ struct FileManagementView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(book.name).foregroundStyle(.primary)
-                            Text(book.author.isEmpty ? "导出缓存正文" : book.author).font(.caption).foregroundStyle(.secondary)
+                            if !book.author.isEmpty {
+                                Text(book.author).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         Spacer()
                         Image(systemName: "square.and.arrow.up")
@@ -314,7 +316,7 @@ struct FileManagementView: View {
                 }.font(.caption).foregroundStyle(.secondary)
                 if let book = book(for: file.url) {
                     Text("书架：\(book.name)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                } else { Text("点按加入书架").font(.caption).foregroundStyle(.secondary) }
+                }
             }
         }
     }

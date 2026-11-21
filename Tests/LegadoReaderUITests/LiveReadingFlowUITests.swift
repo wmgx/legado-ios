@@ -696,7 +696,7 @@ final class LiveReadingFlowUITests: XCTestCase {
             XCTAssertTrue(app.textFields["speech.serviceAddress"].waitForExistence(timeout: 10))
             app.navigationBars.matching(identifier: "声音与连接").firstMatch.buttons.matching(identifier: "取消").firstMatch.tap()
             if templateMode == "rows" {
-                app.buttons["添加服务"].tap(); app.buttons["自定义 TTS"].tap()
+                app.buttons["添加服务"].tap(); app.buttons["自定义朗读服务"].tap()
                 let address = app.textFields["speech.templateAddress"]
                 XCTAssertTrue(address.waitForExistence(timeout: 10))
                 XCTAssertFalse(app.navigationBars["服务请求"].buttons["保存"].isEnabled)
@@ -744,7 +744,7 @@ final class LiveReadingFlowUITests: XCTestCase {
             // 本书尚未选用兼容接口声音时，先在"本书声音"中选择已配置的自定义 TTS。
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "本书声音")).firstMatch.tap()
             let option = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@ OR label CONTAINS %@",
-                                                          "Home TTS", "自定义 TTS", "自建 TTS")).firstMatch
+                                                          "Home TTS", "自定义", "自建 TTS")).firstMatch
             XCTAssertTrue(option.waitForExistence(timeout: 5), "需要先在模拟器中配置一个兼容接口的自定义 TTS")
             option.tap()
         }
@@ -798,7 +798,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.navigationBars.matching(NSPredicate(format: "identifier BEGINSWITH %@", "高级规则 · ")).firstMatch.buttons["取消"].tap()
         XCTAssertTrue(app.navigationBars["声音与连接"].waitForExistence(timeout: 5))
         app.navigationBars["声音与连接"].buttons["取消"].tap()
-        app.buttons["添加服务"].tap(); app.buttons["自定义 TTS"].tap()
+        app.buttons["添加服务"].tap(); app.buttons["自定义朗读服务"].tap()
         XCTAssertTrue(app.textFields["speech.templateAddress"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.navigationBars["服务请求"].buttons["保存"].isEnabled)
         attach("custom-service-\(theme)-add-form")
@@ -905,7 +905,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.alerts.buttons["取消"].tap()
         app.navigationBars.buttons["取消"].tap()
         app.buttons["添加服务"].tap()
-        app.buttons["自定义 TTS"].tap()
+        app.buttons["自定义朗读服务"].tap()
         XCTAssertTrue(app.textFields["speech.templateAddress"].waitForExistence(timeout: 10))
         attach("tts-simple-service-form")
         app.buttons["取消"].tap()
@@ -1142,7 +1142,7 @@ final class LiveReadingFlowUITests: XCTestCase {
             }
             openProfile(); tap("profile.waveform"); tap("声音与服务"); tap("添加服务"); tap("链接或 JSON")
             page("导入朗读引擎", "speech-import"); tap("取消")
-            for (action, title, name) in [("新建服务", "服务请求", "speech-template"), ("手动编辑规则", "新建在线朗读引擎", "speech-editor")] {
+            for (action, title, name) in [("自定义朗读服务", "服务请求", "speech-template"), ("手动编辑规则", "新建在线朗读引擎", "speech-editor")] {
                 tap("添加服务"); tap(action); page(title, name); tap("取消")
             }
             openProfile(); tap("profile.slider.horizontal.3"); tap("替换净化"); tap("新建规则")
@@ -1211,7 +1211,7 @@ final class LiveReadingFlowUITests: XCTestCase {
             openProfile(); tap("profile.waveform"); page("朗读设置", "speech")
             tap("更多播放设置"); page("播放设置", "speech-playback"); back()
             tap("声音与服务"); page("声音与服务", "engines")
-            for (action, title, name) in [("新建服务", "服务请求", "speech-template"),
+            for (action, title, name) in [("自定义朗读服务", "服务请求", "speech-template"),
                                           ("链接或 JSON", "导入朗读引擎", "speech-import"),
                                           ("手动编辑规则", "新建在线朗读引擎", "speech-editor")] {
                 tap("添加服务"); tap(action); page(title, name)

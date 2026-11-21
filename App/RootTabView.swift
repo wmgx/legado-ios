@@ -1415,7 +1415,7 @@ private struct SettingsView: View {
                     Text("E-Ink 模式").tag("3")
                 }
             } label: {
-                settingRow("应用外观", icon: "circle.lefthalf.filled", value: appearanceTitle, showsValuePill: true)
+                settingRow("应用外观", icon: "circle.lefthalf.filled", value: appearanceTitle)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("应用外观")
@@ -1442,10 +1442,6 @@ private struct SettingsView: View {
                     Section("来源与连接") {
                         NavigationLink("规则订阅") { RuleSubscriptionView() }
                         NavigationLink("网络设置") { NetworkSettingsView() }
-                    }
-                    Section {
-                        Text("这些选项用于调整规则与连接。正常搜索和阅读无需修改。")
-                            .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 .navigationTitle("高级设置")
@@ -1493,7 +1489,6 @@ private struct SettingsView: View {
         icon: String,
         subtitle: String? = nil,
         value: String? = nil,
-        showsValuePill: Bool = false,
         isExternal: Bool = false,
         showsSeparator: Bool = true
     ) -> some View {
@@ -1502,7 +1497,7 @@ private struct SettingsView: View {
                 .frame(width: 26, height: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 18) {
+                HStack(spacing: value == nil ? 18 : 6) {
                     Text(title)
                         .font(.body)
                         .foregroundStyle(ProfileTheme.ink)
@@ -1510,17 +1505,9 @@ private struct SettingsView: View {
                     Spacer(minLength: 0)
                     if let value {
                         Text(value)
-                            .font(.footnote)
+                            .font(.subheadline)
                             .foregroundStyle(ProfileTheme.secondary)
-                            .multilineTextAlignment(.trailing)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, showsValuePill ? 10 : 0)
-                            .padding(.vertical, showsValuePill ? 4 : 0)
-                            .overlay {
-                                if showsValuePill {
-                                    Capsule().strokeBorder(ProfileTheme.separator, lineWidth: 0.5)
-                                }
-                            }
+                            .lineLimit(1)
                     }
                     Image(systemName: isExternal ? "arrow.up.right" : "chevron.right")
                         .font(.caption.weight(.medium))

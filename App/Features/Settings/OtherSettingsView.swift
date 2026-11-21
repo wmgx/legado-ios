@@ -148,10 +148,10 @@ struct NetworkSettingsView: View {
     var body: some View {
         Form {
             Section {
-                ReadingTextField("留空使用默认浏览器 UA", text: $settings.userAgent, axis: .vertical)
+                ReadingTextField("留空使用默认", text: $settings.userAgent, axis: .vertical)
                     .textInputAutocapitalization(.never).disableAutocorrection(true)
                     .accessibilityLabel("User-Agent")
-            } header: { Text("默认 User-Agent") } footer: {
+            } header: { Text("User-Agent").textCase(nil) } footer: {
                 Text("书源或 RSS 单独设置的 UA 优先于此项。")
             }
             Section {
@@ -159,7 +159,7 @@ struct NetworkSettingsView: View {
                     .keyboardType(.URL).textInputAutocapitalization(.never).disableAutocorrection(true)
                     .accessibilityLabel("全局代理")
             } header: { Text("全局代理") } footer: {
-                Text("支持 HTTP、HTTPS 和 SOCKS5 地址，不含账号密码。书源代理优先于全局代理；使用代理时由代理解析域名。")
+                Text("支持 HTTP、HTTPS、SOCKS5，地址里不要写账号密码。书源单独设置的代理优先。")
             }
             Section {
                 TextEditor(text: $settings.hosts)
@@ -167,7 +167,7 @@ struct NetworkSettingsView: View {
                     .textInputAutocapitalization(.never).disableAutocorrection(true)
                     .accessibilityLabel("Hosts")
             } header: { Text("自定义 Hosts") } footer: {
-                Text("每行填写 IP地址 域名，例如 192.168.1.2 books.example.com。支持 IPv4、IPv6 和 # 注释。适用于应用内 HTTP/HTTPS 请求；系统网页、登录网页和系统媒体播放器使用系统网络设置。")
+                Text("每行一条：IP 地址 域名，例如 192.168.1.2 books.example.com。只对应用内请求生效。")
             }
             Section("连接") {
                 Picker("请求超时", selection: $settings.timeoutSeconds) {

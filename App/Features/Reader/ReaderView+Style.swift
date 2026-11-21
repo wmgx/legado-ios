@@ -393,8 +393,8 @@ extension ReaderView {
                 }
             }
             Text(pageAnimation == 3
-                ? "上下滑动连续阅读，点击左右区域滚动一屏，点击中间打开菜单。可在点击区域设置中调整。"
-                : "左右滑动或点击左右区域按整屏翻页，点击中间打开菜单。可在点击区域设置中调整。")
+                ? "上下滑动连续阅读，点击两侧滚动一屏"
+                : "左右滑动或点击两侧翻页")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -572,7 +572,7 @@ extension ReaderView {
                         Text("反向竖屏").tag("4")
                         Text("反向横屏").tag("5")
                     }
-                    Toggle("阅读时不自动锁屏", isOn: $keepScreenOn)
+                    Toggle("阅读时保持亮屏", isOn: $keepScreenOn)
                     if #available(iOS 16.0, *) {
                         Toggle("阅读时隐藏小横条", isOn: $hideHomeIndicator)
                     }

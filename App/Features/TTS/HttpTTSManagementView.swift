@@ -47,7 +47,9 @@ struct SpeechSettingsView: View {
                 }
                 NavigationLink("声音与服务") { HttpTTSManagementView(sampleText: testText) }
             } header: { Text("声音") } footer: {
-                Text(bookName.map { "引擎选择仅用于《\($0)》。服务配置由使用该引擎的书籍共享。" } ?? "默认引擎用于跟随默认设置的书籍。")
+                if let bookName {
+                    Text("引擎选择仅用于《\(bookName)》。服务配置由使用该引擎的书籍共享。")
+                }
             }
             Section {
                 Toggle("使用默认语速", isOn: $followsRate)
@@ -86,15 +88,15 @@ struct SpeechSettingsView: View {
             }
             Section {
                 if bookEngine != nil {
-                    NavigationLink("所有书籍的默认引擎") {
-                        Form { enginePicker($defaultEngine, includesDefault: false) }.navigationTitle("默认朗读引擎")
+                    NavigationLink("所有书籍的默认朗读声音") {
+                        Form { enginePicker($defaultEngine, includesDefault: false) }.navigationTitle("默认朗读声音")
                     }
                 }
                 NavigationLink("更多播放设置") {
                     Form {
                         Section {
                             Toggle("按页朗读", isOn: $byPage)
-                            Toggle("流式播放在线音频", isOn: $streamsAudio)
+                            Toggle("边加载边朗读", isOn: $streamsAudio)
                             Toggle("朗读时保持亮屏", isOn: $keepsScreenOn)
                             Toggle("耳机上一首、下一首切换章节", isOn: $mediaChangesChapter)
                         }
@@ -118,7 +120,7 @@ struct SpeechSettingsView: View {
     }
 
     private func enginePicker(_ selection: Binding<String>, includesDefault: Bool) -> some View {
-        Picker(includesDefault ? "本书声音" : "全局默认声音", selection: selection) {
+        Picker(includesDefault ? "本书声音" : "默认朗读声音", selection: selection) {
             if includesDefault { Text("跟随默认").tag("__global__") }
             Text("系统朗读 · 无需联网").tag("")
             ForEach(model.engines) { value in Text(value.name).tag(String(value.id)) }
@@ -314,7 +316,7 @@ struct HttpTTSManagementView: View {
                     }.disabled(isTesting)
                 } else {
                     Menu("添加服务", systemImage: "plus") {
-                        Button("自定义 TTS", systemImage: "curlybraces.square") { requestDraft = .init(seed: nil) }
+                        Button("自定义朗读服务", systemImage: "curlybraces.square") { requestDraft = .init(seed: nil) }
                         Button("扫码添加", systemImage: "qrcode.viewfinder") { showsScanner = true }
                         Button("链接或 JSON", systemImage: "link") { importRequest = .init(input: "") }
                         Button("从文件导入", systemImage: "doc") { importsFile = true }
@@ -360,7 +362,7 @@ struct HttpTTSManagementView: View {
                     }
                 }
             }
-        } message: { Text("将删除 \(deletingIDs.count) 个引擎配置。若包含默认引擎，默认朗读将恢复为系统声音。") }
+        } message: { Text("将删除 \(deletingIDs.count) 个引擎配置。若包含默认朗读声音，默认朗读将恢复为系统声音。") }
         .task { await model.load() }
         .onDisappear { preview.stop(); testTask?.cancel() }
         .fullScreenCover(item: $editing) { engine in
@@ -450,19 +452,23 @@ struct HttpTTSManagementView: View {
             Button("复制为请求模板") { requestDraft = .init(seed: engine) }
         }
         Button("高级规则") { editing = engine }
-        Button("设为全局默认声音") { defaultEngine = String(engine.id) }.disabled(defaultEngine == String(engine.id))
+        Button("设为默认朗读声音") { defaultEngine = String(engine.id) }.disabled(defaultEngine == String(engine.id))
         Button("导出此引擎") { exportEngines([engine]) }
         Button("删除", role: .destructive) { confirmDeletion([engine.id]) }
     }
 
     private func engineTitle(_ engine: HttpTTS) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(engine.name).font(.body).lineLimit(2).foregroundStyle(.primary)
-            if let result = testResults[engine.id] {
-                Text(result).font(.caption).foregroundStyle(result.hasPrefix("失败") ? Color.red : Color.secondary)
-                    .lineLimit(2).accessibilityIdentifier("speech.testResult.\(engine.id)")
-            } else if defaultEngine == String(engine.id) {
-                Text("全局默认声音").font(.caption).foregroundStyle(.secondary)
+        HStack {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(engine.name).font(.body).lineLimit(2).foregroundStyle(.primary)
+                if let result = testResults[engine.id] {
+                    Text(result).font(.caption).foregroundStyle(result.hasPrefix("失败") ? Color.red : Color.secondary)
+                        .lineLimit(2).accessibilityIdentifier("speech.testResult.\(engine.id)")
+                }
+            }
+            Spacer(minLength: 0)
+            if testResults[engine.id] == nil && defaultEngine == String(engine.id) {
+                Text("默认").font(.subheadline).foregroundStyle(.secondary)
             }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
     }
@@ -538,7 +544,7 @@ struct HttpTTSImportView: View {
                                 NavigationLink("配置参数 · \(engine.name)") { httpTTSConfiguration(engine, library: library) }
                             }
                         }
-                        Text("已保存配置，可用性尚未检测。请先试听；书籍选择“跟随默认”即可使用默认引擎。")
+                        Text("已保存配置，可用性尚未检测。请先试听；书籍选择“跟随默认”即可使用默认朗读声音。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 } else if engines.isEmpty {
@@ -549,7 +555,7 @@ struct HttpTTSImportView: View {
                             .accessibilityIdentifier("speech.importInput")
                         Button("读取并预览") { Task { await preview() } }.disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || working)
                     } header: { Text("引擎链接或 JSON") }
-                    footer: { Text("支持 HTTP(S) 地址、JSON 和 legado://import/httpTTS?src=…，读取后选择需要导入的引擎。") }
+                    footer: { Text("粘贴分享链接或配置文本，读取后选择要导入的项。") }
                 } else {
                     Section {
                         ForEach(engines) { engine in
@@ -570,7 +576,7 @@ struct HttpTTSImportView: View {
                         }
                     }
                     Section {
-                        if selected.count == 1 { Toggle("设为默认引擎", isOn: $usesAsDefault) }
+                        if selected.count == 1 { Toggle("设为默认朗读声音", isOn: $usesAsDefault) }
                         Text("相同 ID 的引擎将被替换。导入不会执行引擎脚本，开始试听或朗读时才会运行。")
                             .font(.footnote).foregroundStyle(.secondary)
                         Button("重新输入") { engines = []; notes = []; selected = [] }
@@ -671,7 +677,7 @@ private struct HttpTTSServiceSetupView: View {
         let raw = engine.map { BookSourceRuntimeStore.shared.get(sourceID: $0.sourceKey, key: "loginInfo") } ?? "{}"
         let values = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: String] ?? [:]
         let voice = values["voice"] ?? "zh-CN-YunxiNeural"
-        _name = State(initialValue: engine?.name ?? "自定义 TTS")
+        _name = State(initialValue: engine?.name ?? "自定义朗读服务")
         _address = State(initialValue: engine?.openAIServiceAddress ?? "")
         _apiKey = State(initialValue: values["apiKey"] ?? "")
         _voiceChoice = State(initialValue: Self.names[voice] == nil ? "custom" : voice)
@@ -679,7 +685,7 @@ private struct HttpTTSServiceSetupView: View {
         _testText = State(initialValue: String(sampleText.prefix(160)))
         _usesAsDefault = State(initialValue: engine == nil)
         _voices = State(initialValue: Self.cachedVoices(for: engine?.openAIServiceAddress ?? ""))
-        initialValues = [engine?.name ?? "自定义 TTS", engine?.openAIServiceAddress ?? "", values["apiKey"] ?? "", voice, String(engine == nil)]
+        initialValues = [engine?.name ?? "自定义朗读服务", engine?.openAIServiceAddress ?? "", values["apiKey"] ?? "", voice, String(engine == nil)]
     }
 
     private var isDirty: Bool { [name, address, apiKey, voice, String(usesAsDefault)] != initialValues }
@@ -728,7 +734,7 @@ private struct HttpTTSServiceSetupView: View {
                 }
                 Button { loadVoices() } label: {
                     HStack {
-                        Text("获取声音列表（可选）")
+                        Text("获取声音列表")
                         Spacer()
                         if loadingVoices { ProgressView() }
                     }
@@ -739,7 +745,7 @@ private struct HttpTTSServiceSetupView: View {
                         .font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("speech.serviceConnection")
                 }
                 if let error { Text(error).font(.footnote).foregroundStyle(.red).accessibilityIdentifier("speech.serviceError") }
-            } header: { Text("服务") } footer: { Text("此页保留已有兼容接口参数。声音列表是可选扩展，并非所有服务都支持；新服务可使用通用请求表单。") }
+            } header: { Text("服务") } footer: { Text("部分服务不提供声音列表。") }
             Section {
                 Picker("声音", selection: $voiceChoice) {
                     ForEach(voiceIDs, id: \.self) { id in Text(Self.names[id] ?? id).tag(id) }
@@ -757,7 +763,7 @@ private struct HttpTTSServiceSetupView: View {
                     .lineLimit(3)
                     .accessibilityIdentifier("speech.serviceText")
                 Button { playPreview() } label: {
-                    Label(preview.isSpeaking || preview.isPaused ? "停止试听" : "测试并试听",
+                    Label(preview.isSpeaking || preview.isPaused ? "停止试听" : "试听当前声音",
                           systemImage: preview.isSpeaking || preview.isPaused ? "stop.fill" : "play.fill")
                 }.disabled(!valid || testText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || loadingVoices || saving)
                     .accessibilityIdentifier("speech.servicePreview")
@@ -773,8 +779,8 @@ private struct HttpTTSServiceSetupView: View {
                 }
             }
             Section {
-                if let original, defaultEngine == String(original.id) { Label("当前默认引擎", systemImage: "checkmark.circle") }
-                else { Toggle("设为默认引擎", isOn: $usesAsDefault) }
+                if let original, defaultEngine == String(original.id) { Label("已是默认朗读声音", systemImage: "checkmark.circle") }
+                else { Toggle("设为默认朗读声音", isOn: $usesAsDefault) }
             }
             if original != nil {
                 Section {
@@ -796,7 +802,7 @@ private struct HttpTTSServiceSetupView: View {
             Button("继续编辑", role: .cancel) {}
         }
         .readingScrollDismissesKeyboard()
-        .navigationTitle(original == nil ? "连接自定义 TTS" : "声音与连接").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(original == nil ? "连接自定义朗读服务" : "声音与连接").navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { if isDirty { showsDiscard = true } else { dismiss() } } }
@@ -963,7 +969,7 @@ private struct HttpTTSEditorView: View {
                     fieldLabel("登录检查 JS")
                     TextEditor(text: optional(\.loginCheckJs)).frame(minHeight: 100).accessibilityLabel("登录检查 JS")
                 }
-            } footer: { Text("已有引擎通常只需填写服务参数。请求头和脚本仅在调试或自定义 TTS 时修改。") }
+            } footer: { Text("已有引擎通常只需填写服务参数。请求头和脚本仅在调试或自定义朗读服务时修改。") }
         }
         .accessibilityIdentifier("speech.engineForm")
         .readingScrollDismissesKeyboard()
@@ -1286,7 +1292,7 @@ private struct HttpTTSRequestEditor: View {
             configuration.variableNames = ["token"]
             values["token"] = values["apiKey"] ?? ""
         }
-        let title = engine?.name ?? copying.map { $0.name + " · 请求模板" } ?? "自定义 TTS"
+        let title = engine?.name ?? copying.map { $0.name + " · 请求模板" } ?? "自定义朗读服务"
         let parameters = Dictionary(uniqueKeysWithValues: (["voice"] + configuration.variableNames).map { ($0, values[$0] ?? "") })
         initialName = title; initialTemplate = configuration; initialParameters = parameters
         _name = State(initialValue: title); _template = State(initialValue: configuration)
@@ -1374,10 +1380,10 @@ private struct HttpTTSRequestEditor: View {
                 else if preview.isSpeaking { Text("正在试听").accessibilityIdentifier("speech.templatePlaying") }
                 else if preview.completionCount > 0, preview.errorMessage == nil { Text("试听完成").accessibilityIdentifier("speech.templatePlayed") }
                 if let message = error ?? preview.errorMessage { Text(message).font(.footnote).foregroundStyle(.red) }
-            } header: { Text("保存前试听") } footer: { Text("试听不会保存配置，也不会修改默认声音。") }
+            } header: { Text("保存前试听") } footer: { Text("试听不会保存配置，也不会修改默认朗读声音。") }
             Section {
-                if original.map({ String($0.id) == defaultEngine }) == true { Label("当前全局默认声音", systemImage: "checkmark.circle") }
-                else { Toggle("设为全局默认声音", isOn: $usesAsDefault) }
+                if original.map({ String($0.id) == defaultEngine }) == true { Label("已是默认朗读声音", systemImage: "checkmark.circle") }
+                else { Toggle("设为默认朗读声音", isOn: $usesAsDefault) }
             }
             if let original {
                 Section {

@@ -102,10 +102,7 @@ struct TxtTocRuleManagementView: View {
                     HStack(spacing: 12) {
                         Image(systemName: rule.enable ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(rule.enable ? ReadingTheme.accent : .secondary)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(rule.name).foregroundStyle(.primary)
-                            Text(rule.rule).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2)
-                        }
+                        Text(rule.name).foregroundStyle(.primary)
                     }
                 }
                 .swipeActions(edge: .leading) {
