@@ -110,7 +110,7 @@ final class ReaderViewModel: ObservableObject {
 
     @Published private(set) var book: Book
     private(set) var chapters: [BookChapter]
-    private var source: BookSource?
+    private(set) var source: BookSource?
     private let localService: LocalBookService
     private let sanitizer = ContentSanitizer()
     private let contentCoordinator: ChapterContentCoordinator
@@ -125,6 +125,7 @@ final class ReaderViewModel: ObservableObject {
     private(set) var continuationChapterError: String?
     @Published private(set) var scrollRetries: Set<Int> = []
     private var sourceCacheNeedsInvalidation = false
+    private var restoredChapterFailure = false
     private var pendingSourceContent: ChapterContentReport?
 
     func bookmarks(at position: Int, in bookmarks: [Bookmark], pageRange: NSRange? = nil) -> [Bookmark] {
@@ -212,6 +213,7 @@ final class ReaderViewModel: ObservableObject {
 
     private func setContinuousChapter(_ chapter: ReaderScrollChapter) {
         currentIndex = chapter.id
+        restoredChapterFailure = false
         title = chapter.title
         content = chapter.content
         paragraphs = Self.makeParagraphs(chapter.content)
@@ -310,6 +312,23 @@ final class ReaderViewModel: ObservableObject {
         return current
     }
 
+    func applyVerifiedSourceSwitch(_ report: BookSourceSwitchReport, source: BookSource, rules: [ReplaceRule]) async {
+        guard let verified = report.verifiedContent,
+              report.chapters.indices.contains(report.book.durChapterIndex) else {
+            applySourceSwitch(report, source: source)
+            return
+        }
+
+        let chapter = report.chapters[report.book.durChapterIndex]
+        await contentCoordinator.invalidate(bookURL: report.book.bookUrl)
+        await contentCoordinator.saveContent(verified, book: report.book, chapter: chapter, source: source)
+        applySourceSwitch(report, source: source)
+        sourceCacheNeedsInvalidation = false
+        pendingSourceContent = nil
+        installChapterContent(verified, chapter: chapter, rules: rules, fromCache: false)
+        scrollChapters = [scrollChapterForCurrentContent()]
+    }
+
     func applySourceSwitch(_ report: BookSourceSwitchReport, source: BookSource) {
         book = report.book
         chapters = report.chapters
@@ -320,10 +339,17 @@ final class ReaderViewModel: ObservableObject {
         pendingSourceContent = report.verifiedContent
     }
 
+    func restoreChapterFailure(_ error: String) {
+        restoredChapterFailure = true
+        title = currentChapter?.title ?? ""
+        hasLoadedCurrentChapter = true
+        diagnostics = [.init(severity: .error, code: "content.sourceSwitchUndo", message: error, rule: currentChapter?.url ?? "")]
+    }
+
     func load(rules: [ReplaceRule], forceRefresh: Bool = false, prefetchNextChapter: Bool = true) async {
         isPreloadingEnabled = prefetchNextChapter
         if !prefetchNextChapter || forceRefresh { cancelPreloading() }
-        guard (content.isEmpty || forceRefresh), !isLoading else {
+        guard (forceRefresh || (content.isEmpty && !restoredChapterFailure)), !isLoading else {
             if prefetchNextChapter { resumePreloading() }
             return
         }
@@ -331,6 +357,7 @@ final class ReaderViewModel: ObservableObject {
         let requestedIndex = currentIndex
         let requestedGeneration = chapterLoadGeneration
         if forceRefresh {
+            restoredChapterFailure = false
             pendingSourceContent = nil
             clearContinuousReading()
             content = ""
@@ -381,8 +408,14 @@ final class ReaderViewModel: ObservableObject {
             }
         }
         guard requestedGeneration == chapterLoadGeneration, !Task.isCancelled else { return }
+        installChapterContent(report, chapter: chapter, rules: rules, fromCache: fromCache)
+        if prefetchNextChapter { resumePreloading() }
+    }
+
+    private func installChapterContent(
+        _ report: ChapterContentReport, chapter: BookChapter, rules: [ReplaceRule], fromCache: Bool
+    ) {
         loadedFromCache = fromCache
-        hasLoadedCurrentChapter = true
         var effectiveChapter = chapter
         if let resolvedTitle = report.title { effectiveChapter.title = resolvedTitle }
         let processed = sanitizer.process(
@@ -395,7 +428,7 @@ final class ReaderViewModel: ObservableObject {
         content = processed.content
         paragraphs = Self.makeParagraphs(processed.content)
         diagnostics = report.diagnostics + processed.diagnostics
-        if prefetchNextChapter { resumePreloading() }
+        hasLoadedCurrentChapter = true
     }
 
     func prepareAdjacentWindows() {
@@ -536,6 +569,8 @@ final class ReaderViewModel: ObservableObject {
             content: report.content,
             rules: usesReplaceRules ? rules : []
         ).content
+        guard !report.diagnostics.contains(where: { $0.severity == .error }),
+              source == nil || !BookSourceSwitchService.isUnusableChapter(value) else { return nil }
         return value.isEmpty ? nil : value
     }
 
@@ -601,6 +636,7 @@ final class ReaderViewModel: ObservableObject {
         let promotedError = continuationChapterError
         let promotedContentResolved = isContinuationWindowReady
         currentIndex = value
+        restoredChapterFailure = false
         title = continuationTitle.isEmpty ? chapters[value].title : continuationTitle
         content = continuationContent
         paragraphs = Self.makeParagraphs(continuationContent)
@@ -632,6 +668,7 @@ final class ReaderViewModel: ObservableObject {
         let promotedError = previousChapterError
         let promotedContentResolved = isPreviousWindowReady
         currentIndex = value
+        restoredChapterFailure = false
         title = previousTitle.isEmpty ? chapters[value].title : previousTitle
         content = previousContent
         paragraphs = Self.makeParagraphs(previousContent)
@@ -658,6 +695,7 @@ final class ReaderViewModel: ObservableObject {
         guard chapters.indices.contains(index), !chapters[index].isVolume else { return }
         cancelPreloading()
         currentIndex = index
+        restoredChapterFailure = false
         pendingSourceContent = nil
         title = chapters[index].title
         content = ""

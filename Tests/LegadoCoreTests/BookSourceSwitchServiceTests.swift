@@ -2,6 +2,18 @@ import Testing
 @testable import LegadoCore
 
 struct BookSourceSwitchServiceTests {
+    @Test func rejectsShortAntiTheftChapter() {
+        #expect(BookSourceSwitchService.isUnusableChapter(
+            String(repeating: "这是本章提示。", count: 10) + "请到正版阅读"
+        ))
+    }
+
+    @Test func acceptsLongChapterMentioningOfficialEdition() {
+        #expect(!BookSourceSwitchService.isUnusableChapter(
+            String(repeating: "他们谈起了正版阅读。", count: 40)
+        ))
+    }
+
     @Test(arguments: [false, true]) func refusesPartiallyLoadedDirectoryOrBody(directoryFailed: Bool) async {
         let repository = InMemoryBookChapterRepository()
         let diagnostic = RuleDiagnostic(severity: .error, code: "request.failed", message: "分页加载失败", rule: "next")

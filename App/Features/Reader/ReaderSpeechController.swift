@@ -247,6 +247,10 @@ final class ReaderSpeechController: NSObject, ObservableObject, @preconcurrency 
         speakHTTP(engine: engine, text: text, continuesAcrossChapters: continuesAcrossChapters)
     }
 
+    func reportChapterFailure(_ message: String) {
+        errorMessage = message
+    }
+
     func stop(preservingHTTPPrefetch: Bool = false, clearsError: Bool = false, preservingNowPlaying: Bool = false) {
         let keepsSession = preservingNowPlaying && Self.nowPlayingOwner === self
         sessionID = UUID()

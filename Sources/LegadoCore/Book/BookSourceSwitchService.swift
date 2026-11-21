@@ -78,7 +78,7 @@ public enum BookSourceCandidateValidation: Sendable {
 public struct BookSourceProgressMapper: Sendable {
     public init() {}
 
-    public func migrate(current: Book, replacement: Book, chapters: [BookChapter], now: Int64) -> BookSourceSwitchReport {
+    public func migrate(current: Book, replacement: Book, chapters: [BookChapter], now: Int64, requiresMatchingChapter: Bool = false) -> BookSourceSwitchReport {
         var migrated = replacement
         migrated.customTag = current.customTag
         migrated.customCoverUrl = current.customCoverUrl
@@ -96,9 +96,14 @@ public struct BookSourceProgressMapper: Sendable {
 
         let oldTitle = current.durChapterTitle ?? ""
         let normalizedOldTitle = normalize(oldTitle)
-        let exactIndex = chapters.firstIndex { chapter in
-            chapter.title == oldTitle || (!normalizedOldTitle.isEmpty && normalize(chapter.title) == normalizedOldTitle)
+        let matchingIndices = chapters.indices.filter { index in
+            let chapter = chapters[index]
+            return (!requiresMatchingChapter || !chapter.isVolume)
+                && (chapter.title == oldTitle || (!normalizedOldTitle.isEmpty && normalize(chapter.title) == normalizedOldTitle))
         }
+        let exactIndex = requiresMatchingChapter ? matchingIndices.min {
+            abs($0 - current.durChapterIndex) < abs($1 - current.durChapterIndex)
+        } : matchingIndices.first
         let resolvedIndex: Int
         if let exactIndex {
             resolvedIndex = exactIndex
@@ -241,7 +246,8 @@ public actor BookSourceSwitchService {
         candidate: SearchBook,
         source: BookSource,
         now: Int64? = nil,
-        persistsDirectory: Bool = true
+        persistsDirectory: Bool = true,
+        requiresMatchingChapter: Bool = false
     ) async -> BookSourceSwitchReport? {
         guard !Task.isCancelled else { return nil }
         let detail = await detailLoader.loadDetail(searchBook: candidate, source: source)
@@ -253,8 +259,10 @@ public actor BookSourceSwitchService {
             current: current,
             replacement: detail.book,
             chapters: toc.chapters,
-            now: now ?? Int64(Date().timeIntervalSince1970 * 1_000)
+            now: now ?? Int64(Date().timeIntervalSince1970 * 1_000),
+            requiresMatchingChapter: requiresMatchingChapter
         )
+        guard !requiresMatchingChapter || result.exactChapterMatch else { return nil }
         result.diagnostics = detail.diagnostics + toc.diagnostics
         let readableIndex = result.chapters.indices.dropFirst(result.book.durChapterIndex)
             .first(where: { !result.chapters[$0].isVolume })
@@ -273,7 +281,8 @@ public actor BookSourceSwitchService {
         )
         guard !Task.isCancelled,
               !content.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !content.diagnostics.contains(where: { $0.severity == .error }) else { return nil }
+              !content.diagnostics.contains(where: { $0.severity == .error }),
+              !requiresMatchingChapter || !Self.isUnusableChapter(content.content) else { return nil }
         result.verifiedContent = content
         result.diagnostics += content.diagnostics
         do {
@@ -289,27 +298,96 @@ public actor BookSourceSwitchService {
         return result
     }
 
+    private static let antiTheftKeywords = [
+        "防盗", "请到正版", "正版阅读", "内容更新中", "正在手打中", "请稍后再看", "章节内容加载失败"
+    ]
+
+    public nonisolated static func isUnusableChapter(_ content: String) -> Bool {
+        let count = content.lazy.filter { !$0.isWhitespace }.prefix(300).count
+        return count < 50 || (count < 300 && antiTheftKeywords.contains { content.contains($0) })
+    }
+
+    private nonisolated static func within<Value: Sendable>(
+        _ seconds: Int, operation: @escaping @Sendable () async -> Value?
+    ) async -> Value? {
+        let (stream, continuation) = AsyncStream.makeStream(of: Value.self)
+        let work = Task {
+            if let value = await operation() { continuation.yield(value) }
+            continuation.finish()
+        }
+        let timer = Task {
+            try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
+            continuation.finish()
+        }
+        defer {
+            work.cancel()
+            timer.cancel()
+        }
+        return await stream.first { _ in true }
+    }
+
     public func firstAvailableSource(
         for book: Book,
         sources: [BookSource],
-        now: Int64? = nil
+        now: Int64? = nil,
+        requiresMatchingChapter: Bool = false,
+        progress: @escaping @Sendable (Int, Int) async -> Void = { _, _ in }
     ) async -> AvailableBookSource? {
-        var tried = Set<String>()
-        for await update in candidateUpdates(for: book, sources: sources) {
-            for candidate in update where tried.insert(candidate.id).inserted {
-                guard !Task.isCancelled else { return nil }
-                guard let source = sources.first(where: { $0.bookSourceUrl == candidate.book.origin }) else { continue }
-                if let report = await prepareSwitch(
-                    current: book,
-                    candidate: candidate.book,
-                    source: source,
-                    now: now
-                ) {
-                    return .init(report: report, source: source)
+        let eligible = sources.filter {
+            $0.enabled && $0.id != book.origin && $0.searchUrl?.isEmpty == false
+        }.sorted { $0.customOrder < $1.customOrder }
+        await progress(0, eligible.count)
+        let result = await Self.within(30) {
+            await withTaskGroup(of: AvailableBookSource?.self) { group in
+                var next = 0
+                var checked = 0
+                while !Task.isCancelled {
+                    while next < eligible.count, next - checked < 8 {
+                        let source = eligible[next]
+                        group.addTask {
+                            await Self.within(15) {
+                                var tried = Set<String>()
+                                for await candidates in await self.candidateUpdates(for: book, sources: [source]) {
+                                    for candidate in candidates where tried.insert(candidate.id).inserted {
+                                        let author = Self.normalizeAuthor(candidate.book.author)
+                                        if requiresMatchingChapter, !author.isEmpty, !book.author.isEmpty,
+                                           author != Self.normalizeAuthor(book.author) { continue }
+                                        if let report = await self.prepareSwitch(
+                                            current: book, candidate: candidate.book, source: source, now: now,
+                                            persistsDirectory: false, requiresMatchingChapter: requiresMatchingChapter
+                                        ) {
+                                            return AvailableBookSource(report: report, source: source)
+                                        }
+                                    }
+                                }
+                                return nil
+                            }
+                        }
+                        next += 1
+                    }
+                    guard let completed = await group.next(), !Task.isCancelled else { break }
+                    checked += 1
+                    await progress(checked, eligible.count)
+                    if let completed {
+                        group.cancelAll()
+                        return completed
+                    }
                 }
+                group.cancelAll()
+                return nil
             }
         }
-        return nil
+        guard var result, !Task.isCancelled else { return nil }
+        if !requiresMatchingChapter {
+            do { try await saveDirectory(for: result.report) }
+            catch {
+                result.report.diagnostics.append(.init(
+                    severity: .error, code: "source_switch.persistence",
+                    message: "换源目录保存失败：\(error.localizedDescription)", rule: result.report.book.bookUrl
+                ))
+            }
+        }
+        return result
     }
 
     private nonisolated static func normalize(_ value: String) -> String {

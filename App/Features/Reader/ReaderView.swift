@@ -19,6 +19,13 @@ struct ReaderView: View {
     @StateObject var model: ReaderViewModel
     var book: Book { model.book }
     @State var sourceSwitchBook: Book?
+    @AppStorage("autoSwitchSourceOnFailure") var autoSwitchSourceOnFailure = true
+    @State var sourceLookup: (id: UUID, generation: Int, index: Int, task: Task<AvailableBookSource?, Never>)?
+    @State var sourceLookupProgress: (Int, Int)?
+    @State private var scrolledChapter: Int?
+    @State var otherSourcesFailed = false
+    @State var sourceSwitchNotice: (id: UUID, name: String, original: BookSourceSwitchReport, source: BookSource, error: String)?
+    @State var applyingSourceSwitch = false
     @StateObject var speech = ReaderSpeechController(publishesNowPlaying: true)
     @ObservedObject var downloads = BookDownloadModel.shared
     @State var showsDownloads = false
@@ -265,7 +272,7 @@ struct ReaderView: View {
     }
 
     var textReaderBody: some View {
-        readerCanvas
+        let chrome = readerCanvas
         .readingTabBarHidden()
         .navigationBarBackButtonHidden(true)
         .background {
@@ -280,6 +287,7 @@ struct ReaderView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        return sourceRecoverySheet(sourceRecoveryNotice(chrome)
         .animation(.easeOut(duration: 0.22), value: showsReaderMenu)
         .onAppear {
             if isStylePreview {
@@ -316,6 +324,7 @@ struct ReaderView: View {
         .onDisappear {
             guard !isStylePreview else { return }
             pendingChapter = nil
+            sourceLookup?.task.cancel()
             model.cancelPreloading()
             isAutoReading = false
             UIApplication.shared.isIdleTimerDisabled = false
@@ -426,26 +435,7 @@ struct ReaderView: View {
         .readingSelectionSheet(isPresented: $showsContentSearch) {
             contentSearchSheet
         }
-        .readingSelectionSheet(item: $sourceSwitchBook) { currentBook in
-            ReadingNavigationStack {
-                SourceSwitchView(book: currentBook, sources: sourceLibrary.sources) { report, source in
-                    Task {
-                        await progressSaveTask?.value
-                        await activity.endReading(book)
-                        await library.replace(oldBookURL: book.bookUrl, with: report.book)
-                        pendingChapter = nil
-                        spreadStarts = [:]
-                        previousSpreads = [:]
-                        model.applySourceSwitch(report, source: source)
-                        readerPosition = report.book.durChapterPos
-                        readerJumpPosition = nil
-                        readerPageRanges = []
-                        readerRenderRevision &+= 1
-                        activity.beginReading(report.book)
-                    }
-                }
-            }
-        }
+        )
         .fullScreenCover(isPresented: $showsReplaceRules) {
             ReadingNavigationStack { ReplaceRuleManagementView() }
         }
@@ -460,6 +450,9 @@ struct ReaderView: View {
         .fullScreenCover(item: $selectionRule, content: selectionRuleEditor)
         .task(id: model.chapterLoadGeneration) {
             guard !isStylePreview else { return }
+            otherSourcesFailed = false
+            sourceLookupProgress = nil
+            scrolledChapter = nil
             let needsInitialPosition = !model.hasLoadedCurrentChapter
             if let pending = progressSaveTask {
                 let pendingGeneration = progressSaveGeneration
@@ -482,13 +475,18 @@ struct ReaderView: View {
                     ? continuousPosition(model.requestedPosition, content: model.content)
                     : min(model.requestedPosition, max(model.content.utf16.count - 1, 0))
             }
-            if let chapter = model.currentChapter, !model.content.isEmpty {
+            if await recoverCurrentChapter(position: needsInitialPosition ? model.requestedPosition : readerPosition) { return }
+            guard !Task.isCancelled else { return }
+            if let chapter = model.currentChapter, !model.content.isEmpty, chapterFailure == nil {
                 visitedChapters.insert(chapter.title)
                 await library.updateProgress(for: book, chapter: chapter, position: readerPosition)
             }
             if resumesSpeechAfterChapterLoad {
                 resumesSpeechAfterChapterLoad = false
-                if model.content.isEmpty {
+                if let error = chapterFailure {
+                    stopSpeechIfNeeded()
+                    speech.reportChapterFailure(error)
+                } else if model.content.isEmpty {
                     stopSpeechIfNeeded()
                 } else {
                     configureSpeech()
@@ -498,6 +496,10 @@ struct ReaderView: View {
                       speech.isSpeaking || speech.isPaused {
                 readerJumpPosition = speech.currentCharacterPosition
             }
+        }
+        .task(id: scrolledChapter) {
+            guard scrolledChapter == model.currentIndex else { return }
+            _ = await recoverCurrentChapter()
         }
         .task(id: "\(model.chapterLoadGeneration):\(pageAnimation == 3):\(model.hasLoadedCurrentChapter):\(model.scrollRevision)") {
             guard model.hasLoadedCurrentChapter else { return }
@@ -653,20 +655,6 @@ struct ReaderView: View {
             .contentShape(Rectangle())
             .onTapGesture { showsReaderMenu.toggle() }
             .transition(.opacity)
-        } else if pageAnimation != 3, model.content.isEmpty && model.hasLoadedCurrentChapter {
-            VStack(spacing: 18) {
-                Image(systemName: "text.page.slash").font(.largeTitle)
-                Text(model.currentChapterError == nil ? "正文为空" : "本章加载失败").font(.title3.weight(.semibold))
-                Text(model.currentChapterError ?? "本章暂无正文。")
-                    .font(.subheadline).multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                readerRecoveryActions
-                Button("打开阅读菜单") { showsReaderMenu = true }
-                    .accessibilityIdentifier("reader.failureMenu")
-            }
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(foregroundColor)
         } else {
             GeometryReader { geometry in
                 let twoPages = readerUsesFacingPages(in: geometry.size)
@@ -675,7 +663,18 @@ struct ReaderView: View {
                         readerTipBar(isHeader: true)
                             .overlay { marginGuides(group: "页眉", top: headerPaddingTop, bottom: headerPaddingBottom, left: headerPaddingLeft, right: headerPaddingRight) }
                     }
-                    readerSurface(twoPages: twoPages)
+                    Group {
+                        if pageAnimation != 3, model.content.isEmpty && model.hasLoadedCurrentChapter {
+                            emptyChapterView
+                        } else {
+                            readerSurface(twoPages: twoPages)
+                        }
+                    }
+                        .overlay {
+                            if let (checked, total) = sourceLookupProgress {
+                                sourceLookupView(checked: checked, total: total)
+                            }
+                        }
                         .overlay { if showsClickActionSettings { clickActionSettings } }
                         .clipped()
                         .padding(.top, CGFloat(max(paddingTop, 0)))
@@ -688,56 +687,9 @@ struct ReaderView: View {
                 }
                 .frame(maxWidth: twoPages ? .infinity : readingColumnMaxWidth)
                 .frame(maxWidth: .infinity)
-                .overlay(alignment: .bottom) {
-                    if let error = model.currentChapterError, !showsReaderMenu {
-                        VStack(spacing: 10) {
-                            Text(model.content.isEmpty ? "本章加载失败" : "本章加载不完整").font(.subheadline.weight(.semibold))
-                            Text(error).font(.caption).lineLimit(2).multilineTextAlignment(.center)
-                            readerRecoveryActions
-                            Button("打开阅读菜单") { showsReaderMenu = true }
-                                .accessibilityIdentifier("reader.failureMenu")
-                        }
-                        .padding(16)
-                        .frame(maxWidth: .infinity)
-                        .foregroundStyle(foregroundColor)
-                        .background(backgroundColor)
-                    }
-                }
+                .overlay(alignment: .bottom) { sourceRecoveryErrorOverlay }
             }
         }
-    }
-
-    var readerRecoveryActions: some View {
-        HStack(spacing: 16) {
-            Button {
-                Task {
-                    if pageAnimation == 3, model.scrollChapters.contains(where: { $0.id == model.currentIndex }) {
-                        await model.retryContinuousChapter(index: model.currentIndex, rules: model.usesReplaceRules ? replaceRules.rules : [])
-                    } else {
-                        await model.load(rules: model.usesReplaceRules ? replaceRules.rules : [], forceRefresh: true)
-                    }
-                }
-            } label: {
-                Label(model.scrollRetries.contains(model.currentIndex) ? "重试中…" : "重试本章", systemImage: "arrow.clockwise")
-            }
-            .disabled(model.isLoading || model.scrollRetries.contains(model.currentIndex))
-            .accessibilityIdentifier("reader.retryChapter")
-            if model.canEditContent {
-                Button(action: openSourceSwitch) {
-                    Label("换源", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .accessibilityIdentifier("reader.failureChangeSource")
-            }
-        }
-        .readingSecondaryButtonStyle()
-    }
-
-    func openSourceSwitch() {
-        stopSpeechIfNeeded()
-        isAutoReading = false
-        saveProgress(immediate: true)
-        showsReaderMenu = false
-        sourceSwitchBook = model.bookForSourceSwitch(position: readerPosition)
     }
 
     @ViewBuilder func readerSurface(twoPages: Bool) -> some View {
@@ -756,7 +708,11 @@ struct ReaderView: View {
                     if followsSpeechPosition, speech.isSpeaking || speech.isPaused, index != model.currentIndex { return }
                     if index != model.currentIndex {
                         saveProgress(immediate: true)
-                        model.updateContinuousPosition(chapter: index)
+                        if model.updateContinuousPosition(chapter: index) {
+                            sourceLookup?.task.cancel()
+                            otherSourcesFailed = false
+                            scrolledChapter = index
+                        }
                         readerJumpPosition = nil
                     }
                     let resolved = min(max(position, 0), model.content.utf16.count)
@@ -914,7 +870,7 @@ struct ReaderView: View {
     }
 
     @ViewBuilder var readerMenuDismissOverlay: some View {
-        if showsReaderMenu {
+        if showsReaderMenu, sourceLookupProgress == nil {
             Color.black
                 .opacity(resolvedStyle.id == "night" ? 0.08 : 0.03)
                 .ignoresSafeArea()
@@ -1000,7 +956,8 @@ struct ReaderView: View {
     }
 
     var pausesAutoReading: Bool {
-        isWaitingForNextChapter
+        sourceLookupProgress != nil
+            || isWaitingForNextChapter
             || isWaitingForPreviousChapter
             || showsReaderMenu
             || showsTableOfContents

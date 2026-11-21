@@ -274,6 +274,11 @@ public struct NetworkBookService: Sendable {
         nextChapterURL: String? = nil,
         maxPages: Int = 20
     ) async -> ChapterContentReport {
+        guard !chapter.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return .init(diagnostics: [diagnostic(
+                code: "content.invalid_url", message: "目录没有提供本章正文地址。", rule: chapter.url
+            )])
+        }
         guard let rules = source.ruleContent,
               let contentRule = nonempty(rules.content) else {
             return .init(diagnostics: [diagnostic(

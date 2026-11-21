@@ -208,7 +208,7 @@ final class BookLibraryModel: ObservableObject {
     }
 
     @discardableResult
-    func replace(oldBookURL: String, with book: Book) async -> Bool {
+    func replace(oldBookURL: String, with book: Book, preservesSourceData: Bool = false) async -> Bool {
         guard let oldBook = books.first(where: { $0.bookUrl == oldBookURL }) else {
             await addOrUpdate(book)
             return contains(book) && errorMessage == nil
@@ -230,7 +230,7 @@ final class BookLibraryModel: ObservableObject {
         updated[index] = book
         let removed = duplicateURLs.union([oldBookURL]).subtracting([book.bookUrl])
         guard await persist(updated) else { return false }
-        if !removed.isEmpty { await cleanupRemovedBooks(removed) }
+        if !removed.isEmpty { await cleanupRemovedBooks(removed, preservesSourceData: preservesSourceData) }
         return true
     }
 
@@ -507,11 +507,13 @@ final class BookLibraryModel: ObservableObject {
         }
     }
 
-    private func cleanupRemovedBooks(_ urls: Set<String>) async {
+    private func cleanupRemovedBooks(_ urls: Set<String>, preservesSourceData: Bool = false) async {
         for url in urls where !books.contains(where: { $0.bookUrl == url }) {
             pendingProgress[url] = nil
-            BookDownloadModel.shared.remove(url)
-            try? await chapterRepository.remove(bookURL: url)
+            if !preservesSourceData {
+                BookDownloadModel.shared.remove(url)
+                try? await chapterRepository.remove(bookURL: url)
+            }
         }
         persistPendingProgress()
     }

@@ -300,11 +300,13 @@ struct ReaderRegressionTests {
         var replacement = book
         replacement.origin = "new"
         replacement.durChapterPos = 2
-        model.applySourceSwitch(.init(book: replacement, chapters: chapters, exactChapterMatch: true,
+        await model.applyVerifiedSourceSwitch(.init(book: replacement, chapters: chapters, exactChapterMatch: true,
                                       verifiedContent: .init(content: "已验证的正文")),
-                                source: .init(bookSourceUrl: "new", bookSourceName: "新源"))
-        await model.load(rules: [], prefetchNextChapter: false)
+                                source: .init(bookSourceUrl: "new", bookSourceName: "新源"), rules: [])
+        #expect(model.hasLoadedCurrentChapter)
         #expect(model.content == "已验证的正文")
+        #expect(model.scrollChapters.first?.content == "已验证的正文")
+        await model.load(rules: [], prefetchNextChapter: false)
         #expect(model.currentChapterError == nil)
         #expect(model.requestedPosition == 2)
         #expect(await loader.calls == 0)

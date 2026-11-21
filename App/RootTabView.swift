@@ -826,11 +826,18 @@ private struct EmptyBookshelfHero: View {
 struct BookshelfReadView: View {
     let book: Book
     let source: BookSource?
+    @EnvironmentObject private var library: BookLibraryModel
+    @EnvironmentObject private var sourceLibrary: SourceLibraryModel
+    @State private var showsSourceSwitch = false
+    @State private var switchedBook: AvailableBookSource?
     @StateObject private var model = BookshelfReadViewModel()
 
     var body: some View {
         Group {
-            if !model.chapters.isEmpty, let resolvedBook = model.resolvedBook {
+            if let switchedBook {
+                ReaderView(book: switchedBook.report.book, chapters: switchedBook.report.chapters,
+                           initialIndex: switchedBook.report.book.durChapterIndex, source: switchedBook.source)
+            } else if !model.chapters.isEmpty, let resolvedBook = model.resolvedBook {
                 if let source {
                     ReaderView(
                         book: resolvedBook,
@@ -844,7 +851,19 @@ struct BookshelfReadView: View {
             } else {
                 ReaderOpeningSurface(book: book) {
                     if !model.isLoading, let errorMessage = model.errorMessage {
-                        ReadingUnavailableView("无法打开书籍", systemImage: "book.closed", description: Text(errorMessage))
+                        ReadingUnavailableView {
+                            Label("无法打开书籍", systemImage: "book.closed")
+                        } description: {
+                            Text(errorMessage)
+                        } actions: {
+                            HStack {
+                                Button("重试") { Task { await model.load(book: book, source: source) } }
+                                if book.origin != "local" {
+                                    Button("手动换源") { showsSourceSwitch = true }
+                                }
+                            }
+                            .readingSecondaryButtonStyle()
+                        }
                     } else {
                         ProgressView("正在打开…")
                     }
@@ -852,6 +871,17 @@ struct BookshelfReadView: View {
             }
         }
         .task { await model.load(book: book, source: source) }
+        .readingSelectionSheet(isPresented: $showsSourceSwitch) {
+            ReadingNavigationStack {
+                SourceSwitchView(book: book, sources: sourceLibrary.sources) { report, source in
+                    Task {
+                        if await library.replace(oldBookURL: book.bookUrl, with: report.book) {
+                            switchedBook = .init(report: report, source: source)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1368,6 +1398,7 @@ private struct SearchBookRow: View {
 
 private struct SettingsView: View {
     @ObservedObject private var downloads = BookDownloadModel.shared
+    @AppStorage("autoSwitchSourceOnFailure") private var autoSwitchSourceOnFailure = true
     @AppStorage("themeMode") private var themeMode = "0"
     @ScaledMetric(relativeTo: .body) private var rowHeight = 52
 
@@ -1446,6 +1477,7 @@ private struct SettingsView: View {
                         NavigationLink("TXT 目录规则") { TxtTocRuleManagementView() }
                     }
                     Section("来源与连接") {
+                        Toggle("正文获取失败时自动换源", isOn: $autoSwitchSourceOnFailure)
                         NavigationLink("规则订阅") { RuleSubscriptionView() }
                         NavigationLink("网络设置") { NetworkSettingsView() }
                     }

@@ -9,7 +9,7 @@ extension ReaderView {
         guard let chapter = model.currentChapter else { return }
         let position = followsSpeechPosition && speechChapterIndex == model.currentIndex && !speech.isBetweenSegments && (speech.isSpeaking || speech.isPaused)
             ? speech.currentCharacterPosition : readerPosition
-        let markRead = !model.content.isEmpty && model.hasLoadedCurrentChapter
+        let markRead = !model.content.isEmpty && model.hasLoadedCurrentChapter && chapterFailure == nil
         if markRead { visitedChapters.insert(chapter.title) }
         let currentBook = book
         progressSaveGeneration &+= 1
@@ -571,19 +571,21 @@ extension ReaderView {
         if !timerFinished, let chapter = speechChapterIndex, chapter != model.currentIndex || !followsSpeechPosition {
             let generation = speechStartGeneration
             Task {
-                guard let next = model.nextReadableIndex(after: chapter),
-                      let text = await model.nextSpeechContent(after: chapter, rules: replaceRules.rules) else {
+                guard let next = model.nextReadableIndex(after: chapter) else {
                     if generation == speechStartGeneration { stopSpeechIfNeeded() }
                     return
                 }
+                let text = await model.nextSpeechContent(after: chapter, rules: replaceRules.rules)
                 guard generation == speechStartGeneration else { return }
-                if followsSpeechPosition {
+                if followsSpeechPosition || text == nil {
+                    if text == nil { followsSpeechPosition = true }
                     resumesSpeechAfterChapterLoad = true
                     readerJumpPosition = nil
                     readerPageRanges = []
                     model.select(index: next)
                     return
                 }
+                guard let text else { return }
                 speechChapterIndex = next
                 speechChapterText = text
                 speechPageRanges = []

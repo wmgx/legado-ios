@@ -55,9 +55,11 @@ extension ReaderView {
     }
 
     func refreshCurrentChapter() {
+        showsReaderMenu = false
         stopSpeechIfNeeded()
         Task {
             await model.load(rules: replaceRules.rules, forceRefresh: true)
+            if await recoverCurrentChapter() { return }
             readerPosition = min(readerPosition, model.content.utf16.count)
         }
     }
