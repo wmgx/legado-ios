@@ -400,8 +400,12 @@ extension ReaderView {
                             Circle().fill(Color(uiColor: preset.background))
                                 .frame(width: 36, height: 36)
                                 .overlay {
-                                    Circle().strokeBorder(selected ? Color.accentColor : .primary.opacity(0.16),
-                                                          lineWidth: selected ? 2 : 1)
+                                    if selected {
+                                        Circle().strokeBorder(Color(uiColor: .systemBlue), lineWidth: 2)
+                                            .padding(-2)
+                                    } else {
+                                        Circle().strokeBorder(.primary.opacity(0.16), lineWidth: 1)
+                                    }
                                 }
                                 .frame(maxWidth: .infinity)
                                 .contentShape(Rectangle())
@@ -678,8 +682,8 @@ private struct ReaderBrightnessTrack: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(.primary.opacity(0.10))
                 Capsule().fill(.primary.opacity(0.25)).frame(width: offset + 28)
-                Circle().fill(Color(uiColor: .systemBackground)).frame(width: 28, height: 28)
-                    .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                Circle().fill(.white).frame(width: 28, height: 28)
+                    .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
                     .offset(x: offset)
             }
             .contentShape(Rectangle())

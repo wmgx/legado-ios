@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 import UIKit
 
 struct DiagnosticLogView: View {
+    @ScaledMetric(relativeTo: .footnote) private var logRowHeight = 84.0
     @State private var rows: [LogRow] = []
     @State private var visibleRows: [LogRow] = []
     @State private var query = ""
@@ -17,11 +18,15 @@ struct DiagnosticLogView: View {
     private struct LogRow: Identifiable, Sendable {
         let entry: DiagnosticLogEntry
         let summary: String
+        let levelTitle: String
+        let dateTitle: String
         var id: UUID { entry.id }
 
         init(_ entry: DiagnosticLogEntry) {
             self.entry = entry
             summary = String(entry.message.prefix(300))
+            levelTitle = switch entry.level { case .info: "信息"; case .warning: "警告"; case .error: "错误" }
+            dateTitle = entry.date.formatted(.dateTime.month().day().hour().minute().second())
         }
     }
 
@@ -71,14 +76,14 @@ struct DiagnosticLogView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Text(row.entry.category).font(.caption.weight(.semibold))
-                                Text(levelTitle(row.entry.level)).font(.caption)
+                                Text(row.levelTitle).font(.caption)
                                     .foregroundStyle(row.entry.level == .error ? .red : .secondary)
                                 Spacer()
-                                Text(row.entry.date, format: .dateTime.month().day().hour().minute().second())
+                                Text(row.dateTitle)
                                     .font(.caption2).foregroundStyle(.secondary)
                             }
                             Text(row.summary).font(.system(.footnote, design: .monospaced)).lineLimit(3)
-                        }.padding(.vertical, 3)
+                        }.frame(height: logRowHeight, alignment: .topLeading)
                     }
                 }
             }
@@ -164,10 +169,6 @@ struct DiagnosticLogView: View {
 
     private func reportFailure(_ message: String, _ error: Error) {
         Toast.reportFailure(message, category: "诊断日志", subject: "诊断日志", reason: error.localizedDescription)
-    }
-
-    private func levelTitle(_ level: DiagnosticLogEntry.Level) -> String {
-        switch level { case .info: "信息"; case .warning: "警告"; case .error: "错误" }
     }
 }
 
