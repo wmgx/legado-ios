@@ -5,7 +5,6 @@ struct RootTabView: View {
     @EnvironmentObject private var sourceLibrary: SourceLibraryModel
     private enum Tab: Hashable { case bookshelf, explore, my }
     @State private var selection: Tab
-    @State private var readerRequiresDark = false
     @State private var showsDemoReader = false
     @State private var didOpenDemoReader = false
     @State private var sourceImportIsPresented = false
@@ -103,10 +102,7 @@ struct RootTabView: View {
                 .tag(Tab.my)
         }
         .readingTabBarBackground()
-        .onPreferenceChange(ReaderDarkAppearanceKey.self) { value in
-            Task { @MainActor in readerRequiresDark = value }
-        }
-        .preferredColorScheme(readerRequiresDark || themeMode == "2" ? .dark : (themeMode == "1" || themeMode == "3" ? .light : nil))
+        .preferredColorScheme(themeMode == "2" ? .dark : (themeMode == "1" || themeMode == "3" ? .light : nil))
         .transaction { transaction in
             if themeMode == "3" { transaction.animation = nil }
         }
@@ -470,6 +466,8 @@ private struct BookshelfDownloadView: View {
                             ProgressView("正在打开…")
                         }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background { Color(uiColor: .systemGroupedBackground).ignoresSafeArea(.container) }
                     .navigationTitle("下载章节").navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
                 }
@@ -843,12 +841,14 @@ struct BookshelfReadView: View {
                 } else {
                     ReaderView(book: resolvedBook, chapters: model.chapters, initialIndex: resolvedBook.durChapterIndex)
                 }
-            } else if model.isLoading {
-                ProgressView("正在打开…")
-            } else if let errorMessage = model.errorMessage {
-                ReadingUnavailableView("无法打开书籍", systemImage: "book.closed", description: Text(errorMessage))
             } else {
-                ProgressView("正在打开…")
+                ReaderOpeningSurface(book: book) {
+                    if !model.isLoading, let errorMessage = model.errorMessage {
+                        ReadingUnavailableView("无法打开书籍", systemImage: "book.closed", description: Text(errorMessage))
+                    } else {
+                        ProgressView("正在打开…")
+                    }
+                }
             }
         }
         .task { await model.load(book: book, source: source) }
@@ -1829,16 +1829,22 @@ private struct BookmarkReaderDestination: View {
                 } else if let source {
                     ReaderView(book: preparedBook, chapters: chapters, initialIndex: preparedBook.durChapterIndex, source: source)
                 } else {
-                    ReadingUnavailableView("书源不可用", systemImage: "network.slash", description: Text("请先恢复或启用这本书对应的书源。"))
+                    ReaderOpeningSurface(book: book) {
+                        ReadingUnavailableView("书源不可用", systemImage: "network.slash", description: Text("请先恢复或启用这本书对应的书源。"))
+                    }
                 }
-            } else if isLoading {
-                ProgressView("正在恢复书签位置…")
             } else {
-                ReadingUnavailableView(
-                    "无法打开书签",
-                    systemImage: "bookmark.slash",
-                    description: Text(errorMessage ?? "当前目录中找不到书签对应章节。")
-                )
+                ReaderOpeningSurface(book: book) {
+                    if isLoading {
+                        ProgressView("正在恢复书签位置…")
+                    } else {
+                        ReadingUnavailableView(
+                            "无法打开书签",
+                            systemImage: "bookmark.slash",
+                            description: Text(errorMessage ?? "当前目录中找不到书签对应章节。")
+                        )
+                    }
+                }
             }
         }
         .navigationTitle(bookmark.chapterName.isEmpty ? book.name : bookmark.chapterName)

@@ -84,8 +84,8 @@ extension ReaderView {
             Button("重新获取本章", systemImage: "arrow.clockwise") { refreshCurrentChapter() }
                 .disabled(model.isLoading || !model.canEditContent)
             Divider()
-            Button(resolvedStyle.id == "night" ? "切换为日间" : "切换为夜间", systemImage: resolvedStyle.id == "night" ? "sun.max" : "moon") {
-                toggleNightTheme()
+            Button(isAppDark ? "切换为日间" : "切换为夜间", systemImage: isAppDark ? "sun.max" : "moon") {
+                themeMode = isAppDark ? "1" : "2"
             }
             .disabled(themeMode == "3")
         } label: {
@@ -305,15 +305,6 @@ extension ReaderView {
                 UIScreen.main.brightness = CGFloat(value)
             }
         )
-    }
-
-    func toggleNightTheme() {
-        if resolvedStyle.id == "night" {
-            theme = previousDayTheme == "night" ? "wechat" : previousDayTheme
-        } else {
-            previousDayTheme = resolvedStyle.id
-            theme = "night"
-        }
     }
 
     func moveChapter(_ direction: Int) {

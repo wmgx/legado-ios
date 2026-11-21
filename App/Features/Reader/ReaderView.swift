@@ -128,7 +128,6 @@ struct ReaderView: View {
     @AppStorage("headerMode") var headerMode = 0
     @AppStorage("footerMode") var footerMode = 0
     @AppStorage("readerTheme") var theme = "wechat"
-    @AppStorage("readerPreviousDayTheme") var previousDayTheme = "wechat"
     @AppStorage("autoReadSpeed") var autoReadSpeed = 10
     @AppStorage("ttsFollowSys") var ttsFollowSystem = true
     @AppStorage("ttsSpeechRate") var ttsSpeechRate = 5
@@ -551,7 +550,7 @@ struct ReaderView: View {
         .onChange(of: screenOrientation) { value in
             ReaderScreenOrientation.apply(value)
         }
-        .onChange(of: themeMode) { _ in
+        .onChange(of: themeMode == "3") { _ in
             isAutoReading = false
             readerJumpPosition = nil
             currentPage = 1
@@ -571,30 +570,27 @@ struct ReaderView: View {
         }
         .overlay { speechTimerOverlay }
         .overlay { speechRateOverlay }
-        .environment(\.colorScheme, resolvedStyle.isDark ? .dark : appColorScheme)
-        .preference(key: ReaderDarkAppearanceKey.self, value: resolvedStyle.isDark)
     }
 
     var readerCanvas: some View {
         ZStack {
+            backgroundColor.ignoresSafeArea(.container)
+            if let image = activeBackgroundImage {
+                GeometryReader { geometry in
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .clipped()
+                        .onAppear { readerBackgroundFrame = geometry.frame(in: .global) }
+                        .onChange(of: geometry.frame(in: .global)) { readerBackgroundFrame = $0 }
+                }
+                .ignoresSafeArea(.container)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
             readerContent
             readerMenuDismissOverlay
-        }
-        .background {
-            GeometryReader { geometry in
-                ZStack {
-                    backgroundColor
-                    if let backgroundImage = activeBackgroundImage {
-                        Image(uiImage: backgroundImage)
-                            .resizable()
-                            .scaledToFill()
-                    }
-                }
-                .onAppear { readerBackgroundFrame = geometry.frame(in: .global) }
-                .onChange(of: geometry.frame(in: .global)) { readerBackgroundFrame = $0 }
-            }
-            .clipped()
-            .ignoresSafeArea()
         }
     }
 
@@ -613,7 +609,6 @@ struct ReaderView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(foregroundColor)
-            .background(backgroundColor.ignoresSafeArea())
             .contentShape(Rectangle())
             .onTapGesture { showsReaderMenu.toggle() }
             .transition(.opacity)
@@ -631,7 +626,6 @@ struct ReaderView: View {
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(foregroundColor)
-            .background(backgroundColor.ignoresSafeArea())
         } else {
             GeometryReader { geometry in
                 let twoPages = UIDevice.current.userInterfaceIdiom == .pad
@@ -926,8 +920,12 @@ struct ReaderView: View {
         Color(uiColor: resolvedStyle.foreground)
     }
 
+    var isAppDark: Bool {
+        ReaderStylePreset.isAppDark(themeMode: themeMode, colorScheme: appColorScheme)
+    }
+
     var resolvedStyle: ReaderStylePreset {
-        themeMode == "3" ? .eInk : ReaderStylePreset.resolve(theme)
+        ReaderStylePreset.resolve(theme, themeMode: themeMode, colorScheme: appColorScheme)
     }
 
     var headerVisible: Bool {

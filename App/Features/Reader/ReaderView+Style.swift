@@ -6,9 +6,9 @@ import UniformTypeIdentifiers
 extension ReaderView {
     var autoReadControls: some View {
         VStack(spacing: 12) {
+            Text("自动阅读").font(.headline)
+                .frame(maxWidth: .infinity)
             HStack {
-                Text("自动阅读").font(.headline)
-                Spacer()
                 Button(isAutoReading ? "暂停" : "开始", systemImage: isAutoReading ? "pause.fill" : "play.fill") {
                     if isAutoReading { isAutoReading = false } else { startAutoReading() }
                 }
@@ -40,18 +40,22 @@ extension ReaderView {
 
     var styleControls: some View {
         VStack(spacing: 0) {
-            HStack {
-                Button("重置本分类") { restoreCurrentStyleDefaults() }
-                    .accessibilityHint("恢复当前分类的默认设置")
-                Spacer()
-                Text("阅读设置").font(.headline)
-                Spacer()
-                Button("完成") {
-                    if isStylePreview { dismiss() }
-                    else { showsStyleControls = false }
-                }
+            let reset = Button("重置本分类") { restoreCurrentStyleDefaults() }
+                .accessibilityHint("恢复当前分类的默认设置")
+            let done = Button("完成") {
+                if isStylePreview { dismiss() }
+                else { showsStyleControls = false }
             }
-            .font(.subheadline).frame(minHeight: 44).padding(.horizontal, 16).padding(.top, 4)
+            // Reserve the wider button's width on both sides of the title.
+            let buttonSpace = ZStack { reset; done }.hidden().accessibilityHidden(true)
+            HStack(spacing: 0) {
+                buttonSpace.overlay(alignment: .leading) { reset }
+                Text("阅读设置").font(.headline)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                buttonSpace.overlay(alignment: .trailing) { done }
+            }
+            .font(.subheadline).frame(minHeight: 44).padding(.horizontal, 8).padding(.top, 4)
             Divider()
             VStack(spacing: 0) {
                 Picker("样式分类", selection: $styleSection) {
@@ -82,7 +86,7 @@ extension ReaderView {
                 .id(styleSection)
             }
         }
-        .background(ReadingTheme.canvas).foregroundStyle(.primary).tint(.primary)
+        .foregroundStyle(.primary).tint(.primary)
         .readingPhotoPicker(isPresented: $showsBackgroundPicker) { data in
             backgroundError = nil
             do {
@@ -152,7 +156,6 @@ extension ReaderView {
             tipFooterRight = 6
         case 2:
             theme = "wechat"
-            previousDayTheme = "wechat"
             useBackgroundImage = false
             backgroundError = nil
             screenOrientation = "0"
@@ -295,10 +298,15 @@ extension ReaderView {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     ForEach(ReaderStylePreset.legadoDefaults) { preset in
-                        let isSelected = resolvedStyle.id == preset.id && activeBackgroundImage == nil
+                        let isSelected = resolvedStyle.id == preset.id
                         Button {
                             useBackgroundImage = false
-                            theme = preset.id
+                            if preset.id == "night" {
+                                if !isAppDark { themeMode = "2" }
+                            } else {
+                                theme = preset.id
+                                if isAppDark { themeMode = "1" }
+                            }
                         } label: {
                             VStack(spacing: 6) {
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -330,6 +338,7 @@ extension ReaderView {
                             }
                         }
                         .buttonStyle(.plain)
+                        .disabled(themeMode == "3" && preset.id == "night")
                         .accessibilityLabel(preset.name)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }

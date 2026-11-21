@@ -14,6 +14,7 @@ struct LegadoApp: App {
     @State private var pendingTTSImport: HttpTTSImportRequest?
 
     init() {
+        ReaderStylePreset.migrateNightTheme(in: .standard)
         AppDiagnostics.shared.start()
         SourceWebViewExecutorRegistry.shared.register(WKSourceWebViewExecutor())
         Task.detached(priority: .utility) { BookSourceRuntimeStore.shared.removeTemporaryTTSLoginInfo() }

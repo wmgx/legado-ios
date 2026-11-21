@@ -10,31 +10,22 @@ private struct ReaderPositionPreferenceKey: PreferenceKey {
     }
 }
 
-struct ReaderDarkAppearanceKey: PreferenceKey {
-    static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
-}
-
 struct ReaderStylePreset: Identifiable {
     let id: String
     let name: String
     let background: UIColor
     let foreground: UIColor
 
-    var isDark: Bool {
-        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-        background.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-        return red * 0.2126 + green * 0.7152 + blue * 0.0722 < 0.45
-    }
+    static let night = ReaderStylePreset(id: "night", name: "夜间", background: UIColor(hex: 0x000000), foreground: UIColor(hex: 0xADADAD))
 
     static let legadoDefaults: [ReaderStylePreset] = [
         .init(id: "wechat", name: "微信读书", background: UIColor(hex: 0xC0EDC6), foreground: UIColor(hex: 0x0B0B0B)),
+        .night,
         .init(id: "preset1", name: "预设1", background: UIColor(hex: 0xFFFFFF), foreground: UIColor(hex: 0x000000)),
         .init(id: "preset2", name: "预设2", background: UIColor(hex: 0xDDC090), foreground: UIColor(hex: 0x3E3422)),
         .init(id: "preset3", name: "预设3", background: UIColor(hex: 0xC2D8AA), foreground: UIColor(hex: 0x596C44)),
         .init(id: "preset4", name: "预设4", background: UIColor(hex: 0xDBB8E2), foreground: UIColor(hex: 0x68516C)),
         .init(id: "preset5", name: "预设5", background: UIColor(hex: 0xABCEE0), foreground: UIColor(hex: 0x3D4C54)),
-        .init(id: "night", name: "夜间", background: UIColor(hex: 0x000000), foreground: UIColor(hex: 0xADADAD))
     ]
     static let eInk = ReaderStylePreset(
         id: "eink",
@@ -43,14 +34,31 @@ struct ReaderStylePreset: Identifiable {
         foreground: UIColor(hex: 0x000000)
     )
 
-    static func resolve(_ id: String) -> ReaderStylePreset {
-        let migratedID = switch id {
-        case "dark": "night"
+    static func migrateNightTheme(in defaults: UserDefaults) {
+        let savedTheme = defaults.string(forKey: "readerTheme")
+        if savedTheme == "night" || savedTheme == "dark" {
+            let previous = defaults.string(forKey: "readerPreviousDayTheme") ?? "wechat"
+            defaults.set(previous == "night" || previous == "dark" ? "wechat" : previous, forKey: "readerTheme")
+            let mode = defaults.string(forKey: "themeMode") ?? "0"
+            if mode == "0" || mode == "1" { defaults.set("2", forKey: "themeMode") }
+        }
+        defaults.removeObject(forKey: "readerPreviousDayTheme")
+    }
+
+    static func isAppDark(themeMode: String, colorScheme: ColorScheme) -> Bool {
+        themeMode == "2" || (themeMode == "0" && colorScheme == .dark)
+    }
+
+    static func resolve(_ id: String, themeMode: String, colorScheme: ColorScheme) -> ReaderStylePreset {
+        if themeMode == "3" { return .eInk }
+        if isAppDark(themeMode: themeMode, colorScheme: colorScheme) { return .night }
+        let dayID = switch id {
         case "light": "preset1"
         case "paper": "preset2"
+        case "dark", "night": "wechat"
         default: id
         }
-        return legadoDefaults.first(where: { $0.id == migratedID }) ?? legadoDefaults[0]
+        return legadoDefaults.first(where: { $0.id == dayID }) ?? legadoDefaults[0]
     }
 }
 

@@ -1,6 +1,29 @@
 import SwiftUI
 import UIKit
 
+struct ReaderOpeningSurface<Content: View>: View {
+    let book: Book
+    @ViewBuilder let content: () -> Content
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("readerTheme") private var readerTheme = "wechat"
+    @AppStorage("themeMode") private var themeMode = "0"
+
+    var body: some View {
+        content()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { openingBackground.ignoresSafeArea(.container) }
+            .readingTabBarHidden()
+    }
+
+    private var openingBackground: Color {
+        if book.origin == "local", URL(string: book.bookUrl)?.pathExtension.lowercased() == "epub" {
+            return Color(uiColor: .systemBackground)
+        }
+        let style = ReaderStylePreset.resolve(readerTheme, themeMode: themeMode, colorScheme: colorScheme)
+        return Color(uiColor: style.background)
+    }
+}
+
 struct ReaderInteractivePopEnabler: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller {
         Controller()
@@ -261,6 +284,7 @@ struct ReadingPreviewPanel<Content: View>: View {
     var body: some View {
         GeometryReader { geometry in
             let panelHeight = min(max(geometry.size.height * (bottomAnchored ? 0.55 : (expanded ? 0.70 : 0.32)), 280), expanded ? 680 : 320)
+            let outline = ReadingPanelOutline(bottomAnchored: bottomAnchored)
             ZStack(alignment: bottomAnchored ? .bottom : .center) {
                 Color.black.opacity(activeSlider == nil ? (bottomAnchored ? 0.18 : 0.28) : 0)
                     .contentShape(Rectangle())
@@ -268,13 +292,13 @@ struct ReadingPreviewPanel<Content: View>: View {
                 content()
                     .frame(maxWidth: bottomAnchored ? 760 : 640)
                     .frame(height: panelHeight)
-                    .clipShape(ReadingPanelOutline(bottomAnchored: bottomAnchored))
-                    .overlay { ReadingPanelOutline(bottomAnchored: bottomAnchored).stroke(ReadingTheme.separator, lineWidth: 1).allowsHitTesting(false) }
+                    .clipShape(outline)
                     .background {
-                        ReadingPanelOutline(bottomAnchored: bottomAnchored).fill(ReadingTheme.canvas)
-                            .padding(.bottom, bottomAnchored ? -geometry.safeAreaInsets.bottom : 0)
+                        outline.fill(Color(uiColor: .systemGroupedBackground))
+                            .overlay { outline.stroke(ReadingTheme.separator, lineWidth: 1) }
+                            .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
+                            .ignoresSafeArea(.container, edges: bottomAnchored ? .bottom : [])
                     }
-                    .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
                     .padding(.horizontal, bottomAnchored ? 0 : 16)
                     // UIKit stops hit testing below 0.01, which can cancel the
                     // slider before it delivers its end-of-drag callback.
