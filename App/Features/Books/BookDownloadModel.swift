@@ -29,7 +29,7 @@ final class BookDownloadModel: ObservableObject {
 
     @Published private(set) var progress: [String: Progress] = [:]
     @Published private(set) var cachedURLs: [String: Set<String>] = [:]
-    private let cache: ChapterContentCache
+    let cache: ChapterContentCache
     private let coordinator: ChapterContentCoordinator
     private(set) var tasks: [String: Task<Void, Never>] = [:]
     private var requests: [String: (book: Book, source: BookSource, jobs: [ChapterCacheJob])] = [:]

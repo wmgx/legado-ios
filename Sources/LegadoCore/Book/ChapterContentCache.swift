@@ -103,6 +103,50 @@ public actor ChapterContentCache {
         } else { try pruneIfNeeded() }
     }
 
+    public func restoreDownloads(from files: [URL], overwrite: Bool) throws -> (added: Int, updated: Int) {
+        let manager = FileManager.default
+        let staging = downloadsDirectory.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        let incoming = staging.appendingPathComponent("incoming")
+        let previous = staging.appendingPathComponent("previous")
+        try manager.createDirectory(at: incoming, withIntermediateDirectories: true)
+        var keepRollback = false
+        defer { if !keepRollback { try? manager.removeItem(at: staging) } }
+        var added = 0, updated = 0
+        if !overwrite {
+            for item in try cacheFiles(in: downloadsDirectory) {
+                try manager.linkItem(at: item.url, to: incoming.appendingPathComponent(item.url.lastPathComponent))
+            }
+        }
+        for file in files {
+            let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard size <= Self.maximumEntryBytes else { throw ChapterContentCacheError.entryTooLarge(Self.maximumEntryBytes) }
+            let value = try JSONDecoder().decode(CachedChapterContent.self, from: Data(contentsOf: file))
+            guard !value.bookURL.isEmpty, !value.chapterURL.isEmpty, !value.content.isEmpty else {
+                throw ChapterContentCacheError.invalidEntry
+            }
+            let name = fileURL(bookURL: value.bookURL, chapterURL: value.chapterURL, downloaded: true).lastPathComponent
+            let target = incoming.appendingPathComponent(name)
+            if manager.fileExists(atPath: target.path) {
+                try manager.removeItem(at: target)
+                updated += 1
+            } else { added += 1 }
+            try manager.copyItem(at: file, to: target)
+        }
+        let hasPrevious = manager.fileExists(atPath: downloadsDirectory.path)
+        if hasPrevious { try manager.moveItem(at: downloadsDirectory, to: previous) }
+        do {
+            try manager.moveItem(at: incoming, to: downloadsDirectory)
+        } catch {
+            if hasPrevious {
+                keepRollback = true
+                try manager.moveItem(at: previous, to: downloadsDirectory)
+                keepRollback = false
+            }
+            throw error
+        }
+        return (added, updated)
+    }
+
     public func remove(bookURL: String, includingDownloads: Bool = true) throws {
         let prefix = digest(bookURL) + "-"
         for folder in (includingDownloads ? [directory, downloadsDirectory] : [directory]) where FileManager.default.fileExists(atPath: folder.path) {

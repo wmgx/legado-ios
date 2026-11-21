@@ -362,7 +362,15 @@ public actor LegadoDatabase {
     }
 
     public func loadOkHTTPCookies() throws -> [LegadoCookie] {
-        let statement = try prepare("SELECT url, cookie FROM cookies WHERE url LIKE '%|%'")
+        try loadCookies(matching: " WHERE url LIKE '%|%'")
+    }
+
+    public func loadBackupCookies() throws -> [LegadoCookie] {
+        try loadCookies(matching: "")
+    }
+
+    private func loadCookies(matching filter: String) throws -> [LegadoCookie] {
+        let statement = try prepare("SELECT url, cookie FROM cookies" + filter)
         defer { sqlite3_finalize(statement) }
         var result: [LegadoCookie] = []
         while true {

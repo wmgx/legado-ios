@@ -440,9 +440,10 @@ final class HttpTTSLibraryModel: ObservableObject {
         defer { isLoading = false }
         do {
             var values = try await repository().loadHttpTTS()
-            if values.isEmpty { values = try bundledDefaults() }
+            let needsDefaults = values.isEmpty
+            if needsDefaults { values = try bundledDefaults() }
             engines = sorted(values)
-            if !values.isEmpty { try await repository().saveHttpTTS(engines) }
+            if needsDefaults, !engines.isEmpty { try await repository().saveHttpTTS(engines) }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -919,7 +920,7 @@ private func httpTTSConfiguration(_ engine: HttpTTS, library: HttpTTSLibraryMode
     }
 }
 
-private struct HttpTTSServiceSetupView: View {
+struct HttpTTSServiceSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var library: HttpTTSLibraryModel
     let original: HttpTTS?
@@ -1181,7 +1182,7 @@ private struct HttpTTSServiceSetupView: View {
     }
 }
 
-private struct HttpTTSEditorView: View {
+struct HttpTTSEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var engine: HttpTTS
     let onSave: (HttpTTS) async -> Bool

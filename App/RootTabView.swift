@@ -1423,6 +1423,7 @@ private struct SettingsView: View {
             .accessibilityIdentifier("profile.appearance")
             settingLink("启动与书架", icon: "gearshape") { StartupSettingsView() }
             settingLink("同步", icon: "icloud") { SyncSettingsView() }
+            settingLink("备份与恢复", icon: "arrow.up.arrow.down.circle") { BackupSettingsView() }
             settingLink("文件管理", icon: "folder") { FileManagementView() }
             settingLink("存储空间", icon: "internaldrive") { CacheManagementView() }
             settingLink("帮助与诊断", icon: "stethoscope") { DiagnosticsSettingsView() }

@@ -7,6 +7,8 @@
 
 /* Begin PBXBuildFile section */
 		C1C10D000000000000000001 /* ICloudSyncModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C10D000000000000000002 /* ICloudSyncModel.swift */; };
+		C1BAC0000000000000000011 /* BackupData.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1BAC0000000000000000012 /* BackupData.swift */; };
+		C1BAC0000000000000000021 /* BackupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1BAC0000000000000000022 /* BackupViews.swift */; };
 		DA1000000000000000000002 /* AppearanceContrastTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2000000000000000000002; };
 		DA1000000000000000000001 /* DarkModeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2000000000000000000001; };
 		B10000000000000000000050 = {isa = PBXBuildFile; fileRef = B20000000000000000000050; };
@@ -94,6 +96,7 @@
 		C1000000000000000000001E /* BookUpdateCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2000000000000000000001E /* BookUpdateCoordinator.swift */; };
 		C1000000000000000000001F /* BookSourceSwitchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2000000000000000000001F /* BookSourceSwitchService.swift */; };
 		C10000000000000000000020 /* LegadoDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000020 /* LegadoDatabase.swift */; };
+		C1BAC0000000000000000031 /* ReadingBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1BAC0000000000000000032 /* ReadingBackup.swift */; };
 		C10000000000000000000021 /* BookSourceHeaderResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000021 /* BookSourceHeaderResolver.swift */; };
 		C10000000000000000000022 /* DifferentialSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000022 /* DifferentialSnapshot.swift */; };
 		C10000000000000000000023 /* ConfigurationRepositories.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000023 /* ConfigurationRepositories.swift */; };
@@ -147,6 +150,8 @@
 
 /* Begin PBXFileReference section */
 		C1C10D000000000000000002 /* ICloudSyncModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICloudSyncModel.swift; sourceTree = "<group>"; };
+		C1BAC0000000000000000012 /* BackupData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupData.swift; sourceTree = "<group>"; };
+		C1BAC0000000000000000022 /* BackupViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupViews.swift; sourceTree = "<group>"; };
 		DA2000000000000000000002 /* AppearanceContrastTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/LegadoReaderTests/AppearanceContrastTests.swift; sourceTree = SOURCE_ROOT; };
 		DA2000000000000000000001 /* DarkModeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/LegadoReaderUITests/DarkModeUITests.swift; sourceTree = SOURCE_ROOT; };
 		B20000000000000000000050 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/LegadoReaderUITests/ReaderScrollGestureTests.swift; sourceTree = SOURCE_ROOT; };
@@ -270,6 +275,7 @@
 		AA2200000000000000000003 /* SyntaxCodeEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Features/Rules/Editor/SyntaxCodeEditor.swift; sourceTree = SOURCE_ROOT; };
 		AA2200000000000000000004 /* QRCodeImportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Features/Rules/Editor/QRCodeImportView.swift; sourceTree = SOURCE_ROOT; };
 		AA2200000000000000000007 /* ReplaceRuleTester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/LegadoCore/Book/ReplaceRuleTester.swift; sourceTree = SOURCE_ROOT; };
+		C1BAC0000000000000000032 /* ReadingBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/LegadoCore/Backup/ReadingBackup.swift; sourceTree = SOURCE_ROOT; };
 		AA2200000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/LegadoCore/Import/QRCodeDecoder.swift; sourceTree = SOURCE_ROOT; };
 		AA2200000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/LegadoReaderUITests/RuleEditorUITests.swift; sourceTree = SOURCE_ROOT; };
 		AA2200000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/LegadoReaderUITests/LiveReadingFlowUITests.swift; sourceTree = SOURCE_ROOT; };
@@ -632,6 +638,8 @@
 				E20000000000000000000006 /* AboutView.swift */,
 				E20000000000000000000007 /* AppDiagnostics.swift */,
 				C1C10D000000000000000002 /* ICloudSyncModel.swift */,
+				C1BAC0000000000000000012 /* BackupData.swift */,
+				C1BAC0000000000000000022 /* BackupViews.swift */,
 			);
 			path = Features/Settings;
 			sourceTree = "<group>";
@@ -765,6 +773,8 @@
 				910000000000000000000005 /* DiagnosticLogView.swift in Sources */,
 				910000000000000000000004 /* OtherSettingsView.swift in Sources */,
 				C1C10D000000000000000001 /* ICloudSyncModel.swift in Sources */,
+				C1BAC0000000000000000011 /* BackupData.swift in Sources */,
+				C1BAC0000000000000000021 /* BackupViews.swift in Sources */,
 				910000000000000000000003 /* DiagnosticLog.swift in Sources */,
 				910000000000000000000002 /* HostsHTTPTransport.swift in Sources */,
 				910000000000000000000001 /* ApplicationSettings.swift in Sources */,
@@ -856,6 +866,7 @@
 				C1000000000000000000001F /* BookSourceSwitchService.swift in Sources */,
 				C1000000000000000000002D /* AddBookURLService.swift in Sources */,
 				C10000000000000000000020 /* LegadoDatabase.swift in Sources */,
+				C1BAC0000000000000000031 /* ReadingBackup.swift in Sources */,
 				C10000000000000000000021 /* BookSourceHeaderResolver.swift in Sources */,
 				C10000000000000000000022 /* DifferentialSnapshot.swift in Sources */,
 				C10000000000000000000023 /* ConfigurationRepositories.swift in Sources */,

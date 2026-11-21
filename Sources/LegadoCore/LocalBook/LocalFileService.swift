@@ -65,6 +65,38 @@ public actor LocalFileService {
         return target
     }
 
+    public func restoreBackupFiles(_ files: [URL], overwrite: Bool) throws -> (urls: [String: URL], unchanged: Int) {
+        let existing = try list()
+        var staged: [StagedLocalFile] = []
+        var restored: [String: URL] = [:]
+        var copied: [URL] = []
+        do {
+            if overwrite {
+                for item in existing {
+                    if let removal = try stageRemoval(item.url) { staged.append(removal) }
+                }
+            }
+            for file in files {
+                if !overwrite, let match = existing.first(where: {
+                    $0.url.lastPathComponent == file.lastPathComponent
+                        && FileManager.default.contentsEqual(atPath: $0.url.path, andPath: file.path)
+                }) {
+                    restored[file.lastPathComponent] = match.url
+                } else {
+                    let url = try importFile(from: file)
+                    restored[file.lastPathComponent] = url
+                    copied.append(url)
+                }
+            }
+        } catch {
+            for url in copied { try? FileManager.default.removeItem(at: url) }
+            for removal in staged.reversed() { try? restore(removal) }
+            throw error
+        }
+        for removal in staged { try? finishRemoval(removal) }
+        return (restored, restored.count - copied.count)
+    }
+
     public func rename(_ source: URL, to name: String) throws -> URL {
         try validate(source)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)

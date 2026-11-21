@@ -298,6 +298,18 @@ final class BookLibraryModel: ObservableObject {
         if updated != books { await persist(updated) }
     }
 
+    func applyBackupShelf(books restored: [Book]?, groups restoredGroups: [BookGroup]?) async {
+        if let restored {
+            let pending = pendingProgress
+            guard await persist(restored) else { return }
+            for (url, progress) in pending where pendingProgress[url] == progress {
+                pendingProgress[url] = nil
+            }
+            persistPendingProgress()
+        }
+        if let restoredGroups { _ = await persistGroups(restoredGroups) }
+    }
+
     func applySyncedGroups(_ values: [BookGroup]) async {
         let sorted = values.sorted { $0.order == $1.order ? $0.id < $1.id : $0.order < $1.order }
         if groups != sorted { await persistGroups(sorted) }
