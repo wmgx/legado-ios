@@ -107,7 +107,7 @@ struct ReaderView: View {
     @AppStorage("titleMode") var titleMode = 0
     @AppStorage("titleSize") var titleSize = 0.0
     @AppStorage("titleTopSpacing") var titleTopSpacing = 0.0
-    @AppStorage("titleBottomSpacing") var titleBottomSpacing = 0.0
+    @AppStorage("titleBottomSpacing") var titleBottomSpacing = 24.0
     @AppStorage("underlineMode") var underlineMode = 0
     @AppStorage("headerPaddingBottom") var headerPaddingBottom = 0.0
     @AppStorage("headerPaddingLeft") var headerPaddingLeft = 16.0

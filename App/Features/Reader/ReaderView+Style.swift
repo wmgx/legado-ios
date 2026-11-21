@@ -125,7 +125,7 @@ extension ReaderView {
             titleMode = 0
             titleSize = 0
             titleTopSpacing = 0
-            titleBottomSpacing = 0
+            titleBottomSpacing = 24
             underlineMode = 0
         case 1:
             paddingLeft = 16
