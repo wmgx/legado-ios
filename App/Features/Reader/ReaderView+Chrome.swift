@@ -81,7 +81,9 @@ extension ReaderView {
                 .disabled(model.isLoading || !model.canEditContent)
             Divider()
             Button(isAppDark ? "切换为日间" : "切换为夜间", systemImage: isAppDark ? "sun.max" : "moon") {
-                themeMode = isAppDark ? "1" : "2"
+                let id = isAppDark ? night.lastLight : night.lastDark
+                selectReaderTheme(ReaderStylePreset.themes.first { $0.id == id }
+                                  ?? (isAppDark ? .defaultTheme : .night), resetsPaper: false)
             }
             .disabled(themeMode == "3")
         } label: {

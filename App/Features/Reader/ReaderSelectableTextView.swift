@@ -41,13 +41,35 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
         else {
             let storage = NSTextStorage()
             let manager = ReaderHighlightLayoutManager()
-            let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+            let container = ReaderLineContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
             storage.addLayoutManager(manager)
             manager.addTextContainer(container)
             super.init(frame: frame, textContainer: container)
         }
     }
     required init?(coder: NSCoder) { super.init(coder: coder) }
+    fileprivate var drawingColor: UIColor?
+    private var drawingStorageLength = -1
+
+    func updateDrawingColor(_ color: UIColor, force: Bool = false) {
+        let length = textStorage.length
+        guard force || drawingColor != color || drawingStorageLength != length else { return }
+        let animate = drawingColor != nil && drawingColor != color && window != nil
+        drawingColor = color
+        drawingStorageLength = length
+        let applyColor = {
+            let range = NSRange(location: 0, length: length)
+            if length > 0 {
+                self.textStorage.addAttributes([.foregroundColor: color, .underlineColor: color], range: range)
+            }
+            self.setNeedsDisplay()
+        }
+        if animate {
+            UIView.transition(with: self, duration: 0.25, options: [.transitionCrossDissolve, .curveEaseInOut, .allowUserInteraction],
+                              animations: applyColor)
+        } else { applyColor() }
+    }
+
     var onAddPurification: ((String) -> Void)?
     var speechIsPaused = false
     var isSelectionMenuVisible = false
@@ -210,7 +232,7 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
     init() {
         let storage = NSTextStorage()
         let manager = ReaderHighlightLayoutManager()
-        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        let container = ReaderLineContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         storage.addLayoutManager(manager)
         manager.addTextContainer(container)
         super.init(frame: .zero, textContainer: container)
@@ -218,6 +240,11 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
+    }
+
+    func updatePageDrawingColor(_ color: UIColor, force: Bool) {
+        updateDrawingColor(color, force: force)
+        facingPage?.updateDrawingColor(color, force: force)
     }
 
     var hasTextSelection: Bool { hasActiveSelection || facingPage?.hasActiveSelection == true }
@@ -236,6 +263,12 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
         didSet { invalidatePagination() }
     }
     var continuationBodyStart = 0
+    var preparedPages: (geometry: ReaderPageGeometry, pages: [ReaderTextPage])?
+    var pageGeometry: ReaderPageGeometry {
+        .init(width: textContainer.size.width, padding: textContainer.lineFragmentPadding,
+              height: max(bounds.height - textContainerInset.top - textContainerInset.bottom, 1),
+              scale: max(traitCollection.displayScale, 1))
+    }
     var onLayout: ((UITextView) -> Void)?
     private(set) var pages: [ReaderTextPage] = []
     private var paginationDirty = true
@@ -356,7 +389,8 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
         let changed = paginationDirty || paginationSize != bounds.size || paginationInsets != textContainerInset
             || paginationWidth != textContainer.size.width
         if changed {
-            pages = ReaderTextPagination.pages(in: self)
+            pages = preparedPages.flatMap { $0.geometry == pageGeometry ? $0.pages : nil } ?? ReaderTextPagination.pages(in: self)
+            preparedPages = nil
             startsWithSinglePage = false
             if usesTwoPages {
                 let leaves = pages
@@ -392,6 +426,7 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
                 right.backgroundColor = .clear
                 right.isOpaque = false
                 right.attributedText = attributedText
+                if let drawingColor { right.updateDrawingColor(drawingColor, force: true) }
                 right.invalidatePagination()
                 facingContinuation = false
                 if facingPage == nil { addSubview(right); facingPage = right }
@@ -422,6 +457,7 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
                 && continuationText != nil
             if showsContinuation != facingContinuation {
                 right.attributedText = showsContinuation ? continuationText : attributedText
+                if let drawingColor { right.updateDrawingColor(drawingColor, force: true) }
                 right.invalidatePagination()
                 facingContinuation = showsContinuation
             }

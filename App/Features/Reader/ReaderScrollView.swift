@@ -92,6 +92,14 @@ struct ReaderScrollView: UIViewRepresentable {
             let link = CADisplayLink(target: self, selector: #selector(step(_:)))
             link.add(to: .main, forMode: .common)
             displayLink = link
+            parent.configuration.inputActions?.scrollScreen = { [weak collection, weak self] direction in
+                guard let collection, let self else { return false }
+                self.parent.configuration.onManualNavigation?()
+                let maximum = max(0, collection.contentSize.height - collection.bounds.height)
+                let target = collection.contentOffset.y + CGFloat(direction) * collection.bounds.height * 0.8
+                collection.setContentOffset(CGPoint(x: 0, y: min(max(target, 0), maximum)), animated: true)
+                return true
+            }
             view = collection
             return collection
         }
@@ -582,7 +590,7 @@ final class ReaderScrollChapterLayout {
         let available = columnWidth - baseLeft - CGFloat(configuration.paddingRight) - 4
         let grid = ReaderTypography.gridAlignedWidth(available: available, cell: typography.cell)
         left = baseLeft + grid.inset
-        container = NSTextContainer(size: CGSize(width: grid.width, height: .greatestFiniteMagnitude))
+        container = ReaderLineContainer(size: CGSize(width: grid.width, height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         let attributed = NSMutableAttributedString(string: "")
         if configuration.titleMode != 2, !chapter.title.isEmpty {
@@ -590,7 +598,8 @@ final class ReaderScrollChapterLayout {
         }
         bodyStart = attributed.length
         let body = chapter.error.map { "本章加载失败\n\n\($0)\n\n轻点打开阅读菜单。\n" } ?? (chapter.content.isEmpty ? "本章暂无正文\n" : chapter.content)
-        attributed.append(NSAttributedString(string: body, attributes: typography.bodyAttributes))
+        attributed.append(typography.body(body))
+        if configuration.fullJustify { ReaderTypography.fitLineEndPunctuation(in: attributed, width: grid.width) }
         storage = NSTextStorage(attributedString: attributed)
         storage.addLayoutManager(manager)
         manager.addTextContainer(container)
@@ -653,6 +662,7 @@ private final class ReaderScrollCanvas: UIView {
         let chapter = block.chapter
         let highlight = chapter.chapter.id == config.chapterIndex ? config.speechRange : nil
         for view in [left, right] {
+            view.updateDrawingColor(config.foregroundColor)
             view.speechIsPaused = config.speechIsPaused
             view.speechBackgroundIsDark = (config.pageBackgroundColor ?? config.backgroundColor).readerLuminance < 0.5
             view.updateSpeechPresentation(bodyRange: NSRange(location: chapter.bodyStart, length: chapter.chapter.content.utf16.count),
@@ -677,6 +687,10 @@ private final class ReaderScrollCanvas: UIView {
             if oldValue?.chapter !== block.chapter {
                 left.attributedText = block.chapter.storage
                 right.attributedText = block.chapter.storage
+                if let color = speechConfiguration?.foregroundColor {
+                    left.updateDrawingColor(color, force: true)
+                    right.updateDrawingColor(color, force: true)
+                }
             }
             setNeedsLayout()
         }
@@ -725,68 +739,8 @@ private final class ReaderScrollCanvas: UIView {
     }
 }
 
-@MainActor
-struct ReaderTypography {
-    let cell: CGFloat
-    let bodyAttributes: [NSAttributedString.Key: Any]
-    private let headingAttributes: [NSAttributedString.Key: Any]
-    private let headingTopSpacing: CGFloat
-
-    static func gridAlignedWidth(available: CGFloat, cell: CGFloat) -> (width: CGFloat, inset: CGFloat) {
-        let tolerance = min(4, 0.2 * cell)
-        let count = floor((available + tolerance) / cell)
-        guard count > 0 else { return (max(available, 1), 0) }
-        let width = min(count * cell + 0.5, available + 4)
-        return (width, (available - width) / 2)
-    }
-
-    init(configuration c: ReaderTextView) {
-        let weight: UIFont.Weight = switch c.fontWeight { case 1: .bold; case 2: .light; default: .regular }
-        let font = ReaderFontStore.font(at: c.fontPath, size: CGFloat(c.fontSize), weight: c.fontWeight)
-            ?? (c.fontWeight == 0 ? (UIFont(name: "STSongti-SC-Regular", size: CGFloat(c.fontSize))
-                ?? UIFont.systemFont(ofSize: CGFloat(c.fontSize))) : UIFont.systemFont(ofSize: CGFloat(c.fontSize), weight: weight))
-        let kern = CGFloat(c.letterSpacing * c.fontSize)
-        cell = ("国" as NSString).size(withAttributes: [.font: font]).width + kern
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = CGFloat(c.lineSpacing)
-        paragraph.paragraphSpacing = CGFloat(c.paragraphSpacing)
-        paragraph.firstLineHeadIndent = CGFloat(c.paragraphIndent.count) * cell
-        paragraph.alignment = c.fullJustify ? .justified : .natural
-        var body: [NSAttributedString.Key: Any] = [
-            .font: font, .kern: kern,
-            .foregroundColor: c.foregroundColor, .paragraphStyle: paragraph
-        ]
-        if c.underlineMode != 0 {
-            var underline = NSUnderlineStyle.single
-            if c.underlineMode == 2 { underline.insert(.patternDash) }
-            body[.underlineStyle] = underline.rawValue
-            body[.underlineColor] = c.foregroundColor
-        }
-        bodyAttributes = body
-        let headingFont = ReaderFontStore.font(at: c.fontPath, size: CGFloat(max(5, c.fontSize + c.titleSize)), weight: c.fontWeight)
-            ?? UIFont.systemFont(ofSize: CGFloat(max(5, c.fontSize + c.titleSize)), weight: weight)
-        let heading = NSMutableParagraphStyle()
-        heading.alignment = c.titleMode == 1 ? .center : .left
-        headingTopSpacing = CGFloat(c.titleTopSpacing)
-        heading.paragraphSpacing = CGFloat(c.titleBottomSpacing)
-        headingAttributes = [.font: headingFont, .foregroundColor: c.foregroundColor, .paragraphStyle: heading]
-    }
-
-    func heading(_ text: String) -> NSAttributedString {
-        let title = NSAttributedString(string: text, attributes: headingAttributes)
-        guard !text.isEmpty, headingTopSpacing > 0 else { return title }
-        // TextKit ignores spacing before the first paragraph in a chapter.
-        let spacing = NSMutableParagraphStyle()
-        spacing.minimumLineHeight = headingTopSpacing
-        spacing.maximumLineHeight = headingTopSpacing
-        let result = NSMutableAttributedString(string: "\n", attributes: [.paragraphStyle: spacing])
-        result.append(title)
-        return result
-    }
-}
-
 extension ReaderTextView {
     var scrollTypographyKey: String {
-        "\(fontSize)|\(fontPath)|\(letterSpacing)|\(lineSpacing)|\(paragraphSpacing)|\(paragraphIndent)|\(paddingLeft)|\(paddingRight)|\(paddingTop)|\(paddingBottom)|\(fontWeight)|\(titleMode)|\(titleSize)|\(titleTopSpacing)|\(titleBottomSpacing)|\(underlineMode)|\(fullJustify)|\(foregroundColor.hash)|\(onSpeakParagraph != nil)"
+        "\(fontSize)|\(fontPath)|\(letterSpacing)|\(lineSpacing)|\(paragraphSpacing)|\(paragraphIndent)|\(paddingLeft)|\(paddingRight)|\(paddingTop)|\(paddingBottom)|\(fontWeight)|\(titleMode)|\(titleSize)|\(titleTopSpacing)|\(titleBottomSpacing)|\(underlineMode)|\(fullJustify)|\(onSpeakParagraph != nil)"
     }
 }

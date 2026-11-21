@@ -49,6 +49,8 @@ struct ReaderView: View {
     @State var styleSection = 0
     @State var showsMoreStyleControls = false
     @State var expandsFontSettings = false
+    @State var inputActions = ReaderInputActions()
+    var night = ReaderNightPreferences()
     @State var quickFontAnchor: Int?
     @State var quickFontRepeater: Task<Void, Never>?
     @State var isAutoReading = false
@@ -265,7 +267,6 @@ struct ReaderView: View {
         isStylePreview = stylePreview
         _showsStyleControls = State(initialValue: stylePreview)
     }
-
     var body: some View {
         if usesEPUBLayout, book.origin == "local", URL(string: book.bookUrl)?.pathExtension.lowercased() == "epub" {
             EPUBReaderView(book: book, chapters: model.chapters, initialIndex: model.currentIndex)
@@ -296,7 +297,6 @@ struct ReaderView: View {
             || showsClickActionSettings
             || showsContentEditor
     }
-
     func readerTipBar(isHeader: Bool) -> some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             readerTipRow(
@@ -383,9 +383,7 @@ struct ReaderView: View {
         return min(max(Double(max(currentPage - 1, 0)) / Double(totalPages - 1), 0), 1)
     }
 
-    var chapterReadingProgress: Double {
-        chapterPageFraction
-    }
+    var chapterReadingProgress: Double { chapterPageFraction }
 
     var chapterProgressBinding: Binding<Double> {
         Binding(get: { chapterScrub?.fraction ?? chapterReadingProgress }, set: { fraction in
@@ -416,6 +414,7 @@ struct ReaderView: View {
         let position = ReaderPositionResolver.chapterPosition(fraction: fraction, text: model.content,
             pageRanges: readerPageRanges)
         readerPosition = position
+        if fraction <= 0 { spreadStarts[model.currentIndex] = 0; previousSpreads[model.currentIndex] = nil }
         if let scrub = chapterScrub {
             guard scrub.generation == model.chapterLoadGeneration else { return }
             readerJumpPosition = position

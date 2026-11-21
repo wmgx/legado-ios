@@ -68,22 +68,7 @@ extension ReaderView {
     }
 
     var emptyChapterView: some View {
-        VStack(spacing: 18) {
-            Image(systemName: "text.page.slash").font(.largeTitle)
-            Text(chapterFailure == nil ? "正文为空" : "本章加载失败").font(.title3.weight(.semibold))
-            if otherSourcesFailed {
-                Text("其他书源也没有找到这一章").font(.system(size: 13)).foregroundStyle(.secondary)
-            }
-            Text(chapterFailure ?? "本章暂无正文。")
-                .font(.subheadline).multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-            readerRecoveryActions
-            Button("打开阅读菜单") { showsReaderMenu = true }
-                .accessibilityIdentifier("reader.failureMenu")
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foregroundStyle(foregroundColor)
+        chapterLoadingView(model.title, error: chapterFailure ?? "本章暂无正文。")
     }
 
     func sourceLookupView(checked: Int, total: Int) -> some View {
@@ -106,19 +91,25 @@ extension ReaderView {
         }
     }
 
+    func retryReaderChapter() {
+        Task {
+            otherSourcesFailed = false
+            if pageAnimation == 3, model.scrollChapters.contains(where: { $0.id == model.currentIndex }) {
+                await model.retryContinuousChapter(index: model.currentIndex, rules: model.usesReplaceRules ? replaceRules.rules : [])
+            } else {
+                let rules = model.usesReplaceRules ? replaceRules.rules : []
+                await model.load(rules: rules, forceRefresh: true)
+            }
+            if let error = chapterFailure {
+                Toast.reportFailure("本章加载失败", category: "reader", subject: model.title, reason: error)
+            }
+            _ = await recoverCurrentChapter()
+        }
+    }
+
     var readerRecoveryActions: some View {
         HStack(spacing: 16) {
-            Button {
-                Task {
-                    otherSourcesFailed = false
-                    if pageAnimation == 3, model.scrollChapters.contains(where: { $0.id == model.currentIndex }) {
-                        await model.retryContinuousChapter(index: model.currentIndex, rules: model.usesReplaceRules ? replaceRules.rules : [])
-                    } else {
-                        await model.load(rules: model.usesReplaceRules ? replaceRules.rules : [], forceRefresh: true)
-                    }
-                    _ = await recoverCurrentChapter()
-                }
-            } label: {
+            Button(action: retryReaderChapter) {
                 Label(model.scrollRetries.contains(model.currentIndex) ? "重试中…" : "重试", systemImage: "arrow.clockwise")
             }
             .disabled(model.isLoading || model.scrollRetries.contains(model.currentIndex))
@@ -242,7 +233,7 @@ extension ReaderView {
 
     @ViewBuilder var sourceRecoveryErrorOverlay: some View {
         if let error = chapterFailure, sourceLookupProgress == nil, !showsReaderMenu,
-           pageAnimation == 3 || !model.content.isEmpty {
+           pageAnimation == 3 {
             VStack(spacing: 10) {
                 Text(model.content.isEmpty ? "本章加载失败" : "本章加载不完整").font(.subheadline.weight(.semibold))
                 if otherSourcesFailed {

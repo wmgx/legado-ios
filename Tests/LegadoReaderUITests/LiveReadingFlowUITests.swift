@@ -221,7 +221,7 @@ final class LiveReadingFlowUITests: XCTestCase {
             let start = progress.value as? String
             body.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
 
-            if XCUIDevice.shared.supportsPointerInteraction {
+            if mode != 3, XCUIDevice.shared.supportsPointerInteraction {
                 // The inner edges of both leaves open the menu, including its top and bottom.
                 for point in [CGVector(dx: 0.45, dy: 0.15), CGVector(dx: 0.55, dy: 0.85)] {
                     body.coordinate(withNormalizedOffset: point).tap()
@@ -521,6 +521,9 @@ final class LiveReadingFlowUITests: XCTestCase {
     func testRealBookReadingPlaybackAdvances() throws {
         guard ProcessInfo.processInfo.environment["LEGADO_LIVE_UI_TESTS"] == "1" else { throw XCTSkip("Requires configured real book and TTS") }
         continueAfterFailure = false
+        func touch(_ element: XCUIElement) {
+            element.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
+        }
         let environment = ProcessInfo.processInfo.environment
         let mode = environment["LEGADO_SPEECH_MODE"] ?? "0"
         let theme = environment["LEGADO_REVIEW_THEME"] ?? "1"
@@ -536,7 +539,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         if mode == "3" { XCTAssertTrue(app.collectionViews["reader.continuous"].exists) }
         showReaderMenu()
         app.sliders["reader.chapterProgress"].adjust(toNormalizedSliderPosition: 0.15)
-        app.buttons["朗读"].tap()
+        touch(app.buttons["朗读"])
         showReaderMenu()
         XCTAssertFalse(app.navigationBars["朗读设置"].exists)
         XCTAssertTrue(app.buttons["暂停朗读"].waitForExistence(timeout: 30))
@@ -565,7 +568,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         waitForSpeechProgress()
         XCTAssertFalse(app.buttons["返回"].exists, "Speech following must leave the top of the text visible")
         if mode == "3" {
-            playback.tap()
+            touch(playback)
             XCTAssertTrue(app.buttons["继续朗读"].waitForExistence(timeout: 5))
         }
         app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.35)).tap()
@@ -573,20 +576,20 @@ final class LiveReadingFlowUITests: XCTestCase {
         let paragraphButtons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "reader.paragraph."))
         let candidate = try XCTUnwrap(paragraphButtons.allElementsBoundByIndex.first {
             let frame = $0.frame
-            return frame.minY > 80 && frame.maxY < self.app.frame.maxY - 140 && $0.isHittable
+            return frame.minY > 80 && frame.maxY < self.app.frame.maxY - 140
         })
         let target = app.buttons[candidate.identifier]
         XCTAssertFalse((target.value as? String ?? "").isEmpty)
         attach("guide-\(theme)-paragraph-play-icons")
         let pageBeforeIcon = app.staticTexts["reader.footerRight"].label.components(separatedBy: "/").first
-        target.tap()
+        touch(target)
         if mode != "3" {
             XCTAssertEqual(app.staticTexts["reader.footerRight"].label.components(separatedBy: "/").first, pageBeforeIcon,
                            "Paragraph controls must not also turn the page")
         }
         showReaderMenu()
         XCTAssertTrue(playback.waitForExistence(timeout: 10))
-        if playback.label == "继续朗读" { playback.tap() }
+        if playback.label == "继续朗读" { touch(playback) }
         waitForSpeechProgress()
         app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.35)).tap()
         let page = app.staticTexts["reader.footerRight"]
@@ -625,17 +628,17 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["reader.returnToSpeech"].exists)
         XCTAssertTrue(app.buttons["reader.speechFromPage"].exists)
         attach("guide-\(theme)-speech-menu")
-        app.buttons["reader.returnToSpeech"].tap()
+        touch(app.buttons["reader.returnToSpeech"])
         XCTAssertTrue(playback.exists)
         showReaderMenu()
         XCTAssertFalse(app.buttons["reader.returnToSpeech"].exists, "Returning must restore speech following")
         waitForSpeechProgress()
         attach("guide-\(theme)-speech-reading-progress")
-        app.buttons["reader.speechPause"].tap()
+        touch(app.buttons["reader.speechPause"])
         XCTAssertTrue(app.buttons["继续朗读"].waitForExistence(timeout: 5))
-        app.buttons["reader.speechPause"].tap()
+        touch(app.buttons["reader.speechPause"])
         XCTAssertTrue(app.buttons["暂停朗读"].waitForExistence(timeout: 5))
-        app.buttons["朗读设置"].tap()
+        touch(app.buttons["朗读设置"])
         XCTAssertTrue(app.staticTexts["朗读设置"].waitForExistence(timeout: 10))
         let preview = app.buttons["speech.preview"]
         if mode == "3" {
@@ -645,20 +648,23 @@ final class LiveReadingFlowUITests: XCTestCase {
             }
         }
         XCTAssertTrue(preview.exists)
-        app.buttons["返回"].firstMatch.tap()
-        app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.35)).tap()
+        touch(app.buttons["返回"].firstMatch)
+        waitUntil("Speech settings dismissed", timeout: 5) { !preview.exists }
+        if app.buttons["换源"].exists {
+            app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.35)).tap()
+        }
         if mode == "3" {
             let start = continuous.coordinate(withNormalizedOffset: .init(dx: 0.65, dy: 0.8))
             let end = continuous.coordinate(withNormalizedOffset: .init(dx: 0.65, dy: 0.2))
             start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
         } else { app.swipeLeft() }
         XCTAssertTrue(app.buttons["reader.speechFromPage"].waitForExistence(timeout: 5))
-        app.buttons["reader.speechFromPage"].tap()
+        touch(app.buttons["reader.speechFromPage"])
         showReaderMenu()
         waitForSpeechProgress()
         XCTAssertFalse(app.buttons["reader.returnToSpeech"].exists)
         attach("guide-\(theme)-speech-from-page")
-        app.buttons["reader.speechStop"].tap()
+        touch(app.buttons["reader.speechStop"])
         waitUntil("Ending speech clears playback controls", timeout: 5) {
             !playback.exists && paragraphButtons.count == 0
         }

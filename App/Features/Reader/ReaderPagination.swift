@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 import UIKit
 
@@ -9,26 +10,67 @@ struct ReaderTextPage {
     var secondOffset: CGFloat?
 }
 
+struct ReaderPageGeometry: Equatable {
+    let width: CGFloat
+    let padding: CGFloat
+    let height: CGFloat
+    let scale: CGFloat
+
+    @MainActor func paginate(_ text: NSAttributedString) -> [ReaderTextPage] {
+        let storage = NSTextStorage(attributedString: text)
+        let manager = NSLayoutManager()
+        let container = ReaderLineContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = padding
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        return ReaderTextPagination.pages(manager: manager, container: container, height: height, scale: scale)
+    }
+}
+
+private let readerLineWidth = NSAttributedString.Key("readerNarrowLine")
+
+final class ReaderLineContainer: NSTextContainer {
+    override var isSimpleRectangularTextContainer: Bool { false }
+
+    override func lineFragmentRect(forProposedRect proposedRect: CGRect, at characterIndex: Int,
+                                   writingDirection baseWritingDirection: NSWritingDirection,
+                                   remaining remainingRect: UnsafeMutablePointer<CGRect>?) -> CGRect {
+        var rect = super.lineFragmentRect(forProposedRect: proposedRect, at: characterIndex,
+                                          writingDirection: baseWritingDirection, remaining: remainingRect)
+        if let storage = layoutManager?.textStorage, characterIndex < storage.length,
+           let width = storage.attribute(readerLineWidth, at: characterIndex, effectiveRange: nil) as? CGFloat {
+            rect.size.width = min(rect.width, width + lineFragmentPadding * 2)
+        }
+        return rect
+    }
+}
+
 @MainActor
 enum ReaderPageRenderer {
     static func render(_ view: ReaderLayoutTextView, color: UIColor, image: UIImage? = nil,
                        imageFrame: CGRect = .zero) -> UIImageView? {
         guard view.bounds.width > 0, view.bounds.height > 0 else { return nil }
         view.updatePagination()
+        return render(size: view.bounds.size, scale: max(view.traitCollection.displayScale, 1),
+                      color: color, image: image, imageFrame: imageFrame) { view.drawPageText(in: $0) }
+    }
+
+    static func render(size: CGSize, scale: CGFloat, color: UIColor, image: UIImage?,
+                       imageFrame: CGRect, draw: (CGContext) -> Void) -> UIImageView {
         let format = UIGraphicsImageRendererFormat()
-        format.scale = max(view.traitCollection.displayScale, 1)
+        format.scale = scale
         format.opaque = true
-        let bitmap = UIGraphicsImageRenderer(size: view.bounds.size, format: format).image { context in
+        let bitmap = UIGraphicsImageRenderer(size: size, format: format).image { context in
             (color.cgColor.alpha > 0 ? color : .systemBackground).setFill()
-            context.fill(CGRect(origin: .zero, size: view.bounds.size))
+            context.fill(CGRect(origin: .zero, size: size))
             if let image, image.size.width > 0, image.size.height > 0 {
-                let frame = imageFrame.isEmpty ? CGRect(origin: .zero, size: view.bounds.size) : imageFrame
+                let frame = imageFrame.isEmpty ? CGRect(origin: .zero, size: size) : imageFrame
                 let scale = max(frame.width / image.size.width, frame.height / image.size.height)
                 let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
                 image.draw(in: CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2,
                                       width: size.width, height: size.height))
             }
-            view.drawPageText(in: context.cgContext)
+            draw(context.cgContext)
         }
         let page = UIImageView(image: bitmap)
         page.isOpaque = true
@@ -56,6 +98,7 @@ enum ReaderPageTurnState: Equatable {
 final class ReaderPageTransition {
     private(set) var state = ReaderPageTurnState.idle
     private var cover: UIView?
+    private weak var livePage: UIView?
     private(set) var animator: UIViewPropertyAnimator?
     private var usesTwoPages = false
 
@@ -73,18 +116,28 @@ final class ReaderPageTransition {
         cover.addSubview(page)
         host.addSubview(cover)
         self.cover = cover
+        livePage = view
         usesTwoPages = (view as? ReaderLayoutTextView)?.usesTwoPages == true
         state = .waiting(contentKey: sourceKey, offset: view.bounds.minY, direction: direction)
     }
 
-    func finish(contentKey: Int, offset: CGFloat, style: Int, render: () -> UIImageView?) {
+    func finish(contentKey: Int, offset: CGFloat, style: Int, prepared: Bool = false, render: () -> UIImageView?) {
         guard let cover, let direction = state.begin(contentKey: contentKey, offset: offset) else { return }
         guard let oldPage = cover.subviews.first as? UIImageView, let newPage = render() else { cancel(); return }
         newPage.frame = cover.bounds
+        newPage.isUserInteractionEnabled = false
         cover.addSubview(newPage)
         let completion: (Bool) -> Void = { [weak self, weak cover] _ in
             guard let self, let cover, self.cover === cover else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if let page = self.livePage as? ReaderLayoutTextView {
+                page.layoutIfNeeded()
+                page.layoutManager.ensureLayout(for: page.textContainer)
+                page.layer.displayIfNeeded()
+            }
             self.cancel()
+            CATransaction.commit()
         }
         let animator: UIViewPropertyAnimator
         if usesTwoPages, style == 2 {
@@ -130,7 +183,7 @@ final class ReaderPageTransition {
             case 0, 1:
                 if style == 0, direction > 0 { cover.insertSubview(newPage, belowSubview: oldPage) }
                 else { newPage.transform = CGAffineTransform(translationX: distance, y: 0) }
-                animator = UIViewPropertyAnimator(duration: 0.3, curve: .easeInOut) {
+                animator = UIViewPropertyAnimator(duration: 0.3, curve: prepared && style == 0 ? .easeOut : .easeInOut) {
                     if style == 1 || direction > 0 { oldPage.transform = CGAffineTransform(translationX: -distance, y: 0) }
                     newPage.transform = .identity
                 }
@@ -153,6 +206,7 @@ final class ReaderPageTransition {
     func cancel() {
         let oldCover = cover
         cover = nil
+        livePage = nil
         state = .idle
         usesTwoPages = false
         if animator?.state == .active { animator?.stopAnimation(true) }
@@ -220,5 +274,186 @@ enum ReaderTextPagination {
 
     static func index(containing glyph: Int, pages: [ReaderTextPage]) -> Int {
         pages.firstIndex(where: { NSLocationInRange(glyph, $0.glyphRange) }) ?? max(pages.count - 1, 0)
+    }
+}
+
+@MainActor
+struct ReaderTypography {
+    let cell: CGFloat
+    private let bodyAttributes: [NSAttributedString.Key: Any]
+    private let kern: CGFloat
+    private let em: CGFloat
+    private let headingAttributes: [NSAttributedString.Key: Any]
+    private let headingTopSpacing: CGFloat
+
+    static func gridAlignedWidth(available: CGFloat, cell: CGFloat) -> (width: CGFloat, inset: CGFloat) {
+        let tolerance = min(4, 0.2 * cell)
+        let count = floor((available + tolerance) / cell)
+        guard count > 0 else { return (max(available, 1), 0) }
+        let width = min(count * cell + 0.5, available + 4)
+        return (width, (available - width) / 2)
+    }
+
+    init(configuration c: ReaderTextView) {
+        let weight: UIFont.Weight = switch c.fontWeight { case 1: .bold; case 2: .light; default: .regular }
+        let font = ReaderFontStore.font(at: c.fontPath, size: CGFloat(c.fontSize), weight: c.fontWeight)
+            ?? (c.fontWeight == 0 ? (UIFont(name: "STSongti-SC-Regular", size: CGFloat(c.fontSize))
+                ?? UIFont.systemFont(ofSize: CGFloat(c.fontSize))) : UIFont.systemFont(ofSize: CGFloat(c.fontSize), weight: weight))
+        kern = CGFloat(c.letterSpacing * c.fontSize)
+        em = ("国" as NSString).size(withAttributes: [.font: font]).width
+        cell = em + kern
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = CGFloat(c.lineSpacing)
+        paragraph.paragraphSpacing = CGFloat(c.paragraphSpacing)
+        paragraph.firstLineHeadIndent = CGFloat(c.paragraphIndent.count) * cell
+        paragraph.lineBreakStrategy = []
+        paragraph.alignment = c.fullJustify ? .justified : .natural
+        var body: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: c.foregroundColor, .paragraphStyle: paragraph
+        ]
+        if c.underlineMode != 0 {
+            var underline = NSUnderlineStyle.single
+            if c.underlineMode == 2 { underline.insert(.patternDash) }
+            body[.underlineStyle] = underline.rawValue
+            body[.underlineColor] = c.foregroundColor
+        }
+        bodyAttributes = body
+        let headingFont = ReaderFontStore.font(at: c.fontPath, size: CGFloat(max(5, c.fontSize + c.titleSize)), weight: c.fontWeight)
+            ?? UIFont.systemFont(ofSize: CGFloat(max(5, c.fontSize + c.titleSize)), weight: weight)
+        let heading = NSMutableParagraphStyle()
+        heading.alignment = c.titleMode == 1 ? .center : .left
+        headingTopSpacing = CGFloat(c.titleTopSpacing)
+        heading.paragraphSpacing = CGFloat(c.titleBottomSpacing)
+        headingAttributes = [.font: headingFont, .foregroundColor: c.foregroundColor, .paragraphStyle: heading]
+    }
+
+    func body(_ text: String) -> NSAttributedString {
+        let result = NSMutableAttributedString(string: ReaderTextRules.displayText(text), attributes: bodyAttributes)
+        Self.applySpacing(to: result, kern: kern, em: em)
+        return result
+    }
+
+    static func applySpacing(to text: NSMutableAttributedString, kern: CGFloat, em: CGFloat) {
+        let string = text.string
+        var offset = 0
+        var previous: Character?
+        for index in string.indices {
+            let character = string[index]
+            let nextIndex = string.index(after: index)
+            let next = nextIndex < string.endIndex ? string[nextIndex] : "\n"
+            let width = character.utf16.count
+            let spacing = ReaderTextRules.spacing(after: character, before: next, previous: previous, kern: kern, em: em)
+            if spacing != 0 {
+                text.addAttribute(.kern, value: spacing, range: NSRange(location: offset, length: width))
+            }
+            offset += width
+            previous = character
+        }
+    }
+
+    static func fitLineEndPunctuation(in text: NSMutableAttributedString, width: CGFloat, padding: CGFloat = 0) {
+        guard width > 0, text.length > 0 else { return }
+        let original = NSAttributedString(attributedString: text)
+        // shortcut: a squeeze can move later breaks; cap synchronous relayout until line fitting runs outside view updates.
+        for _ in 0..<3 {
+            if !squeezeLineEnds(in: text, original: original, width: width, padding: padding) { break }
+        }
+    }
+
+    private static func squeezeLineEnds(in text: NSMutableAttributedString, original: NSAttributedString,
+                                        width: CGFloat, padding: CGFloat) -> Bool {
+        let storage = NSTextStorage(attributedString: text)
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = padding
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        manager.ensureLayout(for: container)
+        let string = text.string as NSString
+        var edits: [(NSRange, CGFloat)] = []
+        var longLines: [(NSRange, CGFloat)] = []
+        manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)) { rect, used, _, glyphs, _ in
+            let line = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+            let end = NSMaxRange(line)
+            guard line.length > 0,
+                  let style = text.attribute(.paragraphStyle, at: line.location, effectiveRange: nil) as? NSParagraphStyle,
+                  style.alignment == .justified else { return }
+            if end < string.length,
+               let font = text.attribute(.font, at: end, effectiveRange: nil) as? UIFont {
+                let lookahead = string.substring(with: NSRange(location: end, length: min(60, string.length - end)))
+                if lookahead.range(of: #"^[（(]?[A-Za-z][A-Za-z0-9_./:-]{4,}"#, options: .regularExpression) != nil {
+                    let natural = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(text.attributedSubstring(from: line)), nil, nil, nil)
+                    let em = ("国" as NSString).size(withAttributes: [.font: font]).width
+                    if used.width - natural > 2.5 * em {
+                        longLines.append((string.rangeOfComposedCharacterSequence(at: line.location),
+                                          natural + used.minX - rect.minX + 0.5))
+                    }
+                }
+            }
+            guard end < string.length,
+                  !string.substring(with: line).hasSuffix("\n"),
+                  let font = text.attribute(.font, at: end, effectiveRange: nil) as? UIFont else { return }
+            let em = ("国" as NSString).size(withAttributes: [.font: font]).width
+            let first = string.rangeOfComposedCharacterSequence(at: end)
+            guard let mark = string.substring(with: first).first else { return }
+            var candidateEnd = end
+            if !ReaderTextRules.forbiddenStart.contains(mark) {
+                // The native breaker may already have pushed a Han glyph out
+                // with its punctuation. Try fitting that group before accepting the break.
+                let start = ReaderTextRules.forbiddenEnd.contains(mark) ? NSMaxRange(first) : end
+                guard start < string.length else { return }
+                let base = string.rangeOfComposedCharacterSequence(at: start)
+                guard string.substring(with: base).unicodeScalars.first?.properties.isIdeographic == true else { return }
+                candidateEnd = NSMaxRange(base)
+            }
+            let beforeMarks = candidateEnd
+            while candidateEnd < string.length {
+                let next = string.rangeOfComposedCharacterSequence(at: candidateEnd)
+                guard let character = string.substring(with: next).first,
+                      ReaderTextRules.forbiddenStart.contains(character) else { break }
+                candidateEnd = NSMaxRange(next)
+            }
+            guard candidateEnd > beforeMarks else { return }
+            let combined = NSRange(location: line.location, length: candidateEnd - line.location)
+            let natural = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(text.attributedSubstring(from: combined)), nil, nil, nil)
+            let available = rect.maxX - max(used.minX, rect.minX + padding) - padding
+            var needed = natural - available
+            var candidateEdits: [(NSRange, CGFloat)] = []
+            var position = NSMaxRange(combined)
+            while position > line.location {
+                let range = string.rangeOfComposedCharacterSequence(at: position - 1)
+                position = range.location
+                if position < beforeMarks, needed <= 0.01 { break }
+                let character = string.substring(with: range)
+                guard let punctuation = character.first, ReaderTextRules.isFullWidthPunctuation(punctuation),
+                      !ReaderTextRules.forbiddenEnd.contains(punctuation) else { continue }
+                let kern = (text.attribute(.kern, at: position, effectiveRange: nil) as? NSNumber)?.doubleValue ?? 0
+                let originalKern = (original.attribute(.kern, at: position, effectiveRange: nil) as? NSNumber)?.doubleValue ?? 0
+                if let following = UnicodeScalar(string.character(at: min(NSMaxRange(range), string.length - 1))).map(Character.init),
+                   ReaderTextRules.isFullWidthPunctuation(following) { continue }
+                let remaining = max(0, kern - originalKern + em / 2)
+                let compression = position >= beforeMarks ? remaining : min(remaining, needed)
+                guard compression > 0.01 else { continue }
+                candidateEdits.append((range, kern - compression))
+                needed -= compression
+            }
+            if needed <= 0.01 { edits.append(contentsOf: candidateEdits) }
+        }
+        for (range, width) in longLines { text.addAttribute(readerLineWidth, value: width, range: range) }
+        for (range, value) in edits { text.addAttribute(.kern, value: value, range: range) }
+        return !edits.isEmpty
+    }
+
+    func heading(_ text: String) -> NSAttributedString {
+        let title = NSAttributedString(string: text, attributes: headingAttributes)
+        guard !text.isEmpty, headingTopSpacing > 0 else { return title }
+        // TextKit ignores spacing before the first paragraph in a chapter.
+        let spacing = NSMutableParagraphStyle()
+        spacing.minimumLineHeight = headingTopSpacing
+        spacing.maximumLineHeight = headingTopSpacing
+        let result = NSMutableAttributedString(string: "\n", attributes: [.paragraphStyle: spacing])
+        result.append(title)
+        return result
     }
 }

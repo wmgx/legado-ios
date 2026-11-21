@@ -688,6 +688,7 @@ final class ReaderViewModel: ObservableObject {
         paragraphs.last(where: { $0.id <= position })?.id ?? paragraphs.first?.id
     }
 
+    var previousReadableIndex: Int? { navigationIndex(direction: -1) }
     var nextReadableIndex: Int? { navigationIndex(direction: 1) }
 
     private func navigationIndex(direction: Int) -> Int? {

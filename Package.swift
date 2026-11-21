@@ -45,7 +45,7 @@ let package = Package(
                 "Sources/SourceManagementView.swift", "Sources/SourceCheckViews.swift", "Sources/SourceDebugView.swift", "Sources/SourceLoginView.swift", "Sources/SourceEditorView.swift",
                 "Rules/ReplaceRuleManagementView.swift", "Rules/ReplaceRuleImportReviewView.swift", "Rules/ReplaceRuleEditorView.swift", "Rules/RuleSubscriptionView.swift", "Rules/TxtTocRuleManagementView.swift", "Rules/Editor",
                 "Books/BookshelfView.swift", "Books/BookDownloadView.swift", "Books/BookDownloadManagementView.swift", "Books/BookDetailView.swift", "Books/LocalBookDetailView.swift", "Books/SourceSwitchView.swift",
-                "Reader/ReaderAppearance.swift", "Reader/ReaderSpeechController.swift", "Reader/ReaderSupport.swift",
+                "Reader/ReaderAppearance.swift", "Reader/ReaderInteractions.swift", "Reader/ReaderSpeechController.swift", "Reader/ReaderSupport.swift",
                 "Reader/EPUBReaderView.swift", "Reader/EPUBIllustrationsView.swift", "Reader/ReaderTextView.swift", "Reader/ReaderScrollView.swift", "Reader/ReaderView.swift"
             ],
             sources: [
@@ -53,7 +53,7 @@ let package = Package(
                 "Rules/RuleSubscriptionModel.swift",
                 "Sources/SourceLibraryModel.swift", "Sources/SourceCheck.swift", "Rules/ReplaceRuleLibraryModel.swift", "Search/SearchViewModel.swift",
                 "Books/BookLibraryModel.swift", "Books/BookDetailViewModel.swift", "Books/BookDownloadModel.swift", "Books/BookDownloadQueue.swift",
-                "Books/BookshelfReadViewModel.swift", "Reader/ReaderViewModel.swift", "Reader/ReaderSpeechTimer.swift"
+                "Books/BookshelfReadViewModel.swift", "Reader/ReaderViewModel.swift", "Reader/ReaderSpeechTimer.swift", "Reader/ReaderTextRules.swift"
             ]
         ),
         .testTarget(

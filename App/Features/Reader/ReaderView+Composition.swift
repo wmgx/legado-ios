@@ -15,6 +15,16 @@ extension ReaderView {
             .modifier(ReaderSpeechEvents(screen: screen))
             .modifier(ReaderScreenEvents(screen: screen))
             .modifier(ReaderSpeechPanels(screen: screen))
+            .modifier(ReaderInteractionLayer(reader: self))
+            .environment(\.colorScheme, resolvedStyle.isDark ? .dark : .light)
+            .task(id: night.mode) {
+                while night.mode != .manual, !Task.isCancelled {
+                    night.clock = Date()
+                    let seconds = Calendar.current.component(.second, from: night.clock)
+                    try? await Task.sleep(nanoseconds: UInt64(night.mode == .system ? 1 : 60 - seconds) * 1_000_000_000)
+                }
+            }
+            .onChange(of: scenePhase) { phase in if phase == .active { night.clock = Date() } }
     }
 
     fileprivate func readerNavigationChrome<Content: View>(_ content: Content) -> some View {
@@ -94,7 +104,7 @@ extension ReaderView {
 
     var readerMenuVisible: Bool {
         showsReaderMenu && !showsStyleControls && !showsAutoReadControls && !showsTableOfContents
-            && !showsBookmarks && !showsContentSearch && !showsContentEditor
+            && !showsBookmarks && !showsContentSearch && !showsContentEditor && !showsSpeechSettings
             && sourceSwitchBook == nil && illustrationChapter == nil
     }
 
@@ -204,19 +214,23 @@ extension ReaderView {
             ReadingNavigationStack { ReplaceRuleManagementView() }
         }
         .overlay {
-            if showsSpeechSettings {
-                GeometryReader { geometry in
-                    ZStack(alignment: .bottom) {
-                        Color.clear.contentShape(Rectangle()).onTapGesture { showsSpeechSettings = false }
-                            .accessibilityHidden(true)
-                        ReaderChromePanel(background: readerChromeBackground) {
-                            speechSettings
+            ZStack {
+                if showsSpeechSettings {
+                    GeometryReader { geometry in
+                        ZStack(alignment: .bottom) {
+                            Color.clear.contentShape(Rectangle()).onTapGesture { showsSpeechSettings = false }
+                                .accessibilityHidden(true)
+                            ReaderChromePanel(background: readerChromeBackground) {
+                                speechSettings
+                            }
+                            .frame(height: min(geometry.size.height * 0.68, 650))
+                            .accessibilityAddTraits(.isModal)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
-                        .frame(height: min(geometry.size.height * 0.68, 650))
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
             }
+            .allowsHitTesting(showsSpeechSettings)
         }
         .animation(.easeOut(duration: 0.2), value: showsSpeechSettings)
         .fullScreenCover(isPresented: $showsContentEditor) { contentEditor }
@@ -252,7 +266,12 @@ extension ReaderView {
                     ? continuousPosition(model.requestedPosition, content: model.content)
                     : min(model.requestedPosition, max(model.content.utf16.count - 1, 0))
             }
-            if await recoverCurrentChapter(position: needsInitialPosition ? model.requestedPosition : readerPosition) { return }
+            if let error = chapterFailure, !isStylePreview {
+                Toast.reportFailure("本章加载失败", category: "reader", subject: model.title, reason: error)
+            }
+            if needsInitialPosition || pageAnimation == 3 {
+                if await recoverCurrentChapter(position: needsInitialPosition ? model.requestedPosition : readerPosition) { return }
+            }
             guard !Task.isCancelled else { return }
             if let chapter = model.currentChapter, !model.content.isEmpty, chapterFailure == nil {
                 visitedChapters.insert(chapter.title)

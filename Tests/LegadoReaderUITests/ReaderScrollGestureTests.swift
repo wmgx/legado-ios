@@ -297,7 +297,7 @@ final class ReaderScrollGestureTests: XCTestCase {
             if mode == "3" {
                 app.collectionViews["reader.continuous"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
             } else {
-                app.buttons["reader.failureMenu"].tap()
+                app.otherElements["reader.chapterFailure"].coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.3)).tap()
             }
             let changeSource = app.buttons["reader.changeSource"]
             XCTAssertTrue(changeSource.waitForExistence(timeout: 5))

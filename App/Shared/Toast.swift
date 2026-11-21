@@ -9,6 +9,10 @@ enum Toast {
     private static var dismissal: Task<Void, Never>?
 
     static func show(_ message: String, kind: Kind = .success) {
+        show(message, kind: kind, icon: nil, seconds: 2.2)
+    }
+
+    static func show(_ message: String, kind: Kind, icon: String?, seconds: Double) {
         guard !message.isEmpty,
               let main = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .flatMap(\.windows).first(where: \.isKeyWindow),
@@ -23,7 +27,7 @@ enum Toast {
         let container = UIViewController()
         container.view.backgroundColor = .clear
         overlay.rootViewController = container
-        let content = UIHostingController(rootView: ToastLabel(message: message, kind: kind))
+        let content = UIHostingController(rootView: ToastLabel(message: message, kind: kind, customIcon: icon))
         content.view.backgroundColor = .clear
         container.addChild(content)
         container.view.addSubview(content.view)
@@ -53,7 +57,7 @@ enum Toast {
         UIAccessibility.post(notification: .announcement, argument: message)
 
         dismissal = Task {
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled, window === overlay else { return }
             await withCheckedContinuation { continuation in
                 UIView.animate(withDuration: 0.2, animations: { content.view.alpha = 0 }) { _ in
@@ -100,10 +104,12 @@ private final class ToastWindow: UIWindow {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
 }
 
-private struct ToastLabel: View {
+struct ToastLabel: View {
     @Environment(\.colorScheme) private var colorScheme
     let message: String
     let kind: Toast.Kind
+    var customIcon: String? = nil
+    var showsIcon = true
 
     private var icon: String {
         switch kind {
@@ -123,10 +129,13 @@ private struct ToastLabel: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 16))
-                .foregroundStyle(tint)
-            Text(message).font(.system(size: 15)).lineLimit(1)
+            if showsIcon {
+                Image(systemName: customIcon ?? icon)
+                    .font(.system(size: 16))
+                    .foregroundStyle(tint)
+            }
+            let label = Text(message).font(.system(size: 15)).lineLimit(1)
+            if showsIcon { label } else { label.monospacedDigit() }
         }
         .padding(.horizontal, 16)
         .frame(height: 40)

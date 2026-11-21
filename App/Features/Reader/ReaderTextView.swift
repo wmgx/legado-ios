@@ -76,6 +76,37 @@ struct ReaderTextView: UIViewRepresentable {
     var tapY1 = 1.0 / 3
     var tapY2 = 2.0 / 3
     var scrollsToTop = false
+    var inputActions: ReaderInputActions? = nil
+    var adjacentPagedChapters: [ReaderScrollChapter] = []
+
+    private func preparedPageImage(_ text: NSAttributedString, pages: [ReaderTextPage], atEnd: Bool,
+                                   matching live: ReaderLayoutTextView) -> UIImage? {
+        guard let page = atEnd ? pages.last : pages.first else { return nil }
+        let geometry = live.pageGeometry
+        let storage = NSTextStorage(attributedString: text)
+        let manager = NSLayoutManager()
+        let container = ReaderLineContainer(size: CGSize(width: geometry.width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = geometry.padding
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        manager.ensureLayout(for: container)
+        let bounds = live.convert(live.bounds, to: nil)
+        let backgroundFrame = pageBackgroundFrame.isEmpty ? .zero
+            : pageBackgroundFrame.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
+        let inset = live.textContainerInset
+        let origin = CGPoint(x: inset.left, y: inset.top - page.offset)
+        return withExtendedLifetime(storage) {
+            ReaderPageRenderer.render(size: bounds.size, scale: geometry.scale,
+                                      color: pageBackgroundColor ?? backgroundColor,
+                                      image: pageBackgroundImage, imageFrame: backgroundFrame) { context in
+                context.saveGState()
+                context.clip(to: CGRect(x: 0, y: inset.top, width: bounds.width, height: page.visibleHeight))
+                manager.drawBackground(forGlyphRange: page.glyphRange, at: origin)
+                manager.drawGlyphs(forGlyphRange: page.glyphRange, at: origin)
+                context.restoreGState()
+            }.image
+        }
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -83,6 +114,11 @@ struct ReaderTextView: UIViewRepresentable {
         // Pagination uses NSLayoutManager. Start in TextKit 1 rather than
         // switching a TextKit 2 view after its content size has been computed.
         let view = ReaderLayoutTextView()
+        inputActions?.turnPage = { [weak coordinator = context.coordinator] direction in
+            guard let coordinator else { return false }
+            coordinator.turnPage(direction)
+            return true
+        }
         view.onLayout = { [weak coordinator = context.coordinator] view in
             guard let coordinator else { return }
             let previousSize = coordinator.lastViewportSize
@@ -171,13 +207,30 @@ struct ReaderTextView: UIViewRepresentable {
             ? "\(showsPrevious)|\(previousTitle ?? "")|\(previousText)|\(showsContinuation)|\(continuationTitle ?? "")|\(continuationText)".hashValue : 0
         let displaysTitle = titleMode != 2 || isVolume
         let titlePrefix = displaysTitle && !title.isEmpty ? title + "\n" : ""
-        let styleKey = "\(chapterRevision)|\(contentKey)|\(usesTwoPages)|\(title)|\(isVolume)|\(fontSize)|\(fontPath)|\(letterSpacing)|\(lineSpacing)|\(paragraphSpacing)|\(paragraphIndent)|\(paddingLeft)|\(paddingRight)|\(paddingTop)|\(paddingBottom)|\(headerInset)|\(footerInset)|\(fontWeight)|\(titleMode)|\(titleSize)|\(titleTopSpacing)|\(titleBottomSpacing)|\(underlineMode)|\(isSelectable)|\(fullJustify)|\(effectivePageAnimation)|\(foregroundColor.hash)"
-        if context.coordinator.styleKey != styleKey || context.coordinator.adjacentContentKey != adjacentContentKey {
+        let typography = ReaderTypography(configuration: self)
+        let layoutView = view as? ReaderLayoutTextView
+        layoutView?.setBodyGrid(insets: .init(
+            top: CGFloat(paddingTop + headerInset), left: CGFloat(paddingLeft),
+            bottom: CGFloat(paddingBottom + footerInset), right: CGFloat(paddingRight)
+        ), cell: typography.cell)
+        let styleKey = "\(chapterRevision)|\(contentKey)|\(usesTwoPages)|\(title)|\(isVolume)|\(fontSize)|\(fontPath)|\(letterSpacing)|\(lineSpacing)|\(paragraphSpacing)|\(paragraphIndent)|\(paddingLeft)|\(paddingRight)|\(paddingTop)|\(paddingBottom)|\(headerInset)|\(footerInset)|\(fontWeight)|\(titleMode)|\(titleSize)|\(titleTopSpacing)|\(titleBottomSpacing)|\(underlineMode)|\(isSelectable)|\(fullJustify)|\(effectivePageAnimation)|\(layoutView?.pageGeometry.width ?? 0)"
+        let contentChanged = context.coordinator.styleKey != styleKey || context.coordinator.adjacentContentKey != adjacentContentKey
+        let layoutStyle = scrollTypographyKey + "|\(effectivePageAnimation)|\(headerInset)|\(footerInset)|\(usesTwoPages)|\(foregroundColor.hash)|\(pageBackgroundColor?.hash ?? 0)|\(pageBackgroundImage?.hash ?? 0)|\(pageBackgroundFrame)"
+        if context.coordinator.preparedStyle != layoutStyle {
+            context.coordinator.preparedStyle = layoutStyle
+            context.coordinator.preparedChapters.removeAll()
+        }
+        if !contentChanged {
+            layoutView?.spreadStartCharacter = context.coordinator.renderedPrefixLength
+                + min(max(spreadStartPosition, 0), text.utf16.count)
+        }
+        if contentChanged {
             if context.coordinator.shouldDeferRender(in: view) {
                 context.coordinator.needsDeferredRender = true
                 return
             }
             let primaryContentChanged = context.coordinator.primaryContentKey != primaryContentKey
+            context.coordinator.preparedTurnImage = nil
             if primaryContentChanged, effectivePageAnimation != 3,
                let oldIndex = context.coordinator.displayedChapterIndex, oldIndex != chapterIndex {
                 context.coordinator.preparePageTurn(chapterIndex > oldIndex ? 1 : -1, in: view)
@@ -190,9 +243,11 @@ struct ReaderTextView: UIViewRepresentable {
             context.coordinator.primaryContentKey = primaryContentKey
             context.coordinator.adjacentContentKey = adjacentContentKey
             context.coordinator.styleKey = styleKey
-            let typography = ReaderTypography(configuration: self)
-            let bodyAttributes = typography.bodyAttributes
-            let rendered = NSMutableAttributedString(string: "")
+            let prepared = context.coordinator.preparedChapters[chapterIndex].flatMap { chapter in
+                chapter.title == title && chapter.text == text && chapter.geometry == layoutView?.pageGeometry
+                    && !isVolume && !showsPrevious && !showsContinuation ? chapter : nil
+            }
+            var rendered = NSMutableAttributedString(string: "")
             context.coordinator.previousBodyStart = nil
             context.coordinator.previousBodyEnd = nil
             context.coordinator.continuationSectionStart = nil
@@ -201,43 +256,45 @@ struct ReaderTextView: UIViewRepresentable {
                 let previousHeading = displaysTitle ? (previousTitle ?? "") + "\n" : ""
                 rendered.append(typography.heading(previousHeading))
                 context.coordinator.previousBodyStart = rendered.length
-                rendered.append(NSAttributedString(
-                    string: previousText.isEmpty ? String(repeating: "\n", count: 80) : previousText,
-                    attributes: bodyAttributes
-                ))
+                rendered.append(typography.body(previousText.isEmpty ? String(repeating: "\n", count: 80) : previousText))
                 context.coordinator.previousBodyEnd = rendered.length
-                rendered.append(NSAttributedString(string: "\n\n", attributes: bodyAttributes))
+                rendered.append(typography.body("\n\n"))
             }
             context.coordinator.currentSectionStart = rendered.length
             if !titlePrefix.isEmpty {
                 rendered.append(typography.heading(titlePrefix))
             }
             context.coordinator.renderedPrefixLength = rendered.length
-            rendered.append(NSAttributedString(string: text, attributes: bodyAttributes))
+            if let prepared { rendered = NSMutableAttributedString(attributedString: prepared.textLayout) }
+            else { rendered.append(typography.body(text)) }
             context.coordinator.currentBodyEnd = rendered.length
             if showsContinuation {
-                rendered.append(NSAttributedString(string: "\n\n", attributes: bodyAttributes))
+                rendered.append(typography.body("\n\n"))
                 context.coordinator.continuationSectionStart = rendered.length
                 let continuationHeading = displaysTitle ? (continuationTitle ?? "") + "\n" : ""
                 rendered.append(typography.heading(continuationHeading))
                 context.coordinator.continuationBodyStart = rendered.length
-                rendered.append(NSAttributedString(
-                    string: continuationText.isEmpty ? String(repeating: "\n", count: 80) : continuationText,
-                    attributes: bodyAttributes
-                ))
+                rendered.append(typography.body(continuationText.isEmpty ? String(repeating: "\n", count: 80) : continuationText))
             }
-            if let layoutView = view as? ReaderLayoutTextView {
-                layoutView.setBodyGrid(insets: .init(
-                    top: CGFloat(paddingTop + headerInset), left: CGFloat(paddingLeft),
-                    bottom: CGFloat(paddingBottom + footerInset), right: CGFloat(paddingRight)
-                ), cell: typography.cell)
+            if let layoutView {
+                let geometry = layoutView.pageGeometry
+                if let prepared {
+                    layoutView.preparedPages = (prepared.geometry, prepared.pages)
+                    if primaryContentChanged, speechRange == nil,
+                       requestedPosition == (prepared.previewsEnd ? Int.max : 0) {
+                        context.coordinator.preparedTurnImage = prepared.preview
+                    }
+                } else if fullJustify {
+                    ReaderTypography.fitLineEndPunctuation(in: rendered, width: geometry.width, padding: geometry.padding)
+                }
                 layoutView.spreadStartCharacter = context.coordinator.renderedPrefixLength
                     + min(max(spreadStartPosition, 0), text.utf16.count)
                 if showsFacingContinuation {
                     let heading = typography.heading(titleMode != 2 ? (continuationTitle ?? "") + "\n" : "")
                     let next = NSMutableAttributedString(attributedString: heading)
                     layoutView.continuationBodyStart = next.length
-                    next.append(NSAttributedString(string: continuationText, attributes: bodyAttributes))
+                    next.append(typography.body(continuationText))
+                    if fullJustify { ReaderTypography.fitLineEndPunctuation(in: next, width: geometry.width, padding: geometry.padding) }
                     layoutView.continuationText = next
                 } else {
                     layoutView.continuationText = nil
@@ -283,8 +340,34 @@ struct ReaderTextView: UIViewRepresentable {
             selectable.speechFollowingChapter = followingChapterIndex
             selectable.onSpeakParagraph = onSpeakParagraph
             selectable.updateSpeechControls()
+            selectable.updatePageDrawingColor(foregroundColor, force: contentChanged)
+            if totalPages > 0, selectable.paginates {
+                let geometry = selectable.pageGeometry
+                let chapters = adjacentPagedChapters.filter {
+                    $0.id > chapterIndex ? currentPage >= max(1, totalPages - 2) : currentPage <= 3
+                }
+                let coordinator = context.coordinator
+                let retained = Set(adjacentPagedChapters.map(\.id)).union([chapterIndex])
+                coordinator.preparedChapters = coordinator.preparedChapters.filter { retained.contains($0.key) }
+                if geometry.width > 0 {
+                    for chapter in chapters where !chapter.content.isEmpty {
+                        if let prepared = coordinator.preparedChapters[chapter.id],
+                           prepared.geometry == geometry, prepared.title == chapter.title, prepared.text == chapter.content { continue }
+                        let text = NSMutableAttributedString(attributedString: typography.heading(
+                            titleMode != 2 && !chapter.title.isEmpty ? chapter.title + "\n" : ""
+                        ))
+                        text.append(typography.body(chapter.content))
+                        if fullJustify { ReaderTypography.fitLineEndPunctuation(in: text, width: geometry.width, padding: geometry.padding) }
+                        let pages = geometry.paginate(text)
+                        let previewsEnd = chapter.id < chapterIndex
+                        let preview = usesTwoPages || !(0...2).contains(effectivePageAnimation) ? nil :
+                            preparedPageImage(text, pages: pages, atEnd: previewsEnd, matching: selectable)
+                        coordinator.preparedChapters[chapter.id] = (chapter.title, chapter.content, geometry, text, pages, preview, previewsEnd)
+                    }
+                }
+            }
         }
-        context.coordinator.updateLoadingFooter(in: view, visible: isLoadingNextChapter)
+        if isLoadingNextChapter { context.coordinator.cancelTransitions() }
         context.coordinator.updateAutoRead(
             isRunning: isAutoReading,
             isPaused: isAutoReadPaused,

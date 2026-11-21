@@ -10,6 +10,9 @@ extension ReaderTextView {
         var displayedChapterIndex: Int?
         var renderedPageAnimation: Int?
         var styleKey = ""
+        var preparedStyle = ""
+        var preparedChapters: [Int: (title: String, text: String, geometry: ReaderPageGeometry, textLayout: NSAttributedString, pages: [ReaderTextPage], preview: UIImage?, previewsEnd: Bool)] = [:]
+        var preparedTurnImage: UIImage?
         var renderedPrefixLength = 0
         var currentSectionStart = 0
         var currentBodyEnd = 0
@@ -54,8 +57,6 @@ extension ReaderTextView {
         private weak var previousSwipe: UISwipeGestureRecognizer?
         weak var readerTap: UITapGestureRecognizer?
         private var selectionGestures: Set<ObjectIdentifier> = []
-        private weak var loadingFooter: UIView?
-        private var didRequestLoadingCancellation = false
 
         init(parent: ReaderTextView) { self.parent = parent }
 
@@ -120,45 +121,6 @@ extension ReaderTextView {
             // Page boundaries follow complete text lines rather than a uniform screen stride.
             view.isPagingEnabled = false
             view.showsVerticalScrollIndicator = false
-        }
-
-        func updateLoadingFooter(in view: UITextView, visible: Bool) {
-            if !visible {
-                loadingFooter?.removeFromSuperview()
-                loadingFooter = nil
-                view.contentInset.bottom = 0
-                didRequestLoadingCancellation = false
-                return
-            }
-            let footer: UIView
-            if let loadingFooter {
-                footer = loadingFooter
-            } else {
-                let container = UIView()
-                container.isUserInteractionEnabled = false
-                let indicator = UIActivityIndicatorView(style: .medium)
-                indicator.color = parent.foregroundColor.withAlphaComponent(0.65)
-                indicator.startAnimating()
-                let label = UILabel()
-                label.text = "正在加载下一章…"
-                label.textColor = parent.foregroundColor.withAlphaComponent(0.65)
-                label.font = .systemFont(ofSize: 13)
-                let stack = UIStackView(arrangedSubviews: [indicator, label])
-                stack.axis = .horizontal
-                stack.spacing = 8
-                stack.alignment = .center
-                stack.translatesAutoresizingMaskIntoConstraints = false
-                container.addSubview(stack)
-                NSLayoutConstraint.activate([
-                    stack.centerXAnchor.constraint(equalTo: container.centerXAnchor),
-                    stack.centerYAnchor.constraint(equalTo: container.centerYAnchor)
-                ])
-                view.addSubview(container)
-                loadingFooter = container
-                footer = container
-            }
-            view.contentInset.bottom = 64
-            footer.frame = CGRect(x: 0, y: view.contentSize.height, width: view.bounds.width, height: 52)
         }
 
         func shouldDeferRender(in view: UITextView) -> Bool {
@@ -300,7 +262,10 @@ extension ReaderTextView {
         private func scrollLimits(for view: UITextView) -> (minimum: CGFloat, maximum: CGFloat) {
             if usesPagination {
                 let pages = pageLayout(in: view)
-                return ((view as? ReaderLayoutTextView)?.firstSpreadOffset ?? 0, pages.last?.offset ?? 0)
+                let first = pages.first?.offset ?? 0
+                let minimum = parent.previousSpreadChapter == nil ? first
+                    : (view as? ReaderLayoutTextView)?.firstSpreadOffset ?? first
+                return (minimum, pages.last?.offset ?? 0)
             }
             let minimum = -view.adjustedContentInset.top
             let maximum = max(
@@ -375,18 +340,6 @@ extension ReaderTextView {
             if let paged = view as? ReaderLayoutTextView {
                 guard !paged.isUpdatingPagination, !paged.isUpdatingLayout else { return }
                 paged.updatePageMask()
-            }
-            if parent.isLoadingNextChapter, !didRequestLoadingCancellation {
-                let textBottom = max(
-                    view.contentSize.height - view.bounds.height
-                        + view.adjustedContentInset.bottom - view.contentInset.bottom,
-                    -view.adjustedContentInset.top
-                )
-                if view.contentOffset.y < textBottom - 44 {
-                    didRequestLoadingCancellation = true
-                    pageTransition.cancel()
-                    DispatchQueue.main.async { [weak self] in self?.parent.onCancelNextLoading() }
-                }
             }
             if isUserDragging {
                 let delta = scrollView.contentOffset.y - lastDragOffsetY
@@ -626,8 +579,9 @@ extension ReaderTextView {
             turnPage(gesture.direction == .left ? 1 : -1)
         }
 
-        private func turnPage(_ direction: Int) {
+        func turnPage(_ direction: Int) {
             guard !hasPendingScroll, !pageTransition.state.isBusy, let view = textView else { return }
+            if direction < 0 && parent.isLoadingNextChapter { parent.onCancelNextLoading() }
             parent.onManualNavigation?()
             if isAutoReading { resetAutoReadForPageChange() }
             let (minimum, maximum) = scrollLimits(for: view)
@@ -676,9 +630,12 @@ extension ReaderTextView {
         }
 
         private func animatePageTurn(in view: UITextView) {
-            pageTransition.finish(contentKey: primaryContentKey, offset: view.contentOffset.y, style: parent.isEInkMode ? 4 : parent.pageAnimation) {
-                pageImage(in: view)
+            let prepared = preparedTurnImage
+            pageTransition.finish(contentKey: primaryContentKey, offset: view.contentOffset.y,
+                                  style: parent.isEInkMode ? 4 : parent.pageAnimation, prepared: prepared != nil) {
+                prepared.map { UIImageView(image: $0) } ?? pageImage(in: view)
             }
+            if pageTransition.state != .idle { preparedTurnImage = nil }
         }
 
         private func resetAutoPage() {

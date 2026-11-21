@@ -3,17 +3,22 @@ import UIKit
 
 extension ReaderView {
     var isAppDark: Bool {
-        ReaderStylePreset.isAppDark(themeMode: themeMode, colorScheme: appColorScheme)
+        resolvedStyle.isDark
     }
 
     var resolvedStyle: ReaderStylePreset {
-        ReaderStylePreset.resolve(theme, themeMode: themeMode, colorScheme: appColorScheme)
+        guard themeMode != "3", night.mode != .manual else {
+            return ReaderStylePreset.resolve(theme, themeMode: themeMode, colorScheme: appColorScheme)
+        }
+        let dark = night.mode == .system ? UIScreen.main.traitCollection.userInterfaceStyle == .dark
+            : ReaderNightMode.isNight(at: night.clock, start: night.start, end: night.end)
+        return ReaderStylePreset.resolve(dark ? night.lastDark : night.lastLight, themeMode: dark ? "2" : "1", colorScheme: appColorScheme)
     }
 
 
     var readerCanvas: some View {
         ZStack {
-            backgroundColor.ignoresSafeArea(.container)
+            backgroundColor.ignoresSafeArea(.container).animation(.easeInOut(duration: 0.25), value: resolvedStyle.id)
             if let tile = activePaperTile { Image(uiImage: tile).resizable(resizingMode: .tile).ignoresSafeArea().accessibilityHidden(true) }
             if let image = activeBackgroundImage {
                 GeometryReader { geometry in
@@ -35,23 +40,8 @@ extension ReaderView {
     }
 
     @ViewBuilder var readerContent: some View {
-        if pageAnimation != 3,
-           (model.isLoading && model.content.isEmpty) || (model.content.isEmpty && !model.hasLoadedCurrentChapter) {
-            VStack(spacing: 14) {
-                ProgressView()
-                    .controlSize(.regular)
-                Text("正在打开本章")
-                    .font(.subheadline.weight(.medium))
-                Text(model.title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(foregroundColor)
-            .contentShape(Rectangle())
-            .onTapGesture { showsReaderMenu.toggle() }
-            .transition(.opacity)
+        if pageAnimation != 3, model.content.isEmpty && !model.hasLoadedCurrentChapter {
+            chapterLoadingView(model.title)
         } else {
             GeometryReader { geometry in
                 let twoPages = readerUsesFacingPages(in: geometry.size)
@@ -61,10 +51,10 @@ extension ReaderView {
                             .overlay { marginGuides(group: "页眉", top: headerPaddingTop, bottom: headerPaddingBottom, left: headerPaddingLeft, right: headerPaddingRight) }
                     }
                     Group {
-                        if pageAnimation != 3, model.content.isEmpty && model.hasLoadedCurrentChapter {
+                        if pageAnimation != 3, model.hasLoadedCurrentChapter, chapterFailure != nil || model.content.isEmpty {
                             emptyChapterView
                         } else {
-                            readerSurface(twoPages: twoPages)
+                            readerSurface(twoPages: twoPages).modifier(ReaderPinch(reader: self))
                         }
                     }
                         .overlay {
@@ -85,8 +75,43 @@ extension ReaderView {
                 .frame(maxWidth: twoPages ? .infinity : readingColumnMaxWidth)
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .bottom) { sourceRecoveryErrorOverlay }
+                .opacity(pageAnimation != 3 && pendingChapter != nil ? 0 : 1)
+                .overlay {
+                    if pageAnimation != 3, let pendingChapter {
+                        chapterLoadingView(pendingChapter.direction < 0 ? model.previousTitle : model.continuationTitle)
+                    }
+                }
             }
         }
+    }
+
+    func chapterLoadingView(_ title: String, error: String? = nil) -> some View {
+        VStack(spacing: 16) {
+            Text(title).font(.system(size: 20, weight: .semibold)).lineLimit(1)
+            if let error {
+                Text(error).font(.system(size: 15)).foregroundStyle(.secondary)
+                    .lineLimit(2).multilineTextAlignment(.center)
+                HStack(spacing: 12) {
+                    quickCapsule("重试", width: 112, action: retryReaderChapter)
+                        .accessibilityIdentifier("reader.retryChapter")
+                    if model.canEditContent {
+                        quickCapsule("换源", width: 112, action: openSourceSwitch)
+                            .accessibilityIdentifier("reader.failureChangeSource")
+                    }
+                }
+                .padding(.top, 4)
+            } else {
+                ProgressView().tint(.secondary)
+            }
+        }
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(foregroundColor)
+        .environment(\.colorScheme, resolvedStyle.isDark ? .dark : .light)
+        .contentShape(Rectangle())
+        .onTapGesture { showsReaderMenu.toggle() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(error == nil ? "reader.chapterLoading" : "reader.chapterFailure")
     }
 
     @ViewBuilder func readerSurface(twoPages: Bool) -> some View {
@@ -120,6 +145,16 @@ extension ReaderView {
         } else {
             readerTextConfiguration(twoPages: twoPages)
         }
+    }
+
+    private var adjacentPagedChapters: [ReaderScrollChapter] {
+        guard pageAnimation != 3 else { return [] }
+        return [
+            model.previousReadableIndex.map { ReaderScrollChapter(id: $0, title: model.previousTitle,
+                content: model.previousContent, error: nil) },
+            model.nextReadableIndex.map { ReaderScrollChapter(id: $0, title: model.continuationTitle,
+                content: model.continuationContent, error: model.continuationChapterError) }
+        ].compactMap { $0 }
     }
 
     func readerTextConfiguration(twoPages: Bool = false) -> ReaderTextView {
@@ -156,7 +191,7 @@ extension ReaderView {
             pageAnimation: pageAnimation,
             isEInkMode: themeMode == "3",
             clickActions: clickActions,
-            backgroundColor: activeBackgroundImage == nil && activePaperTile == nil ? resolvedStyle.background : .clear,
+            backgroundColor: .clear,
             foregroundColor: readerTextColor,
             requestedPosition: pageAnimation == 3 ? readerPosition : model.requestedPosition,
             jumpPosition: readerJumpPosition,
@@ -165,8 +200,8 @@ extension ReaderView {
             chapterRevision: model.chapterLoadGeneration,
             chapterIndex: model.currentIndex,
             usesTwoPages: twoPages,
-            spreadStartPosition: model.requestedPosition == Int.max
-                ? (spreadStarts[model.currentIndex] ?? 0) : min(model.requestedPosition, model.content.utf16.count),
+            spreadStartPosition: spreadStarts[model.currentIndex]
+                ?? (model.requestedPosition == Int.max ? 0 : min(model.requestedPosition, model.content.utf16.count)),
             previousSpreadChapter: previousSpreads[model.currentIndex],
             pageBackgroundColor: activePaperTile.map(UIColor.init(patternImage:)) ?? resolvedStyle.background,
             pageBackgroundImage: activeBackgroundImage,
@@ -263,7 +298,7 @@ extension ReaderView {
             speechIsPaused: speech.isPaused,
             onSpeakParagraph: paragraphSpeechAction,
             followingChapterIndex: model.nextReadableIndex,
-            tapX1: tapX1, tapX2: tapX2, tapY1: tapY1, tapY2: tapY2, scrollsToTop: scrollsToTop
+            tapX1: tapX1, tapX2: tapX2, tapY1: tapY1, tapY2: tapY2, scrollsToTop: scrollsToTop, inputActions: inputActions, adjacentPagedChapters: adjacentPagedChapters
         )
     }
 
@@ -377,29 +412,15 @@ extension ReaderView {
                     .accessibilityLabel("字体，" + (fontPath.isEmpty ? "系统默认" : URL(fileURLWithPath: fontPath).lastPathComponent))
                 }
             }
-            quickRow("颜色") {
-                HStack(spacing: 0) {
-                    ForEach(ReaderStylePreset.themes) { preset in
-                        let selected = resolvedStyle.id == preset.id
-                        Button { selectReaderTheme(preset) } label: {
-                            Circle().fill(Color(uiColor: preset.background))
-                                .frame(width: 36, height: 36)
-                                .overlay {
-                                    if selected {
-                                        Circle().strokeBorder(Color(uiColor: .systemBlue), lineWidth: 2)
-                                            .padding(-2)
-                                    } else {
-                                        Circle().strokeBorder(.primary.opacity(0.16), lineWidth: 1)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(preset.name)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
+            quickRow("颜色", titleWidth: 34, spacing: 6) {
+                GeometryReader { geometry in
+                    if geometry.size.width < 8 * 36 {
+                        ScrollView(.horizontal, showsIndicators: false) { quickColors.frame(width: 8 * 40) }
+                    } else {
+                        quickColors
                     }
                 }
+                .frame(height: 36)
             }
             quickRow("背景") {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -446,23 +467,51 @@ extension ReaderView {
         .accessibilityAction(.escape) { closeReaderSettings() }
     }
 
-    private func quickRow<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 12) {
+    private var quickColors: some View {
+        HStack(spacing: 0) {
+            ForEach(ReaderStylePreset.themes) { preset in
+                let selected = resolvedStyle.id == preset.id
+                Button { selectReaderTheme(preset) } label: {
+                    Circle().fill(Color(uiColor: preset.background))
+                        .frame(width: 36, height: 36)
+                        .overlay {
+                            if selected {
+                                Circle().strokeBorder(Color(uiColor: .systemBlue), lineWidth: 2)
+                                    .padding(-2)
+                            } else {
+                                Circle().strokeBorder(.primary.opacity(0.16), lineWidth: 1)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(preset.name)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+            nightModeMenu
+        }
+    }
+
+    private func quickRow<Content: View>(_ title: String, titleWidth: CGFloat = 44, spacing: CGFloat = 12,
+                                        @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: spacing) {
             Text(title).font(.system(size: 15)).foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .leading).accessibilityHidden(true)
+                .frame(width: titleWidth, alignment: .leading).accessibilityHidden(true)
             content()
         }
     }
 
-    private func quickCapsule(_ title: String, arrow: Bool = false, action: @escaping () -> Void) -> some View {
+    func quickCapsule(_ title: String, arrow: Bool = false, width: CGFloat? = nil,
+                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Text(title).lineLimit(1)
                 if arrow { Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)) }
             }
-            .font(.system(size: 14))
+            .font(.system(size: width == nil ? 14 : 15))
             .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, minHeight: 40)
+            .frame(minWidth: width, maxWidth: width ?? .infinity, minHeight: 40)
             .background(.primary.opacity(0.08), in: Capsule())
         }
         .buttonStyle(.plain)
@@ -549,10 +598,16 @@ extension ReaderView {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    func selectReaderTheme(_ preset: ReaderStylePreset) {
+    func selectReaderTheme(_ preset: ReaderStylePreset, resetsPaper: Bool = true) {
+        if preset.isDark { night.lastDark = preset.id } else { night.lastLight = preset.id }
+        if night.mode != .manual {
+            night.mode = .manual
+            Toast.show("已切换为手动", kind: .information)
+            DiagnosticLog.shared.record(.info, category: "reader", message: "已切换为手动")
+        }
         theme = preset.id
         themeMode = preset.isDark ? "2" : "1"
-        readerPaper = .none
+        if resetsPaper { readerPaper = .none }
     }
 
     private func setFollowsSystemBrightness(_ enabled: Bool) {

@@ -5,6 +5,19 @@ import LegadoCore
 
 @MainActor
 struct ReaderRegressionTests {
+    @Test func fullWidthPunctuationSqueezesClosingMarks() {
+        #expect(ReaderTextRules.spacing(after: "？", before: "”", previous: "吧", kern: 5, em: 26) == -8)
+        #expect(ReaderTextRules.spacing(after: "”", before: "答", previous: "？", kern: 5, em: 25) == 5)
+        #expect(ReaderTextRules.spacing(after: "，", before: "答", previous: "话", kern: 5, em: 26) == 5)
+    }
+
+    @Test func paragraphOpeningAndWesternWordSpacingKeepTheirShape() {
+        #expect(ReaderTextRules.spacing(after: "“", before: "（", previous: "\n", kern: 5, em: 26) == 5)
+        #expect(ReaderTextRules.spacing(after: "９", before: "５", previous: "第", kern: 5, em: 26) == 0)
+        #expect(ReaderTextRules.spacing(after: "S", before: "w", previous: "用", kern: 5, em: 26) == 0)
+        #expect(ReaderTextRules.displayText("前...言\n.......\n后记") == "前...言\n·······\n后记")
+    }
+
     @Test func speechTimerUsesDeadlineAndFreezesWhilePaused() {
         let start = Date(timeIntervalSince1970: 0)
         var timer = ReaderSpeechTimer(.minutes(10), now: start, running: true)

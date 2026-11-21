@@ -581,7 +581,53 @@ private struct BookmarkReaderDestination: View {
 }
 
 private struct ReadingPreferencesView: View {
+    @AppStorage("readerNightMode") private var nightMode = ReaderNightMode.manual
+    @AppStorage("readerRestMinutes") private var restMinutes = 0
+    @AppStorage("readerNightStart") private var nightStart = 22 * 60
+    @AppStorage("readerNightEnd") private var nightEnd = 7 * 60
+
     var body: some View {
-        ReaderView(stylePreview: true)
+        List {
+            Section {
+                NavigationLink("阅读样式") { ReaderView(stylePreview: true) }
+            }
+            Section {
+                Picker("切换方式", selection: $nightMode) {
+                    ForEach(ReaderNightMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.menu)
+                if nightMode == .scheduled {
+                    DatePicker("开始", selection: time($nightStart), displayedComponents: .hourAndMinute).datePickerStyle(.compact)
+                    DatePicker("结束", selection: time($nightEnd), displayedComponents: .hourAndMinute).datePickerStyle(.compact)
+                }
+            } header: {
+                Text("夜间模式")
+            } footer: {
+                Text("定时切换使用最近一次选择的亮色与暗色主题。")
+            }
+            Section {
+                Picker("提醒间隔", selection: $restMinutes) {
+                    Text("关").tag(0)
+                    ForEach([30, 60, 90, 120], id: \.self) { Text("\($0) 分钟").tag($0) }
+                }
+                .pickerStyle(.menu)
+            } header: {
+                Text("休息提醒")
+            } footer: {
+                Text("只统计正在阅读或朗读的时间。")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("阅读设置")
+    }
+
+    private func time(_ minutes: Binding<Int>) -> Binding<Date> {
+        Binding {
+            Calendar.current.date(bySettingHour: minutes.wrappedValue / 60, minute: minutes.wrappedValue % 60,
+                                  second: 0, of: Date()) ?? Date()
+        } set: { date in
+            let components = Calendar.current.dateComponents([.hour, .minute], from: date)
+            minutes.wrappedValue = (components.hour ?? 0) * 60 + (components.minute ?? 0)
+        }
     }
 }
