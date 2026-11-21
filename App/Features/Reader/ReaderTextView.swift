@@ -80,16 +80,21 @@ struct ReaderTextView: UIViewRepresentable {
     var adjacentPagedChapters: [ReaderScrollChapter] = []
 
     private func preparedPageImage(_ text: NSAttributedString, pages: [ReaderTextPage], atEnd: Bool,
-                                   matching live: ReaderLayoutTextView) -> UIImage? {
+                                   matching live: ReaderLayoutTextView, previewView: ReaderLayoutTextView? = nil) -> UIImage? {
         guard let page = atEnd ? pages.last : pages.first else { return nil }
         let geometry = live.pageGeometry
         let storage = NSTextStorage(attributedString: text)
-        let manager = NSLayoutManager()
-        let container = ReaderLineContainer(size: CGSize(width: geometry.width, height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = geometry.padding
-        storage.addLayoutManager(manager)
-        manager.addTextContainer(container)
-        manager.ensureLayout(for: container)
+        let manager: NSLayoutManager
+        if let previewView {
+            manager = previewView.layoutManager
+        } else {
+            manager = NSLayoutManager()
+            let container = ReaderLineContainer(size: CGSize(width: geometry.width, height: .greatestFiniteMagnitude))
+            container.lineFragmentPadding = geometry.padding
+            storage.addLayoutManager(manager)
+            manager.addTextContainer(container)
+            manager.ensureLayout(for: container)
+        }
         let bounds = live.convert(live.bounds, to: nil)
         let backgroundFrame = pageBackgroundFrame.isEmpty ? .zero
             : pageBackgroundFrame.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
@@ -351,17 +356,33 @@ struct ReaderTextView: UIViewRepresentable {
                 coordinator.preparedChapters = coordinator.preparedChapters.filter { retained.contains($0.key) }
                 if geometry.width > 0 {
                     for chapter in chapters where !chapter.content.isEmpty {
+                        let previewsEnd = chapter.id < chapterIndex
                         if let prepared = coordinator.preparedChapters[chapter.id],
+                           (!previewsEnd || prepared.previewsEnd),
                            prepared.geometry == geometry, prepared.title == chapter.title, prepared.text == chapter.content { continue }
                         let text = NSMutableAttributedString(attributedString: typography.heading(
                             titleMode != 2 && !chapter.title.isEmpty ? chapter.title + "\n" : ""
                         ))
                         text.append(typography.body(chapter.content))
                         if fullJustify { ReaderTypography.fitLineEndPunctuation(in: text, width: geometry.width, padding: geometry.padding) }
-                        let pages = geometry.paginate(text)
-                        let previewsEnd = chapter.id < chapterIndex
+                        var previewView: ReaderLayoutTextView?
+                        if previewsEnd, !usesTwoPages, (0...2).contains(effectivePageAnimation) {
+                            // UITextView configures TextKit differently from a standalone layout manager.
+                            let offline = ReaderLayoutTextView()
+                            offline.frame = CGRect(origin: .zero, size: selectable.bounds.size)
+                            offline.isEditable = false
+                            offline.isSelectable = selectable.isSelectable
+                            offline.paginates = true
+                            offline.textContainerInset = selectable.textContainerInset
+                            offline.textContainer.lineFragmentPadding = geometry.padding
+                            offline.textContainer.size.width = geometry.width
+                            offline.attributedText = text
+                            offline.updatePagination()
+                            previewView = offline
+                        }
+                        let pages = previewView?.pages ?? geometry.paginate(text)
                         let preview = usesTwoPages || !(0...2).contains(effectivePageAnimation) ? nil :
-                            preparedPageImage(text, pages: pages, atEnd: previewsEnd, matching: selectable)
+                            preparedPageImage(text, pages: pages, atEnd: previewsEnd, matching: selectable, previewView: previewView)
                         coordinator.preparedChapters[chapter.id] = (chapter.title, chapter.content, geometry, text, pages, preview, previewsEnd)
                     }
                 }
