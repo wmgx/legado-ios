@@ -344,11 +344,12 @@ struct ReaderScrollView: UIViewRepresentable {
             let firstRange = block.secondGlyphRange.map { NSRange(location: block.glyphRange.location, length: $0.location - block.glyphRange.location) } ?? block.glyphRange
             let safeGlyph = min(max(glyph, firstRange.location), max(NSMaxRange(firstRange) - 1, 0))
             let character = chapter.manager.characterIndexForGlyph(at: safeGlyph)
-            let lineY = chapter.manager.lineFragmentRect(forGlyphAt: safeGlyph, effectiveRange: nil).minY
+            let inHeading = character < chapter.bodyStart
+            let lineY = inHeading ? 0 : chapter.manager.lineFragmentRect(forGlyphAt: safeGlyph, effectiveRange: nil).minY
             return Anchor(
                 chapter: chapter.chapter.id,
                 position: min(max(character - chapter.bodyStart, 0), chapter.chapter.content.utf16.count),
-                inHeading: character < chapter.bodyStart,
+                inHeading: inHeading,
                 screenY: layout.frames[row].minY + lineY - block.top - view.contentOffset.y
             )
         }
@@ -581,7 +582,7 @@ final class ReaderScrollChapterLayout {
         container.lineFragmentPadding = 0
         let attributed = NSMutableAttributedString(string: "")
         if configuration.titleMode != 2, !chapter.title.isEmpty {
-            attributed.append(NSAttributedString(string: chapter.title + "\n", attributes: typography.headingAttributes))
+            attributed.append(typography.heading(chapter.title + "\n"))
         }
         bodyStart = attributed.length
         let body = chapter.error.map { "本章加载失败\n\n\($0)\n\n轻点打开阅读菜单。\n" } ?? (chapter.content.isEmpty ? "本章暂无正文\n" : chapter.content)
@@ -724,7 +725,8 @@ private final class ReaderScrollCanvas: UIView {
 struct ReaderTypography {
     let cell: CGFloat
     let bodyAttributes: [NSAttributedString.Key: Any]
-    let headingAttributes: [NSAttributedString.Key: Any]
+    private let headingAttributes: [NSAttributedString.Key: Any]
+    private let headingTopSpacing: CGFloat
 
     static func gridAlignedWidth(available: CGFloat, cell: CGFloat) -> (width: CGFloat, inset: CGFloat) {
         let tolerance = min(4, 0.2 * cell)
@@ -761,9 +763,21 @@ struct ReaderTypography {
             ?? UIFont.systemFont(ofSize: CGFloat(max(5, c.fontSize + c.titleSize)), weight: weight)
         let heading = NSMutableParagraphStyle()
         heading.alignment = c.titleMode == 1 ? .center : .left
-        heading.paragraphSpacingBefore = CGFloat(c.titleTopSpacing)
+        headingTopSpacing = CGFloat(c.titleTopSpacing)
         heading.paragraphSpacing = CGFloat(c.titleBottomSpacing)
         headingAttributes = [.font: headingFont, .foregroundColor: c.foregroundColor, .paragraphStyle: heading]
+    }
+
+    func heading(_ text: String) -> NSAttributedString {
+        let title = NSAttributedString(string: text, attributes: headingAttributes)
+        guard !text.isEmpty, headingTopSpacing > 0 else { return title }
+        // TextKit ignores spacing before the first paragraph in a chapter.
+        let spacing = NSMutableParagraphStyle()
+        spacing.minimumLineHeight = headingTopSpacing
+        spacing.maximumLineHeight = headingTopSpacing
+        let result = NSMutableAttributedString(string: "\n", attributes: [.paragraphStyle: spacing])
+        result.append(title)
+        return result
     }
 }
 

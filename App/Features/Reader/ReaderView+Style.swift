@@ -257,6 +257,8 @@ extension ReaderView {
             }
         }
         Section("页眉页脚") {
+            readerTipPreview
+                .listRowInsets(.init(top: 12, leading: 16, bottom: 12, trailing: 16))
             DisclosureGroup("页眉") {
                 Picker("页眉显示", selection: $headerMode) {
                     Text("状态栏显示时隐藏").tag(0)
@@ -290,6 +292,75 @@ extension ReaderView {
                     valueSlider("下边距", value: $footerPaddingBottom, range: 0...100, marginID: "页脚下边距", format: { "\(Int($0))" })
                 }
             }
+        }
+    }
+
+    var readerTipPreview: some View {
+        let header = [tipHeaderLeft, tipHeaderMiddle, tipHeaderRight]
+        let footer = [tipFooterLeft, tipFooterMiddle, tipFooterRight]
+        let shape = RoundedRectangle(cornerRadius: 12)
+        return TimelineView(.periodic(from: .now, by: 30)) { context in
+            GeometryReader { geometry in
+                let scale = geometry.size.width / max(UIScreen.main.bounds.width, 1)
+                let bodyWidth = max(geometry.size.width - (paddingLeft + paddingRight) * scale, 0)
+                let lineCount = 5
+                let lineHeight: CGFloat = 6
+                let lineSpacing: CGFloat = 14
+                let bodyHeight = CGFloat(lineCount) * lineHeight + CGFloat(lineCount - 1) * lineSpacing
+                let headerHeight = ceil(UIFont.systemFont(ofSize: headerVisible ? 12 : 11).lineHeight)
+                let footerHeight = ceil(UIFont.systemFont(ofSize: footerVisible ? 12 : 11).lineHeight)
+                let verticalSpace = max(0, geometry.size.height - bodyHeight - headerHeight - footerHeight)
+                let verticalPadding = (headerVisible ? headerPaddingTop + headerPaddingBottom : 0)
+                    + (footerVisible ? footerPaddingTop + footerPaddingBottom : 0)
+                let verticalScale = verticalPadding > 0 ? min(scale, verticalSpace / verticalPadding) : scale
+                VStack(spacing: 0) {
+                    readerTipPreviewRow(header, date: context.date, isHeader: true, scale: scale, verticalScale: verticalScale)
+                    Spacer(minLength: 0)
+                    VStack(alignment: .leading, spacing: lineSpacing) {
+                        ForEach(0..<lineCount) { line in
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(foregroundColor.opacity(0.12))
+                                .frame(width: bodyWidth * (line == lineCount - 1 ? 0.6 : 1), height: lineHeight)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, paddingLeft * scale)
+                    Spacer(minLength: 0)
+                    readerTipPreviewRow(footer, date: context.date, isHeader: false, scale: scale, verticalScale: verticalScale)
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("页眉页脚预览")
+            .accessibilityValue([
+                headerVisible ? header.map { readerTipText($0, date: context.date) }.filter { !$0.isEmpty }.joined(separator: "，") : "页眉已隐藏",
+                footerVisible ? footer.map { readerTipText($0, date: context.date) }.filter { !$0.isEmpty }.joined(separator: "，") : "页脚已隐藏"
+            ].filter { !$0.isEmpty }.joined(separator: "；"))
+        }
+        .frame(height: 168)
+        .background(backgroundColor, in: shape)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(foregroundColor.opacity(0.12), lineWidth: 0.5) }
+        .transaction { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
+    }
+
+    @ViewBuilder
+    func readerTipPreviewRow(
+        _ values: [Int], date: Date, isHeader: Bool, scale: CGFloat, verticalScale: CGFloat
+    ) -> some View {
+        if isHeader ? headerVisible : footerVisible {
+            readerTipRow(values, date: date, showDivider: isHeader ? showHeaderLine : showFooterLine,
+                         isHeader: isHeader, previewScale: scale)
+                .padding(.top, (isHeader ? headerPaddingTop : footerPaddingTop) * verticalScale)
+                .padding(.bottom, (isHeader ? headerPaddingBottom : footerPaddingBottom) * verticalScale)
+        } else {
+            Text(isHeader ? "页眉已隐藏" : "页脚已隐藏")
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity)
         }
     }
 
@@ -455,10 +526,12 @@ extension ReaderView {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .overlay(alignment: .top) {
-                    Text("\(activeSlider.id) \(Int(activeSlider.displayValue)) pt")
-                        .font(.caption.weight(.semibold))
-                        .padding(6)
-                        .background(.regularMaterial, in: Capsule())
+                    if group == "正文" {
+                        Text("\(activeSlider.id) \(Int(activeSlider.displayValue)) pt")
+                            .font(.caption.weight(.semibold))
+                            .padding(6)
+                            .background(.regularMaterial, in: Capsule())
+                    }
                 }
             }
             .allowsHitTesting(false)
@@ -476,9 +549,9 @@ extension ReaderView {
     }
 
     static let readerTipChoices: [(Int, String)] = [
-        (0, "无"), (7, "书名"), (1, "标题"), (2, "时间"), (3, "电量"),
-        (10, "电量%"), (4, "页数"), (5, "进度(%)"), (11, "进度(xx/yyy)"),
-        (6, "页数及进度"), (8, "时间及电量"), (9, "时间及电量%")
+        (0, "不显示"), (7, "书名"), (1, "章节名"), (2, "时间"), (3, "电量图标"),
+        (10, "电量百分比"), (4, "页码"), (5, "全书进度 %"), (11, "章节序号（如 12/345）"),
+        (6, "页码与进度"), (8, "时间与电量"), (9, "时间与电量百分比")
     ]
 
     func tipPicker(_ title: String, selection: Binding<Int>) -> some View {

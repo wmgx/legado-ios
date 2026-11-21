@@ -254,18 +254,20 @@ struct ReadingPreviewSlider: View {
 
 struct ReadingSliderPreviewLayer: ViewModifier {
     let preview: ReadingSliderPreview?
+    var bottomClearance: CGFloat = 0
 
     func body(content: Content) -> some View {
         content.overlayPreferenceValue(ReadingSliderAnchorKey.self) { anchors in
             GeometryReader { geometry in
                 if let preview, let anchor = anchors[preview.id] {
                     let rect = geometry[anchor]
+                    let lastCenter = geometry.size.height - bottomClearance - rect.height / 2 - 10
                     ReadingSliderRow(preview: preview)
                         .background {
                             RoundedRectangle(cornerRadius: 12).fill(Color(uiColor: .secondarySystemGroupedBackground)).padding(-10)
                         }
                         .frame(width: rect.width, height: rect.height)
-                        .position(x: rect.midX, y: rect.midY)
+                        .position(x: rect.midX, y: bottomClearance > 0 ? min(rect.midY, lastCenter) : rect.midY)
                         .accessibilityHidden(true)
                 }
             }
@@ -278,6 +280,7 @@ struct ReadingPreviewPanel<Content: View>: View {
     @Binding var activeSlider: ReadingSliderPreview?
     var expanded = false
     var bottomAnchored = false
+    var sliderBottomClearance: CGFloat = 0
     let dismiss: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -304,7 +307,7 @@ struct ReadingPreviewPanel<Content: View>: View {
                     // slider before it delivers its end-of-drag callback.
                     .opacity(activeSlider == nil ? 1 : 0.02)
             }
-            .modifier(ReadingSliderPreviewLayer(preview: activeSlider))
+            .modifier(ReadingSliderPreviewLayer(preview: activeSlider, bottomClearance: sliderBottomClearance))
         }
     }
 }

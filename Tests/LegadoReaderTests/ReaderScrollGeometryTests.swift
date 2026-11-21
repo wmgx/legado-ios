@@ -214,6 +214,14 @@ final class ReaderBookmarkPersistenceTests: XCTestCase {
 
 @MainActor
 final class ReaderScrollGeometryTests: XCTestCase {
+    func testTitleTopSpacingMovesTheFirstHeading() {
+        let layout = ReaderScrollChapterLayout(chapter: chapter(0), configuration: configuration(), width: 390)
+        let titleStart = (layout.storage.string as NSString).range(of: layout.chapter.title).location
+        let titleGlyph = layout.manager.glyphIndexForCharacter(at: titleStart)
+        let titleY = layout.manager.lineFragmentRect(forGlyphAt: titleGlyph, effectiveRange: nil).minY
+        XCTAssertEqual(titleY, 16, accuracy: 0.5)
+    }
+
     func testBodyGridFitsExtraCellWithinMarginLimit() {
         let typography = ReaderTypography(configuration: configuration(fontSize: 23, letterSpacing: 0.1))
         let cell = typography.cell
@@ -700,10 +708,11 @@ final class ReaderScrollGeometryTests: XCTestCase {
         let typography = ReaderTypography(configuration: reader)
         view.attributedText = NSAttributedString(string: "上一章末页。", attributes: typography.bodyAttributes)
         let heading = "下一章\n"
-        let next = NSMutableAttributedString(string: heading, attributes: typography.headingAttributes)
+        let next = NSMutableAttributedString(attributedString: typography.heading(heading))
+        let bodyStart = next.length
         next.append(NSAttributedString(string: String(repeating: "接着阅读下一章，翻页之后不能重复右页已经展示过的内容。\n", count: 100),
                                        attributes: typography.bodyAttributes))
-        view.continuationBodyStart = heading.utf16.count
+        view.continuationBodyStart = bodyStart
         view.continuationText = next
         view.delegate = coordinator
         coordinator.installDisplayLink(for: view)
@@ -714,18 +723,18 @@ final class ReaderScrollGeometryTests: XCTestCase {
         XCTAssertEqual(right.text, next.string)
         let consumed = try XCTUnwrap(view.continuationPosition)
         XCTAssertGreaterThan(consumed, 0)
-        XCTAssertLessThan(consumed, next.length - heading.utf16.count)
+        XCTAssertLessThan(consumed, next.length - bodyStart)
         let swipe = UISwipeGestureRecognizer()
         swipe.direction = .left
         coordinator.perform(NSSelectorFromString("swiped:"), with: swipe)
         XCTAssertEqual(continuedAt, consumed)
 
-        view.spreadStartCharacter = heading.utf16.count + consumed
+        view.spreadStartCharacter = bodyStart + consumed
         view.attributedText = next
         view.continuationText = nil
         view.invalidatePagination()
         view.layoutIfNeeded()
-        coordinator.renderedPrefixLength = heading.utf16.count
+        coordinator.renderedPrefixLength = bodyStart
         coordinator.scroll(to: consumed, in: view)
         let restored = expectation(description: "Continued after the previewed next-chapter page")
         DispatchQueue.main.async { restored.fulfill() }

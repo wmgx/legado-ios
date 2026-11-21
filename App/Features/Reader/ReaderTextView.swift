@@ -197,7 +197,7 @@ struct ReaderTextView: UIViewRepresentable {
             context.coordinator.continuationBodyStart = nil
             if showsPrevious {
                 let previousHeading = displaysTitle ? (previousTitle ?? "") + "\n" : ""
-                rendered.append(NSAttributedString(string: previousHeading, attributes: typography.headingAttributes))
+                rendered.append(typography.heading(previousHeading))
                 context.coordinator.previousBodyStart = rendered.length
                 rendered.append(NSAttributedString(
                     string: previousText.isEmpty ? String(repeating: "\n", count: 80) : previousText,
@@ -208,7 +208,7 @@ struct ReaderTextView: UIViewRepresentable {
             }
             context.coordinator.currentSectionStart = rendered.length
             if !titlePrefix.isEmpty {
-                rendered.append(NSAttributedString(string: titlePrefix, attributes: typography.headingAttributes))
+                rendered.append(typography.heading(titlePrefix))
             }
             context.coordinator.renderedPrefixLength = rendered.length
             rendered.append(NSAttributedString(string: text, attributes: bodyAttributes))
@@ -217,7 +217,7 @@ struct ReaderTextView: UIViewRepresentable {
                 rendered.append(NSAttributedString(string: "\n\n", attributes: bodyAttributes))
                 context.coordinator.continuationSectionStart = rendered.length
                 let continuationHeading = displaysTitle ? (continuationTitle ?? "") + "\n" : ""
-                rendered.append(NSAttributedString(string: continuationHeading, attributes: typography.headingAttributes))
+                rendered.append(typography.heading(continuationHeading))
                 context.coordinator.continuationBodyStart = rendered.length
                 rendered.append(NSAttributedString(
                     string: continuationText.isEmpty ? String(repeating: "\n", count: 80) : continuationText,
@@ -232,8 +232,8 @@ struct ReaderTextView: UIViewRepresentable {
                 layoutView.spreadStartCharacter = context.coordinator.renderedPrefixLength
                     + min(max(spreadStartPosition, 0), text.utf16.count)
                 if showsFacingContinuation {
-                    let next = NSMutableAttributedString(string: titleMode != 2 ? (continuationTitle ?? "") + "\n" : "",
-                                                         attributes: typography.headingAttributes)
+                    let heading = typography.heading(titleMode != 2 ? (continuationTitle ?? "") + "\n" : "")
+                    let next = NSMutableAttributedString(attributedString: heading)
                     layoutView.continuationBodyStart = next.length
                     next.append(NSAttributedString(string: continuationText, attributes: bodyAttributes))
                     layoutView.continuationText = next

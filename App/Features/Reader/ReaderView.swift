@@ -403,7 +403,8 @@ struct ReaderView: View {
         }
         .overlay {
             if showsStyleControls {
-                ReadingPreviewPanel(activeSlider: $activeSlider, expanded: true, bottomAnchored: true, dismiss: {
+                ReadingPreviewPanel(activeSlider: $activeSlider, expanded: true, bottomAnchored: true,
+                                    sliderBottomClearance: footerSliderClearance, dismiss: {
                     if isStylePreview { dismiss() } else { showsStyleControls = false }
                 }) { styleControls }
             }
@@ -666,7 +667,7 @@ struct ReaderView: View {
             GeometryReader { geometry in
                 let twoPages = readerUsesFacingPages(in: geometry.size)
                 VStack(spacing: 0) {
-                    if headerVisible {
+                    if headerVisible || (headerMode == 0 && activeSlider?.id.hasPrefix("页眉") == true) {
                         readerTipBar(isHeader: true)
                             .overlay { marginGuides(group: "页眉", top: headerPaddingTop, bottom: headerPaddingBottom, left: headerPaddingLeft, right: headerPaddingRight) }
                     }
@@ -976,6 +977,11 @@ struct ReaderView: View {
 
     var footerVisible: Bool { footerMode == 0 }
 
+    var footerSliderClearance: CGFloat {
+        guard footerVisible, activeSlider?.id.hasPrefix("页脚") == true else { return 0 }
+        return footerPaddingBottom + ceil(UIFont.systemFont(ofSize: 12).lineHeight)
+    }
+
     var isWaitingForNextChapter: Bool {
         pendingChapter?.direction == 1 && pendingChapter?.generation == model.chapterLoadGeneration
     }
@@ -1016,8 +1022,11 @@ struct ReaderView: View {
         }
     }
 
-    func readerTipRow(_ values: [Int], date: Date, showDivider: Bool, isHeader: Bool) -> some View {
-        let showsPosition = !isHeader && showsSpeechPositionOverlay
+    func readerTipRow(
+        _ values: [Int], date: Date, showDivider: Bool, isHeader: Bool, previewScale: CGFloat? = nil
+    ) -> some View {
+        let scale = previewScale ?? 1
+        let showsPosition = previewScale == nil && !isHeader && showsSpeechPositionOverlay
         let middle = showsPosition ? "" : readerTipText(values[1], date: date)
         let hasCenter = showsPosition || !middle.isEmpty
         return HStack(spacing: 8) {
@@ -1040,8 +1049,8 @@ struct ReaderView: View {
         .font(.system(size: 12))
         .foregroundStyle(foregroundColor)
         .lineLimit(1)
-        .padding(.leading, isHeader ? headerPaddingLeft : footerPaddingLeft)
-        .padding(.trailing, isHeader ? headerPaddingRight : footerPaddingRight)
+        .padding(.leading, (isHeader ? headerPaddingLeft : footerPaddingLeft) * scale)
+        .padding(.trailing, (isHeader ? headerPaddingRight : footerPaddingRight) * scale)
         .overlay(alignment: .bottom) {
             if showDivider { Divider().overlay(foregroundColor.opacity(0.35)) }
         }

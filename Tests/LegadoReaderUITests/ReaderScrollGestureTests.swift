@@ -129,7 +129,7 @@ final class ReaderScrollGestureTests: XCTestCase {
         for _ in 0..<2 {
             let choose = app.buttons["选择字体文件"]
             scrollToAppearanceElement(choose, in: app)
-            XCTAssertTrue(app.staticTexts["段落缩进"].exists)
+            XCTAssertTrue(app.staticTexts["段首缩进"].exists)
             choose.tap()
             let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
             let pickerAppeared = cancel.waitForExistence(timeout: 10)
