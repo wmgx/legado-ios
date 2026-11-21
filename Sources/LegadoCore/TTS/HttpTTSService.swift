@@ -490,10 +490,31 @@ public struct HttpTTSImportResult: Sendable {
 }
 
 public extension HttpTTS {
+    var voiceServiceDisplayName: String {
+        let normalized = name
+            .replacingOccurrences(of: #"[（(][^）)]*[）)]"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"^[\s\p{So}\p{Sk}\uFE0F\u200D]+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"^\s*\d+\s*[.、．)]\s*"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty else { return "在线服务" }
+        return normalized.count > 28 ? String(normalized.prefix(27)) + "…" : normalized
+    }
+
     func voiceDisplayName(voice: String?, voices: [HttpTTSVoice]? = nil) -> String {
-        guard name.range(of: #"[（(][^）)]*[）)]"#, options: .regularExpression) == nil,
-              let voice, let localized = voices?.first(where: { $0.id == voice })?.localizedName else { return name }
-        return "\(localized) · \(name)"
+        guard let voice, let localized = voices?.first(where: { $0.id == voice })?.localizedName else {
+            return voiceServiceDisplayName
+        }
+        return "\(localized) · \(voiceServiceDisplayName)"
+    }
+
+    func usingVoice(_ voice: String?) -> HttpTTS {
+        guard let voice, openAIServiceAddress != nil,
+              let literal = try? JSONEncoder().encode(voice),
+              let range = url.range(of: #"\b\w+\.get\("voice"\)|source\.getLoginInfoMap\(\)\.get\("voice"\)"#, options: .regularExpression)
+        else { return self }
+        var engine = self
+        engine.url.replaceSubrange(range, with: String(decoding: literal, as: UTF8.self))
+        return engine
     }
 
     static func decodeImport(_ data: Data) throws -> [HttpTTS] { try inspectImport(data).engines }

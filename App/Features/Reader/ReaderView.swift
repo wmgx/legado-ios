@@ -68,6 +68,13 @@ struct ReaderView: View {
     @State var readerPosition = 0
     @State var readerPageRanges: [NSRange] = []
     @State var speechPageIndex = 0
+    @State var speechChapterIndex: Int?
+    @State var speechChapterText = ""
+    @State var speechPageRanges: [NSRange] = []
+    @State var miniPlayerDrag: CGSize = .zero
+    @State var speechMenuHeight: CGFloat = 0
+    @AppStorage("readerSpeechPlayerHeight") var speechPlayerHeight = -1.0
+    @AppStorage("readerSpeechPlayerTrailing") var speechPlayerTrailing = false
     @State var currentPage = 1
     @State var totalPages = 1
     struct ReturnPoint {
@@ -325,11 +332,27 @@ struct ReaderView: View {
         .overlay(alignment: .bottom) {
             if showsReaderMenu {
                 readerBottomChrome
+                    .background {
+                        GeometryReader { geometry in
+                            Color.clear.preference(key: SpeechMenuHeightKey.self, value: geometry.size.height)
+                        }
+                    }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .onPreferenceChange(SpeechMenuHeightKey.self) { height in
+            Task { @MainActor in speechMenuHeight = height }
+        }
+        .overlay(alignment: .bottom) {
+            if showsSpeechPositionOverlay && !footerVisible {
+                floatingSpeechPositionCapsule.padding(.bottom, 12)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: showsSpeechPositionOverlay)
+        .overlay { speechMiniPlayerOverlay }
+        .overlay(alignment: .bottomLeading) { readerPlaybackNotice }
         .overlay(alignment: .bottomTrailing) {
-            if returnPoint != nil, !showsReaderMenu, !showsTableOfContents, !showsStyleControls {
+            if !showsSpeechPositionOverlay, returnPoint != nil, !showsReaderMenu, !showsTableOfContents, !showsStyleControls {
                 Button(action: returnToPreviousPosition) {
                     Label("回到刚才", systemImage: "arrow.uturn.backward")
                         .font(.footnote)
@@ -355,8 +378,14 @@ struct ReaderView: View {
         .overlay(alignment: .bottom) {
             // 浮在正文上，不压缩正文区域，避免显示/隐藏时重新分页。
             if showsAutoReadControls && !showsReaderMenu && !showsStyleControls {
-                autoReadControls.padding(12)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                ZStack(alignment: .bottom) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { showsAutoReadControls = false }
+                        .accessibilityHidden(true)
+                    autoReadControls.padding(12)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
         }
         .animation(.easeOut(duration: 0.2), value: showsAutoReadControls)
@@ -457,6 +486,9 @@ struct ReaderView: View {
                     configureSpeech()
                     startConfiguredSpeech(startsPaused: speech.isPaused)
                 }
+            } else if followsSpeechPosition, speechChapterIndex == model.currentIndex, needsInitialPosition,
+                      speech.isSpeaking || speech.isPaused {
+                readerJumpPosition = speech.currentCharacterPosition
             }
         }
         .task(id: "\(model.chapterLoadGeneration):\(pageAnimation == 3):\(model.hasLoadedCurrentChapter):\(model.scrollRevision)") {
@@ -499,14 +531,15 @@ struct ReaderView: View {
             if error != nil { resetSpeechSessionUI() }
         }
         .onChange(of: speech.completionCount) { _ in
-            if readAloudByPage {
+            if readAloudByPage, !speechPageRanges.isEmpty {
                 continueSpeechToNextPage(startsPaused: speech.isPaused)
             } else {
                 continueSpeechToNextChapter()
             }
         }
         .onChange(of: speech.currentCharacterPosition) { position in
-            guard followsSpeechPosition, speech.isSpeaking || speech.isPaused else { return }
+            guard followsSpeechPosition, speechChapterIndex == model.currentIndex, model.hasLoadedCurrentChapter,
+                  speech.isSpeaking || speech.isPaused else { return }
             let position = min(max(position, 0), model.content.utf16.count)
             let generation = speechStartGeneration
             readerJumpPosition = nil
@@ -518,8 +551,12 @@ struct ReaderView: View {
         .onChange(of: chapterScrub != nil) { _ in updateSpeechTimer() }
         .onChange(of: effectiveSpeechRate) { speech.updateRate($0) }
         .onChange(of: mediaButtonPerNext) { speech.updateChapterCommands($0) }
-        .onChange(of: systemTTSVoice) { _ in restartSpeechAfterReaderLayoutChange() }
-        .onChange(of: appTTSEngine) { _ in restartSpeechAfterReaderLayoutChange() }
+        .onChange(of: systemTTSVoice) { _ in
+            if selectedHTTPEngine == nil, model.book.readConfig?.ttsVoice == nil { restartSpeechAfterReaderLayoutChange() }
+        }
+        .onChange(of: appTTSEngine) { _ in
+            if model.book.readConfig?.ttsEngine == nil { restartSpeechAfterReaderLayoutChange() }
+        }
         .onChange(of: streamReadAloudAudio) { _ in restartSpeechAfterReaderLayoutChange() }
         .onReceive(NotificationCenter.default.publisher(for: .legadoConfigurationChanged).receive(on: RunLoop.main)) { _ in
             backgroundImage = ReaderBackgroundStore.load()
@@ -627,9 +664,7 @@ struct ReaderView: View {
             .foregroundStyle(foregroundColor)
         } else {
             GeometryReader { geometry in
-                let twoPages = UIDevice.current.userInterfaceIdiom == .pad
-                    && geometry.size.width > geometry.size.height
-                    && pageAnimation != 3
+                let twoPages = readerUsesFacingPages(in: geometry.size)
                 VStack(spacing: 0) {
                     if headerVisible {
                         readerTipBar(isHeader: true)
@@ -882,6 +917,10 @@ struct ReaderView: View {
         }
     }
 
+    func readerUsesFacingPages(in size: CGSize) -> Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && size.width > size.height && pageAnimation != 3
+    }
+
     var readingColumnMaxWidth: CGFloat {
         UIDevice.current.userInterfaceIdiom == .pad ? 760 : .greatestFiniteMagnitude
     }
@@ -967,24 +1006,35 @@ struct ReaderView: View {
                 showDivider: isHeader ? showHeaderLine : showFooterLine,
                 isHeader: isHeader
             )
+            .allowsHitTesting(false)
+            .overlay {
+                if !isHeader && showsSpeechPositionOverlay { floatingSpeechPositionCapsule }
+            }
+            .animation(.easeInOut(duration: 0.2), value: showsSpeechPositionOverlay)
             .padding(.top, isHeader ? headerPaddingTop : footerPaddingTop)
             .padding(.bottom, isHeader ? headerPaddingBottom : footerPaddingBottom)
         }
-        .allowsHitTesting(false)
     }
 
     func readerTipRow(_ values: [Int], date: Date, showDivider: Bool, isHeader: Bool) -> some View {
-        let middle = readerTipText(values[1], date: date)
+        let showsPosition = !isHeader && showsSpeechPositionOverlay
+        let middle = showsPosition ? "" : readerTipText(values[1], date: date)
+        let hasCenter = showsPosition || !middle.isEmpty
         return HStack(spacing: 8) {
             Text(readerTipText(values[0], date: date))
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if !middle.isEmpty {
+            if showsPosition {
+                Color.clear
+                    .frame(width: 200 + abs(footerPaddingLeft - footerPaddingRight), height: 1)
+                    .layoutPriority(1)
+                    .accessibilityHidden(true)
+            } else if !middle.isEmpty {
                 Text(middle)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
             Text(readerTipText(values[2], date: date))
-                .fixedSize(horizontal: middle.isEmpty, vertical: false)
-                .frame(maxWidth: middle.isEmpty ? nil : .infinity, alignment: .trailing)
+                .fixedSize(horizontal: !hasCenter, vertical: false)
+                .frame(maxWidth: hasCenter ? .infinity : nil, alignment: .trailing)
                 .accessibilityIdentifier(isHeader ? "reader.headerRight" : "reader.footerRight")
         }
         .font(.system(size: 12))

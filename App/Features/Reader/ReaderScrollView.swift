@@ -36,6 +36,8 @@ struct ReaderScrollView: UIViewRepresentable {
         private var chapterLayouts: [Int: ReaderScrollChapterLayout] = [:]
         private weak var view: ReaderScrollCollectionView?
         private weak var readerTap: UITapGestureRecognizer?
+        private weak var selectionSwipe: UISwipeGestureRecognizer?
+        private var tapStartedWithSelection = false
         var displayLink: CADisplayLink?
         private var lastTimestamp: CFTimeInterval = 0
         private var styleKey = ""
@@ -77,6 +79,12 @@ struct ReaderScrollView: UIViewRepresentable {
             tap.delegate = self
             collection.addGestureRecognizer(tap)
             readerTap = tap
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(dismissSelectionSwipe))
+            swipe.direction = [.left, .right]
+            swipe.delegate = self
+            collection.addGestureRecognizer(swipe)
+            collection.panGestureRecognizer.require(toFail: swipe)
+            selectionSwipe = swipe
             collection.viewportChanged = { [weak self, weak collection] in
                 guard let self, let collection else { return }
                 self.update(collection)
@@ -249,6 +257,11 @@ struct ReaderScrollView: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            let selected = view?.visibleCells.contains { ($0 as? ReaderScrollCell)?.canvas.hasSelection == true } == true
+            if gestureRecognizer === selectionSwipe { return selected }
+            tapStartedWithSelection = selected
+            gestureRecognizer.cancelsTouchesInView = selected
+            if selected { return true }
             var target = touch.view
             while let view = target {
                 if view is UIControl { return false }
@@ -364,7 +377,15 @@ struct ReaderScrollView: UIViewRepresentable {
             view.setContentOffset(CGPoint(x: 0, y: min(max(y, 0), maximum)), animated: false)
         }
 
+        @objc private func dismissSelectionSwipe() {
+            view?.visibleCells.forEach { ($0 as? ReaderScrollCell)?.canvas.dismissSelection() }
+        }
+
         @objc private func tapped(_ gesture: UITapGestureRecognizer) {
+            if tapStartedWithSelection {
+                dismissSelectionSwipe()
+                return
+            }
             guard let view, !view.isDragging, !view.isDecelerating,
                   !view.visibleCells.contains(where: { ($0 as? ReaderScrollCell)?.canvas.hasSelection == true }) else { return }
             let point = gesture.location(in: view)
@@ -628,6 +649,7 @@ private final class ReaderScrollCanvas: UIView {
         let highlight = chapter.chapter.id == config.chapterIndex ? config.speechRange : nil
         for view in [left, right] {
             view.speechIsPaused = config.speechIsPaused
+            view.speechBackgroundIsDark = (config.pageBackgroundColor ?? config.backgroundColor).readerLuminance < 0.5
             view.updateSpeechPresentation(bodyRange: NSRange(location: chapter.bodyStart, length: chapter.chapter.content.utf16.count),
                 highlight: highlight.map { NSRange(location: $0.location + chapter.bodyStart, length: $0.length) },
                 buttonPrefix: "reader.paragraph.\(chapter.chapter.id)",
@@ -636,7 +658,11 @@ private final class ReaderScrollCanvas: UIView {
             view.panGestureRecognizer.isEnabled = false
         }
     }
-    var hasSelection: Bool { left.selectedRange.length > 0 || right.selectedRange.length > 0 }
+    var hasSelection: Bool { left.hasActiveSelection || right.hasActiveSelection }
+    func dismissSelection() {
+        left.dismissSelection()
+        right.dismissSelection()
+    }
     var block: ReaderScrollBlock? {
         didSet {
             guard let block else {

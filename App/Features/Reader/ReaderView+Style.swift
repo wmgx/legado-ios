@@ -209,13 +209,13 @@ extension ReaderView {
                 Button(fontPath.isEmpty ? "选择字体文件" : "更换字体文件", systemImage: "textformat") {
                     showsFontImporter = true
                 }
+                HStack {
+                    Text("当前字体")
+                    Spacer()
+                    Text(fontPath.isEmpty ? "系统默认" : URL(fileURLWithPath: fontPath).lastPathComponent)
+                        .foregroundStyle(.secondary)
+                }
                 if !fontPath.isEmpty {
-                    HStack {
-                        Text("当前字体")
-                        Spacer()
-                        Text(URL(fileURLWithPath: fontPath).lastPathComponent)
-                            .foregroundStyle(.secondary)
-                    }
                     Button("恢复默认字体", role: .destructive) { fontPath = "" }
                 }
                 if let fontError {

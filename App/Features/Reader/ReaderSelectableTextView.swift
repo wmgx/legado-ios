@@ -17,6 +17,15 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
     required init?(coder: NSCoder) { super.init(coder: coder) }
     var onAddPurification: ((String) -> Void)?
     var speechIsPaused = false
+    var isSelectionMenuVisible = false
+    var hasActiveSelection: Bool { selectedRange.length > 0 || isSelectionMenuVisible }
+
+    func dismissSelection() {
+        guard hasActiveSelection else { return }
+        isSelectionMenuVisible = false
+        selectedRange = NSRange(location: 0, length: 0)
+        resignFirstResponder()
+    }
 
     private var speechBodyRange = NSRange(location: 0, length: 0)
     private var speechHighlight: NSRange?
@@ -34,6 +43,9 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
         return super.hitTest(point, with: event)
     }
 
+    var speechBackgroundIsDark = false
+    private var lastSpeechBackgroundIsDark = false
+
     func updateSpeechPresentation(bodyRange: NSRange, highlight: NSRange?, buttonPrefix: String,
                                   onPlay: ((Int) -> Void)?) {
         let body = NSIntersectionRange(bodyRange, NSRange(location: 0, length: textStorage.length))
@@ -42,7 +54,8 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
             return range.length > 0 ? range : nil
         }
         let missing = next.map { textStorage.attribute(.backgroundColor, at: $0.location, effectiveRange: nil) == nil } ?? false
-        if next != speechHighlight || missing {
+        if next != speechHighlight || missing || (next != nil && lastSpeechBackgroundIsDark != speechBackgroundIsDark) {
+            lastSpeechBackgroundIsDark = speechBackgroundIsDark
             let old = speechHighlight
             speechHighlight = next
             // 修改文本属性会触发重新排版，分页模式下可能重置 contentOffset，把用户翻到的页拉回去。
@@ -53,9 +66,8 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
                 textStorage.removeAttribute(.backgroundColor, range: NSIntersectionRange(old, NSRange(location: 0, length: textStorage.length)))
             }
             if let next {
-                // 跟随正文颜色，夜间/护眼等主题下都保持适度对比。
-                let text = (textStorage.attribute(.foregroundColor, at: next.location, effectiveRange: nil) as? UIColor) ?? .label
-                textStorage.addAttribute(.backgroundColor, value: text.withAlphaComponent(0.12), range: next)
+                let color = UIColor.readerSpeechOrange.withAlphaComponent(speechBackgroundIsDark ? 0.30 : 0.22)
+                textStorage.addAttribute(.backgroundColor, value: color, range: next)
             }
             textStorage.endEditing()
         }
@@ -109,9 +121,9 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
                     var configuration = UIButton.Configuration.plain()
                     configuration.image = UIImage(systemName: active && !speechIsPaused ? "pause.fill" : "play.fill")
                     configuration.preferredSymbolConfigurationForImage = .init(pointSize: 8, weight: .semibold)
-                    configuration.baseForegroundColor = color.withAlphaComponent(active ? 0.8 : 0.45)
+                    configuration.baseForegroundColor = active ? .readerSpeechOrange.withAlphaComponent(0.9) : color.withAlphaComponent(0.45)
                     configuration.contentInsets = .zero
-                    configuration.background.strokeColor = color.withAlphaComponent(active ? 0.5 : 0.3)
+                    configuration.background.strokeColor = active ? .readerSpeechOrange.withAlphaComponent(0.9) : color.withAlphaComponent(0.3)
                     configuration.background.strokeWidth = 0.75
                     configuration.background.cornerRadius = 9
                     let width = min(44, gutter)
@@ -163,6 +175,16 @@ class ReaderSelectableTextView: UITextView, UITextViewDelegate {
     }
 
     @available(iOS 16.0, *)
+    func textView(_ textView: UITextView, willPresentEditMenuWith animator: any UIEditMenuInteractionAnimating) {
+        isSelectionMenuVisible = true
+    }
+
+    @available(iOS 16.0, *)
+    func textView(_ textView: UITextView, willDismissEditMenuWith animator: any UIEditMenuInteractionAnimating) {
+        isSelectionMenuVisible = false
+    }
+
+    @available(iOS 16.0, *)
     func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
         selectionMenu(for: range)
     }
@@ -182,7 +204,11 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
         super.init(coder: coder)
     }
 
-    var hasTextSelection: Bool { selectedRange.length > 0 || (facingPage?.selectedRange.length ?? 0) > 0 }
+    var hasTextSelection: Bool { hasActiveSelection || facingPage?.hasActiveSelection == true }
+    func dismissTextSelection() {
+        dismissSelection()
+        facingPage?.dismissSelection()
+    }
     var paginates = false
     var usesTwoPages = false {
         didSet { if usesTwoPages != oldValue { invalidatePagination() } }
@@ -244,6 +270,7 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
             right.speechBodyLength = length
             right.speechBodyHighlight = facingContinuation ? nil : speechBodyHighlight
             right.speechIsPaused = speechIsPaused
+            right.speechBackgroundIsDark = speechBackgroundIsDark
             right.speechChapter = chapter ?? speechChapter
             right.onSpeakParagraph = chapter == nil ? nil : onSpeakParagraph
             right.updateSpeechControls()

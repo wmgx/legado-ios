@@ -62,7 +62,20 @@ struct ReaderStylePreset: Identifiable {
     }
 }
 
-private extension UIColor {
+extension UIColor {
+    var readerLuminance: Double {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return 0 }
+        func linear(_ component: CGFloat) -> Double {
+            let value = Double(component)
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    }
+
+    static let readerSpeechOrange = UIColor(hex: 0xF08A4B)
+
+
     convenience init(hex: UInt32) {
         self.init(
             red: CGFloat((hex >> 16) & 0xff) / 255,

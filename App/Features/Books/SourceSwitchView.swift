@@ -13,6 +13,7 @@ final class SourceSwitchViewModel: ObservableObject {
 
     private let book: Book
     var bookName: String { book.name }
+    var currentSourceName: String { book.originName }
     private let service: BookSourceSwitchService
     private var selectionGeneration = 0
 
@@ -112,6 +113,10 @@ struct SourceSwitchView: View {
                 )
             } else {
                 List {
+                    if !model.currentSourceName.isEmpty {
+                        Label("当前书源 · \(model.currentSourceName)", systemImage: "checkmark")
+                            .foregroundStyle(.secondary)
+                    }
                     if model.state == .searching {
                         HStack(spacing: 10) {
                             ProgressView()

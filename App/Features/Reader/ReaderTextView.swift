@@ -277,6 +277,7 @@ struct ReaderTextView: UIViewRepresentable {
             selectable.speechBodyLength = text.utf16.count
             selectable.speechBodyHighlight = speechRange
             selectable.speechIsPaused = speechIsPaused
+            selectable.speechBackgroundIsDark = (pageBackgroundColor ?? backgroundColor).readerLuminance < 0.5
             selectable.speechChapter = chapterIndex
             selectable.speechFollowingChapter = followingChapterIndex
             selectable.onSpeakParagraph = onSpeakParagraph
@@ -350,6 +351,7 @@ struct ReaderTextView: UIViewRepresentable {
         private weak var nextSwipe: UISwipeGestureRecognizer?
         private weak var previousSwipe: UISwipeGestureRecognizer?
         private weak var readerTap: UITapGestureRecognizer?
+        private var selectionGestures: Set<ObjectIdentifier> = []
         private weak var loadingFooter: UIView?
         private var didRequestLoadingCancellation = false
 
@@ -393,7 +395,26 @@ struct ReaderTextView: UIViewRepresentable {
             (textView as? ReaderSelectableTextView)?.selectionMenu(for: range)
         }
 
+        @available(iOS 16.0, *)
+        func textView(_ textView: UITextView, willPresentEditMenuWith animator: any UIEditMenuInteractionAnimating) {
+            (textView as? ReaderSelectableTextView)?.isSelectionMenuVisible = true
+        }
+
+        @available(iOS 16.0, *)
+        func textView(_ textView: UITextView, willDismissEditMenuWith animator: any UIEditMenuInteractionAnimating) {
+            (textView as? ReaderSelectableTextView)?.isSelectionMenuVisible = false
+        }
+
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            // UIKit may clear the selection before a tap or swipe is recognized.
+            let selected = (textView as? ReaderLayoutTextView)?.hasTextSelection == true
+            let id = ObjectIdentifier(gestureRecognizer)
+            if gestureRecognizer === readerTap { gestureRecognizer.cancelsTouchesInView = selected }
+            if selected {
+                selectionGestures.insert(id)
+                return true
+            }
+            selectionGestures.remove(id)
             var target = touch.view
             while let view = target {
                 if view is UIControl { return false }
@@ -402,8 +423,10 @@ struct ReaderTextView: UIViewRepresentable {
             return true
         }
 
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            (textView as? ReaderLayoutTextView)?.hasTextSelection != true
+        private func consumeSelectionGesture(_ gesture: UIGestureRecognizer) -> Bool {
+            guard selectionGestures.remove(ObjectIdentifier(gesture)) != nil else { return false }
+            (textView as? ReaderLayoutTextView)?.dismissTextSelection()
+            return true
         }
 
         func updateInteractionMode(on view: UITextView, isScrollMode: Bool) {
@@ -887,6 +910,7 @@ struct ReaderTextView: UIViewRepresentable {
         }
 
         @objc private func tapped(_ gesture: UITapGestureRecognizer) {
+            guard !consumeSelectionGesture(gesture) else { return }
             guard let view = textView, gesture.state == .ended, (view as? ReaderLayoutTextView)?.hasTextSelection != true else { return }
             let point = gesture.location(in: view)
             // UIScrollView changes its bounds origin as content scrolls, and
@@ -914,6 +938,7 @@ struct ReaderTextView: UIViewRepresentable {
         }
 
         @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
+            guard !consumeSelectionGesture(gesture), (textView as? ReaderLayoutTextView)?.hasTextSelection != true else { return }
             turnPage(gesture.direction == .left ? 1 : -1)
         }
 

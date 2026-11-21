@@ -3,14 +3,21 @@ import UniformTypeIdentifiers
 import UIKit
 @preconcurrency import AVFoundation
 
+struct BookSpeechVoice: Equatable {
+    var engine: String?
+    var voice: String?
+}
+
 struct SpeechSettingsView: View {
     var bookName: String? = nil
-    var bookEngine: Binding<String>? = nil
+    var bookVoice: Binding<BookSpeechVoice>? = nil
     var sampleText = "你好，欢迎开始听书。"
     var chapterPreviewText = ""
+    var onDefaultVoiceChanged: () -> Void = {}
     @StateObject private var model = HttpTTSLibraryModel()
     @StateObject private var preview = ReaderSpeechController()
     @State private var testText = ""
+    @State private var defaultVoiceRevision = 0
     @AppStorage("appTtsEngine") private var defaultEngine = ""
     @AppStorage("systemTtsVoice") private var voice = ""
     @AppStorage("ttsFollowSys") private var followsRate = true
@@ -23,18 +30,15 @@ struct SpeechSettingsView: View {
     @AppStorage("mediaButtonPerNext") private var mediaChangesChapter = false
 
     private var engineID: String {
-        let value = bookEngine?.wrappedValue ?? "__global__"
-        return value == "__global__" ? defaultEngine : value
+        bookVoice?.wrappedValue.engine ?? defaultEngine
     }
     private var engine: HttpTTS? { model.engines.first { String($0.id) == engineID } }
 
     var body: some View {
         Form {
             Section("声音") {
-                if let bookEngine {
-                    voiceLink("本书声音", selection: bookEngine, forBook: true)
-                }
-                voiceLink("默认声音", selection: $defaultEngine, forBook: false)
+                if let bookVoice { voiceLink("本书声音", bookVoice: bookVoice) }
+                voiceLink("默认声音")
                 NavigationLink("管理朗读服务") { HttpTTSManagementView(sampleText: testText) }
             }
             Section {
@@ -95,41 +99,49 @@ struct SpeechSettingsView: View {
         .task { if testText.isEmpty { testText = sampleText }; await model.load() }
         .onDisappear { preview.stop() }
         .onChange(of: defaultEngine) { _ in preview.stop() }
-        .onChange(of: bookEngine?.wrappedValue) { _ in preview.stop() }
+        .onChange(of: bookVoice?.wrappedValue) { _ in preview.stop() }
         .onChange(of: voice) { _ in preview.stop() }
         .onChange(of: rate) { _ in preview.stop() }
         .onChange(of: followsRate) { _ in preview.stop() }
     }
 
-    private func voiceLink(_ title: String, selection: Binding<String>, forBook: Bool) -> some View {
+    private func voiceLink(_ title: String, bookVoice: Binding<BookSpeechVoice>? = nil) -> some View {
         NavigationLink {
-            SpeechVoiceSelectionView(model: model, selection: selection, defaultEngine: $defaultEngine,
-                                     systemVoice: $voice, forBook: forBook,
-                                     sampleText: forBook ? chapterPreviewText : "你好，欢迎开始听书。")
+            SpeechVoiceSelectionView(model: model, defaultEngine: $defaultEngine, systemVoice: $voice,
+                                     bookVoice: bookVoice, sampleText: testText.isEmpty
+                                        ? (chapterPreviewText.isEmpty ? sampleText : chapterPreviewText) : testText,
+                                     onDefaultVoiceChanged: {
+                                         defaultVoiceRevision &+= 1
+                                         onDefaultVoiceChanged()
+                                     })
         } label: {
-            SpeechVoiceValueRow(title: title, value: speechVoiceName(selection.wrappedValue, voice: voice, engines: model.engines))
+            SpeechVoiceValueRow(title: title,
+                value: speechVoiceName(bookVoice == nil ? defaultEngine : bookVoice?.wrappedValue.engine ?? "__global__",
+                                      voice: bookVoice?.wrappedValue.voice ?? voice, engines: model.engines,
+                                      onlineVoice: bookVoice?.wrappedValue.voice))
+                .id(defaultVoiceRevision)
         }
     }
 
     private func playPreview() {
         if preview.isPreviewActive { preview.stop(); return }
         preview.configure(followsSystemRate: followsRate, speechRate: rate, readByPage: false,
-                          streamsHTTPAudio: streamsAudio, voiceIdentifier: voice, ignoresAudioFocus: mixesAudio,
+                          streamsHTTPAudio: streamsAudio, voiceIdentifier: bookVoice?.wrappedValue.voice ?? voice, ignoresAudioFocus: mixesAudio,
                           pausesForPhoneCalls: pausesForCalls, bookName: bookName ?? "试听")
-        if let engine { preview.speakHTTP(engine: engine, text: testText) }
+        if let engine { preview.speakHTTP(engine: engine.usingVoice(bookVoice?.wrappedValue.voice), text: testText) }
         else { preview.speak(testText) }
     }
 }
 
 @MainActor
-private func speechVoiceName(_ id: String, voice: String, engines: [HttpTTS]) -> String {
+private func speechVoiceName(_ id: String, voice: String, engines: [HttpTTS], onlineVoice: String? = nil) -> String {
     if id == "__global__" { return "跟随默认" }
     if id.isEmpty {
         guard !voice.isEmpty else { return "默认中文声音" }
         return AVSpeechSynthesisVoice(identifier: voice).map { "\($0.name) · \($0.language)" } ?? "默认中文声音"
     }
     guard let engine = engines.first(where: { String($0.id) == id }) else { return "引擎已移除" }
-    return engine.voiceDisplayName(voice: savedSpeechVoice(engine),
+    return engine.voiceDisplayName(voice: onlineVoice ?? savedSpeechVoice(engine),
                                    voices: engine.openAIServiceAddress.map { HttpTTSServiceSetupView.cachedVoices(for: $0) })
 }
 
@@ -164,264 +176,211 @@ private struct SpeechVoiceValueRow: View {
 }
 
 private struct SpeechVoiceSelectionView: View {
-    private enum PreviewID: Equatable {
-        case engine(String)
-        case systemVoice(String)
-        case onlineVoice(Int64, String)
-
-        var accessibilityID: String {
-            switch self {
-            case .engine(let id): return "speech.choose.\(id.isEmpty ? "system" : id)"
-            case .systemVoice(let id): return "speech.systemVoice.\(id)"
-            case .onlineVoice(_, let id): return "speech.voice.\(id)"
-            }
-        }
-    }
-
-    private enum VoiceList {
-        case loaded([HttpTTSVoice])
-        case unavailable
-        case failed
-    }
-
     @ObservedObject var model: HttpTTSLibraryModel
-    @Binding var selection: String
     @Binding var defaultEngine: String
     @Binding var systemVoice: String
-    let forBook: Bool
+    let bookVoice: Binding<BookSpeechVoice>?
     let sampleText: String
+    let onDefaultVoiceChanged: () -> Void
+
     @StateObject private var preview = ReaderSpeechController()
-    @State private var previewID: PreviewID?
-    @State private var temporaryEngineID = -Int64(Date().timeIntervalSince1970 * 1_000_000)
-    @State private var lists: [Int64: VoiceList] = [:]
-    @State private var retry = 0
-    @State private var savedVoices: [Int64: String] = [:]
+    @State private var lists: [Int64: [HttpTTSVoice]] = [:]
+    @State private var selectedPreview: UUID?
     @State private var saveError: String?
-    @State private var previewError: String?
-    @State private var didLocateSelection = false
 
-    private var effectiveEngineID: String { selection == "__global__" ? defaultEngine : selection }
-    private var effectiveService: HttpTTS? { model.engines.first { String($0.id) == effectiveEngineID } }
-    private var playing: Bool { preview.isSpeaking || preview.isPaused || preview.isBuffering }
-
-    private var scrollTarget: String? {
-        guard selection != "__global__" else { return nil }
-        if selection.isEmpty { return selection }
-        guard let engine = effectiveService else { return nil }
-        if case .unavailable? = lists[engine.id] { return selection }
-        return engine.openAIServiceAddress == nil ? selection : nil
+    private var followsDefault: Bool { bookVoice != nil && bookVoice?.wrappedValue.engine == nil }
+    private var effectiveEngineID: String { bookVoice?.wrappedValue.engine ?? defaultEngine }
+    private var effectiveEngine: HttpTTS? { model.engines.first { String($0.id) == effectiveEngineID } }
+    private var sortedServices: [HttpTTS] {
+        model.engines.sorted {
+            if String($0.id) == effectiveEngineID { return $1.id != $0.id }
+            if String($1.id) == effectiveEngineID { return false }
+            return $0.voiceServiceDisplayName.localizedStandardCompare($1.voiceServiceDisplayName) == .orderedAscending
+        }
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            List {
-                if forBook {
-                    Section {
-                        Button { select("__global__") } label: {
-                            HStack {
-                                SpeechVoiceValueRow(title: "跟随默认", value: engineName(defaultEngine))
-                                if selection == "__global__" { checkmark }
-                            }.frame(minHeight: 44).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                            .accessibilityAddTraits(selection == "__global__" ? .isSelected : [])
-                    }
-                }
-                if let engine = effectiveService, engine.openAIServiceAddress != nil {
-                    onlineVoices(engine)
-                }
-                Section {
-                    voiceRow(engineName(""), selected: selection.isEmpty, id: .engine(""), choose: { select("") }) {
-                        playSystem(systemVoice)
-                    }.id("")
-                } header: { Text("系统声音").textCase(nil) }
-                if effectiveEngineID.isEmpty { systemVoices }
-                if !model.engines.isEmpty {
-                    Section {
-                        ForEach(model.engines) { engine in
-                            let id = String(engine.id)
-                            voiceRow(engineName(id), selected: selection == id, id: .engine(id), choose: { select(id) }) {
-                                preview.speakHTTP(engine: engine, text: sampleText)
-                            }.id(id)
+        List {
+            Section {
+                if let bookVoice {
+                    Picker("声音模式", selection: Binding(
+                        get: { followsDefault },
+                        set: { follows in
+                            stopPreview()
+                            bookVoice.wrappedValue = .init(engine: follows ? nil : defaultEngine, voice: nil)
                         }
-                    } header: { Text("在线服务").textCase(nil) }
+                    )) {
+                        Text("跟随默认").tag(true)
+                        Text("本书单独设置").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("speech.bookMode")
+                }
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(currentVoiceName).font(.system(size: 17, weight: .semibold))
+                        Text(effectiveEngine?.voiceServiceDisplayName ?? "系统声音")
+                            .font(.system(size: 13)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if bookVoice == nil { previewButton }
+                }
+                if bookVoice != nil { previewButton }
+                if let error = saveError ?? preview.errorMessage {
+                    Text(error).font(.system(size: 13)).foregroundStyle(.red).lineLimit(1)
                 }
             }
-            .listStyle(.insetGrouped)
-            .task(id: scrollTarget) {
-                guard !didLocateSelection, let target = scrollTarget else { return }
-                await Task.yield()
-                guard !Task.isCancelled, !didLocateSelection else { return }
-                didLocateSelection = true
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { proxy.scrollTo(target, anchor: .center) }
+            ForEach(sortedServices) { engine in
+                Section {
+                    let voices = voices(for: engine)
+                    if voices.isEmpty {
+                        voiceRow("默认", engine: String(engine.id), voice: nil, id: "speech.choose.\(engine.id)")
+                    } else {
+                        let current = selectedVoice(for: engine)
+                        if String(engine.id) == effectiveEngineID, !voices.contains(where: { $0.id == current }) {
+                            voiceRow(current, engine: String(engine.id), voice: current, id: "speech.voice.\(current)")
+                        }
+                        ForEach(voices) { voice in
+                            voiceRow(voice.localizedName ?? voice.name, engine: String(engine.id),
+                                     voice: voice.id, id: "speech.voice.\(voice.id)")
+                        }
+                    }
+                } header: { Text(engine.voiceServiceDisplayName).textCase(nil) }
+                .disabled(followsDefault)
+                .opacity(followsDefault ? 0.5 : 1)
+            }
+            Section {
+                voiceRow("默认中文声音", engine: "", voice: nil, id: "speech.choose.system")
+            } header: { Text("系统声音").textCase(nil) }
+            .disabled(followsDefault)
+            .opacity(followsDefault ? 0.5 : 1)
+            Section {
+                NavigationLink("管理朗读服务") {
+                    HttpTTSManagementView(sampleText: sampleText)
+                }
             }
         }
+        .listStyle(.insetGrouped)
         .navigationTitle("选择声音")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(effectiveService.map { String($0.id) } ?? ""):\(retry)") { await loadVoices() }
+        .task(id: model.engines) {
+            for engine in model.engines {
+                guard !Task.isCancelled else { return }
+                guard let address = engine.openAIServiceAddress, lists[engine.id] == nil,
+                      HttpTTSServiceSetupView.cachedVoices(for: address).isEmpty else { continue }
+                let key = speechLoginValues(engine)["apiKey"] as? String ?? ""
+                if let voices = try? await HttpTTSService().voices(address: address, apiKey: key), !Task.isCancelled {
+                    lists[engine.id] = voices
+                    HttpTTSServiceSetupView.storeVoices(voices, for: address)
+                }
+            }
+        }
+        .task(id: selectedPreview) {
+            guard selectedPreview != nil else { return }
+            while preview.isPreviewActive && preview.isBuffering {
+                do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
+            }
+            guard preview.isPreviewActive else { return }
+            do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
+            if preview.isPreviewActive { preview.stop() }
+        }
         .onDisappear { stopPreview() }
     }
 
-    private var systemVoices: some View {
-        Section {
-            systemVoiceRow("默认中文声音", id: "")
-            ForEach(AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("zh") }
-                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }, id: \.identifier) { voice in
-                systemVoiceRow("\(voice.name) · \(voice.language)", id: voice.identifier)
-            }
-        } header: { Text("音色 · 系统朗读").textCase(nil) } footer: { voiceFooter }
+    private var currentVoiceName: String {
+        guard let engine = effectiveEngine else {
+            return effectiveEngineID.isEmpty ? "默认中文声音" : "引擎已移除"
+        }
+        let current = selectedVoice(for: engine)
+        return voices(for: engine).first { $0.id == current }.map { $0.localizedName ?? $0.name }
+            ?? (engine.openAIServiceAddress == nil ? "默认" : current)
     }
 
-    private func systemVoiceRow(_ name: String, id: String) -> some View {
-        voiceRow(name, selected: systemVoice == id, id: .systemVoice(id), choose: {
-            systemVoice = id
-            feedback()
-        }) { playSystem(id) }
+    private var previewButton: some View {
+        Button(preview.isPreviewActive ? "停止" : "试听") {
+            if preview.isPreviewActive { stopPreview() }
+            else { playPreview() }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .accessibilityValue(preview.isBuffering ? "正在准备音频" : (preview.isSpeaking ? "正在试听" : ""))
+        .accessibilityIdentifier("speech.voicePreview")
     }
 
-    @ViewBuilder
-    private func onlineVoices(_ engine: HttpTTS) -> some View {
-        if case .unavailable? = lists[engine.id] {
-            EmptyView()
-        } else {
-            Section {
-                switch lists[engine.id] {
-                case .loaded(let voices):
-                    ForEach(voices) { voice in
-                        voiceRow(voice.localizedName ?? voice.id, selected: savedVoice(engine) == voice.id,
-                                 id: .onlineVoice(engine.id, voice.id), choose: { saveVoice(voice.id, for: engine) }) {
-                            var temporary = engine
-                            temporary.id = temporaryEngineID
-                            BookSourceRuntimeStore.shared.put(sourceID: temporary.sourceKey, key: "loginInfo",
-                                                              value: try voiceLoginInfo(voice.id, for: engine))
-                            preview.speakHTTP(engine: temporary, text: sampleText)
-                        }
+    private func voices(for engine: HttpTTS) -> [HttpTTSVoice] {
+        lists[engine.id] ?? engine.openAIServiceAddress.map { HttpTTSServiceSetupView.cachedVoices(for: $0) } ?? []
+    }
+
+    private func selectedVoice(for engine: HttpTTS) -> String {
+        bookVoice?.wrappedValue.voice ?? savedSpeechVoice(engine)
+    }
+
+    private func voiceRow(_ title: String, engine: String, voice: String?, id: String) -> some View {
+        let match = engine == effectiveEngineID && (voice == nil || effectiveEngine.map { selectedVoice(for: $0) } == voice)
+        return Button {
+            choose(engine: engine, voice: voice)
+        } label: {
+            HStack {
+                Text(title).foregroundStyle(.primary)
+                Spacer()
+                if match {
+                    if preview.isBuffering { ProgressView().controlSize(.small) }
+                    else {
+                        Image(systemName: "checkmark")
+                            .foregroundStyle(Color.accentColor)
+                            .accessibilityHidden(true)
                     }
-                    if let saveError { Text(saveError).font(.footnote).foregroundStyle(.red) }
-                case .failed:
-                    HStack {
-                        Text("无法获取音色列表")
-                        Spacer()
-                        Button("重试") { lists[engine.id] = nil; retry += 1 }.buttonStyle(.borderless)
-                    }
-                case nil:
-                    HStack {
-                        ProgressView()
-                        Text("正在获取音色…").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                case .unavailable:
-                    EmptyView()
                 }
-            } header: { Text("音色 · \(engine.name)").textCase(nil) } footer: { voiceFooter }
-        }
-    }
-
-    private var voiceFooter: some View { Text("音色对使用该服务的所有书籍生效。") }
-
-    private var checkmark: some View {
-        Image(systemName: "checkmark").font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(.tint).tint(Color(uiColor: .systemBlue))
-            .accessibilityHidden(true)
-    }
-
-    private func voiceRow(_ name: String, selected: Bool, id: PreviewID,
-                          choose: @escaping () -> Void, play: @escaping () throws -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Button(action: choose) {
-                    HStack {
-                        Text(name).font(.body).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
-                        Spacer(minLength: 0)
-                        if selected { checkmark }
-                    }.frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier(id.accessibilityID)
-                let active = previewID == id && playing
-                Button {
-                    stopPreview()
-                    guard !active else { return }
-                    previewID = id
-                    do { try play() }
-                    catch { previewError = error.localizedDescription }
-                } label: {
-                    Image(systemName: active ? "stop.circle" : "play.circle")
-                        .font(.system(size: 22)).frame(width: 44, height: 44)
-                }.buttonStyle(.borderless).accessibilityLabel(active ? "停止试听" : "试听 \(name)")
             }
-            if previewID == id, let error = previewError ?? preview.errorMessage {
-                Text(error).font(.footnote).foregroundStyle(.red)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(match ? .isSelected : [])
+        .accessibilityIdentifier(id)
+    }
+
+    private func choose(engine id: String, voice: String?) {
+        stopPreview()
+        if let bookVoice {
+            bookVoice.wrappedValue = .init(engine: id, voice: id.isEmpty ? "" : voice)
+        } else {
+            let previousEngine = defaultEngine
+            if id.isEmpty {
+                systemVoice = ""
+            } else if let voice, let engine = model.engines.first(where: { String($0.id) == id }) {
+                var values = speechLoginValues(engine)
+                let previousVoice = values["voice"] as? String
+                values["voice"] = voice
+                guard let data = try? JSONSerialization.data(withJSONObject: values) else {
+                    saveError = "无法保存音色"
+                    return
+                }
+                BookSourceRuntimeStore.shared.put(sourceID: engine.sourceKey, key: "loginInfo", value: String(decoding: data, as: UTF8.self))
+                if previousEngine == id, previousVoice != voice { onDefaultVoiceChanged() }
             }
+            defaultEngine = id
         }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        playPreview(automatic: true)
     }
 
-    private func engineName(_ id: String) -> String {
-        guard let engine = model.engines.first(where: { String($0.id) == id }) else {
-            return speechVoiceName(id, voice: systemVoice, engines: model.engines)
-        }
-        if case .loaded(let voices)? = lists[engine.id] {
-            return engine.voiceDisplayName(voice: savedVoice(engine), voices: voices)
-        }
-        return speechVoiceName(id, voice: systemVoice, engines: model.engines)
-    }
-
-    private func select(_ id: String) {
-        didLocateSelection = true
-        selection = id
-        saveError = nil
-        feedback()
-    }
-
-    private func feedback() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-
-    private func playSystem(_ id: String) {
-        preview.configure(followsSystemRate: true, speechRate: 5, readByPage: false, voiceIdentifier: id)
-        preview.speak(sampleText)
+    private func playPreview(automatic: Bool = false) {
+        let text = automatic ? String(sampleText.prefix(80)) : sampleText
+        let system = bookVoice?.wrappedValue.voice ?? systemVoice
+        preview.configure(followsSystemRate: true, speechRate: 5, readByPage: false, voiceIdentifier: system)
+        if let engine = effectiveEngine {
+            preview.speakHTTP(engine: engine.usingVoice(bookVoice?.wrappedValue.voice), text: text)
+        } else if effectiveEngineID.isEmpty {
+            preview.speak(text)
+        } else { return }
+        if automatic { selectedPreview = UUID() }
     }
 
     private func stopPreview() {
         preview.stop()
-        if case .onlineVoice? = previewID {
-            BookSourceRuntimeStore.shared.put(sourceID: "httpTts:\(temporaryEngineID)", key: "loginInfo", value: "")
-        }
-        previewID = nil
-        previewError = nil
-    }
-
-    private func savedVoice(_ engine: HttpTTS) -> String {
-        savedVoices[engine.id] ?? savedSpeechVoice(engine)
-    }
-
-    private func voiceLoginInfo(_ voice: String, for engine: HttpTTS) throws -> String {
-        var values = speechLoginValues(engine)
-        values["voice"] = voice
-        return String(decoding: try JSONSerialization.data(withJSONObject: values), as: UTF8.self)
-    }
-
-    private func saveVoice(_ voice: String, for engine: HttpTTS) {
-        do {
-            BookSourceRuntimeStore.shared.put(sourceID: engine.sourceKey, key: "loginInfo", value: try voiceLoginInfo(voice, for: engine))
-            savedVoices[engine.id] = voice
-            saveError = nil
-            feedback()
-        } catch { saveError = error.localizedDescription }
-    }
-
-    private func loadVoices() async {
-        guard let engine = effectiveService, let address = engine.openAIServiceAddress, lists[engine.id] == nil else { return }
-        do {
-            let key = speechLoginValues(engine)["apiKey"] as? String ?? ""
-            let voices = try await HttpTTSService().voices(address: address, apiKey: key)
-            try Task.checkCancellation()
-            lists[engine.id] = voices.isEmpty ? .unavailable : .loaded(voices)
-        } catch {
-            guard !Task.isCancelled else { return }
-            if case HTTPClientError.statusResponse(let response) = error, [404, 405].contains(response.statusCode) {
-                lists[engine.id] = .unavailable
-            } else {
-                lists[engine.id] = .failed
-            }
-        }
+        selectedPreview = nil
+        saveError = nil
     }
 }
 
@@ -981,7 +940,7 @@ struct HttpTTSServiceSetupView: View {
         guard !address.isEmpty, let data = UserDefaults.standard.data(forKey: voiceCacheKey(address)) else { return [] }
         return (try? JSONDecoder().decode([HttpTTSVoice].self, from: data)) ?? []
     }
-    private static func storeVoices(_ voices: [HttpTTSVoice], for address: String) {
+    static func storeVoices(_ voices: [HttpTTSVoice], for address: String) {
         guard !voices.isEmpty, let data = try? JSONEncoder().encode(voices) else { return }
         UserDefaults.standard.set(data, forKey: voiceCacheKey(address))
     }

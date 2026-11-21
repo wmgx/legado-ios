@@ -144,65 +144,56 @@ extension ReaderView {
     }
 
     var speechPlaybackControls: some View {
-        HStack(spacing: 1) {
+        VStack(alignment: .leading, spacing: 4) {
             if let error = speech.errorMessage {
-                Text(error).font(.caption).foregroundStyle(.red).lineLimit(2)
-                Button("重试朗读") { readerPosition = speech.currentCharacterPosition; toggleSpeech() }
-            } else {
-                Button { handleTapAction(13) } label: {
-                    Group {
-                        if speech.isBuffering { ProgressView() }
-                        else { Image(systemName: speech.isPaused ? "play.fill" : "pause.fill") }
-                    }
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                HStack {
+                    Text(error).font(.caption).foregroundStyle(.red).lineLimit(2)
+                    Button("重试朗读") { readerPosition = speech.currentCharacterPosition; toggleSpeech() }
                 }
-                .accessibilityLabel(speech.isPaused ? "继续朗读" : "暂停朗读")
-                .accessibilityIdentifier("reader.speechPause")
-                .accessibilityValue(speech.isBuffering ? "正在准备音频" : String(format: "本章 %.1f%%", Double(speech.currentCharacterPosition) / Double(max(model.content.utf16.count, 1)) * 100))
             }
-            Spacer(minLength: 0)
             if speech.errorMessage == nil, !followsSpeechPosition {
                 if #available(iOS 16.0, *) {
                     ViewThatFits(in: .horizontal) {
-                        speechPositionCapsule(iconOnly: false).fixedSize(horizontal: true, vertical: false)
-                        speechPositionCapsule(iconOnly: true)
+                        speechControlRow(capsule: false)
+                        speechControlRow(capsule: true)
                     }
                 } else {
-                    speechPositionCapsule(iconOnly: true)
+                    speechControlRow(capsule: true)
                 }
+            } else {
+                speechControlRow(capsule: nil)
             }
-            speechRateButton
-            sleepTimerButton
-            Button { showsSpeechSettings = true } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("朗读设置")
-            readerChromeIconButton("xmark", label: "结束朗读") { stopSpeechIfNeeded() }
-                .accessibilityIdentifier("reader.speechStop")
         }
         .font(.subheadline)
         .buttonStyle(.plain)
     }
 
+    private func speechControlRow(capsule iconOnly: Bool?) -> some View {
+        HStack(spacing: 1) {
+            if let iconOnly {
+                speechPositionCapsule(iconOnly: iconOnly).fixedSize(horizontal: true, vertical: false)
+            }
+            speechRateButton
+            sleepTimerButton
+            Button { showsSpeechSettings = true } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .frame(minWidth: 52, maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("朗读设置")
+        }
+    }
+
     func speechPositionCapsule(iconOnly: Bool) -> some View {
         HStack(spacing: 0) {
-            Button {
-                followsSpeechPosition = true
-                readerPosition = speech.currentCharacterPosition
-                readerJumpPosition = nil
-                DispatchQueue.main.async { readerJumpPosition = speech.currentCharacterPosition }
-                showsReaderMenu = false
-            } label: {
+            Button(action: returnToSpeechPosition) {
                 speechPositionLabel("原进度", icon: "arrow.uturn.backward", iconOnly: iconOnly)
             }
             .accessibilityLabel("回到朗读位置")
             .accessibilityIdentifier("reader.returnToSpeech")
             Rectangle().fill(readerChromeTint.opacity(0.2)).frame(width: 0.5, height: 16)
             Button {
-                startParagraphSpeech(chapter: model.currentIndex, position: readerPosition)
+                speakFromCurrentPage()
             } label: {
                 speechPositionLabel("从本页听", icon: "headphones", iconOnly: iconOnly)
             }
@@ -211,6 +202,39 @@ extension ReaderView {
         }
         .font(.caption)
         .background { Capsule().fill(readerChromeTint.opacity(0.08)).padding(.vertical, 5) }
+    }
+
+    var showsSpeechPositionOverlay: Bool {
+        (speech.isSpeaking || speech.isPaused) && !followsSpeechPosition && speech.errorMessage == nil
+            && !showsReaderMenu && !showsTableOfContents && !showsStyleControls && !showsSpeechSettings
+    }
+
+    var floatingSpeechPositionCapsule: some View {
+        HStack(spacing: 0) {
+            floatingSpeechPositionButton("原进度", icon: "arrow.uturn.backward", action: returnToSpeechPosition)
+                .accessibilityLabel("回到朗读位置")
+                .accessibilityIdentifier("reader.returnToSpeech")
+            Rectangle().fill(foregroundColor.opacity(0.25)).frame(width: 0.5, height: 14)
+            floatingSpeechPositionButton("从本页听", icon: "headphones", action: speakFromCurrentPage)
+                .accessibilityIdentifier("reader.speechFromPage")
+        }
+        .buttonStyle(.plain)
+        .background(Capsule().fill(foregroundColor.opacity(0.10)))
+        .fixedSize()
+        .transition(.opacity)
+    }
+
+    private func floatingSpeechPositionButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 13))
+                Text(title).font(.system(size: 14))
+            }
+            .foregroundStyle(foregroundColor.opacity(0.75))
+            .padding(.horizontal, 14)
+            .frame(height: 32)
+            .contentShape(SpeechPositionHitArea())
+        }
     }
 
     @ViewBuilder
@@ -318,7 +342,7 @@ extension ReaderView {
 
     func moveChapter(_ direction: Int) {
         pendingChapter = nil
-        stopSpeechIfNeeded()
+        detachSpeechPosition()
         if pageAnimation != 3 {
             advanceToPreparedPagedChapter(direction, position: 0)
             return
@@ -403,5 +427,173 @@ extension ReaderView {
         saveProgress()
         guard enableReadRecord else { return }
         Task { await activity.checkpoint(book) }
+    }
+}
+
+private struct SpeechPositionHitArea: Shape {
+    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: 0, dy: -6)) }
+}
+
+struct SpeechMenuHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+extension ReaderView {
+    @ViewBuilder var readerPlaybackNotice: some View {
+        if !pausesAutoReading && !showsAutoReadControls && !showsDownloads && sourceSwitchBook == nil {
+            if let error = speech.errorMessage {
+                HStack {
+                    Text(error).lineLimit(2)
+                    Button("重试朗读") {
+                        startParagraphSpeech(chapter: model.currentIndex, position: readerPosition)
+                    }
+                    .fixedSize()
+                }
+                .foregroundStyle(.primary)
+                .font(.caption)
+                .padding(12)
+                .background(ReadingTheme.canvas, in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 12).padding(.bottom, 40)
+                .accessibilityIdentifier("reader.speechError")
+            } else if isAutoReading {
+                Button {
+                    showsAutoReadControls = true
+                } label: {
+                    Label("自动阅读中", systemImage: "play.fill")
+                        .font(.footnote)
+                        .padding(.horizontal, 12).frame(minHeight: 44)
+                        .background(ReadingTheme.canvas, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 12).padding(.bottom, 40)
+                .accessibilityIdentifier("reader.autoReadingStatus")
+            }
+        }
+    }
+
+    private var showsSpeechMiniPlayer: Bool {
+        (speech.isSpeaking || speech.isPaused || speech.isBuffering)
+            && !showsTableOfContents && !showsStyleControls && !showsSpeechSettings && !showsBookmarks
+            && !showsDownloads && !showsContentSearch && !showsReplaceRules && !showsContentEditor
+            && sourceSwitchBook == nil && illustrationChapter == nil && selectionRule == nil
+            && !showsCustomSpeechTimer && !showsSpeechRate && !showsSpeechTimer
+            && !showsClickActionSettings && !showsBackgroundPicker && !showsFontImporter
+    }
+
+    var speechMiniPlayerOverlay: some View {
+        GeometryReader { geometry in
+            if showsSpeechMiniPlayer {
+                let size = geometry.size
+                let halfWidth = (156 + max(8, speechMiniTimerWidth)) / 2
+                let readerWidth = readerUsesFacingPages(in: size) ? size.width : min(size.width, readingColumnMaxWidth)
+                let sideInset = (size.width - readerWidth) / 2
+                let nearEdge = sideInset + halfWidth + 12
+                let farEdge = max(nearEdge, size.width - nearEdge)
+                let top = min(56, size.height / 2)
+                let bottomClearance = showsReaderMenu ? speechMenuHeight + 40
+                    : (showsSpeechPositionOverlay ? max(56, footerPaddingBottom + 58) : 56)
+                let bottom = max(size.height - bottomClearance, top)
+                let x = speechPlayerTrailing ? farEdge : nearEdge
+                let y: CGFloat = speechPlayerHeight < 0 ? size.height - 148 : size.height * CGFloat(speechPlayerHeight)
+                let restingY = min(max(y, top), bottom)
+                speechMiniPlayer
+                    .position(x: min(max(x + miniPlayerDrag.width, nearEdge - 12), farEdge + 12),
+                              y: min(max(restingY + miniPlayerDrag.height, top), bottom))
+                    .highPriorityGesture(DragGesture(minimumDistance: 4)
+                        .onChanged { miniPlayerDrag = $0.translation }
+                        .onEnded { value in
+                            let finalY = min(max(restingY + value.translation.height, top), bottom)
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                                speechPlayerTrailing = x + value.translation.width > size.width / 2
+                                speechPlayerHeight = finalY / max(size.height, 1)
+                                miniPlayerDrag = .zero
+                            }
+                        })
+                    .animation(.spring(response: 0.3, dampingFraction: 0.85), value: bottom)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: showsSpeechMiniPlayer)
+    }
+
+    private var speechMiniTimerWidth: CGFloat {
+        guard speechTimer != nil else { return 0 }
+        let font = UIFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        return ceil((speechTimerLabel as NSString).size(withAttributes: [.font: font]).width) + 16
+    }
+
+    private var speechMiniPlayer: some View {
+        let ink = Color(uiColor: isAppDark ? .white : .black)
+        let progress = min(max(Double(speech.currentCharacterPosition) / Double(max(speechChapterText.utf16.count, 1)), 0), 1)
+        return HStack(spacing: 0) {
+            Button { showsReaderMenu = true } label: {
+                if let cover = book.customCoverUrl ?? book.coverUrl, !cover.isEmpty {
+                    BookCoverArtwork(title: book.name, author: book.author, remoteURL: cover, width: 44, height: 44)
+                        .clipShape(Circle())
+                } else {
+                    Text(String(book.name.prefix(1)))
+                        .font(.headline).foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Color.accentColor, in: Circle())
+                }
+            }
+            .accessibilityLabel("打开朗读控制")
+            .padding(.trailing, 12)
+            Button { handleTapAction(13) } label: {
+                ZStack {
+                    Circle().strokeBorder(ink.opacity(0.15), lineWidth: 2)
+                    if speech.isBuffering {
+                        TimelineView(.animation) { context in
+                            Circle().trim(from: 0, to: 0.24)
+                                .stroke(ink.opacity(0.8), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                                .padding(1)
+                                .rotationEffect(.degrees(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360))
+                        }
+                    } else {
+                        Circle().trim(from: 0, to: progress)
+                            .stroke(ink.opacity(0.8), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .padding(1)
+                            .rotationEffect(.degrees(-90))
+                    }
+                    Image(systemName: speech.isPaused ? "play.fill" : "pause.fill").font(.system(size: 16))
+                }
+                .frame(width: 40, height: 40)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(speech.isPaused ? "继续朗读" : "暂停朗读")
+            .accessibilityIdentifier("reader.speechPause")
+            .accessibilityValue(String(format: "本章 %.1f%%", progress * 100))
+            if speechTimer != nil {
+                Text(speechTimerLabel)
+                    .font(.system(size: 13).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .frame(width: speechMiniTimerWidth)
+                    .accessibilityLabel("定时关闭剩余时间")
+                    .accessibilityValue(speechTimerLabel)
+                    .accessibilityIdentifier("reader.speechMiniTimer")
+            } else {
+                Spacer(minLength: 8).frame(width: 8)
+            }
+            Button { stopSpeechIfNeeded() } label: {
+                Image(systemName: "xmark").font(.system(size: 15))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("结束朗读")
+            .accessibilityIdentifier("reader.speechStop")
+        }
+        .foregroundStyle(ink)
+        .buttonStyle(.plain)
+        .padding(.leading, 6)
+        .padding(.trailing, 10)
+        .frame(height: 56)
+        .background((isAppDark ? Color(uiColor: UIColor.secondarySystemBackground.resolvedColor(with: .init(userInterfaceStyle: .dark))) : .white), in: Capsule())
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 2)
+        .contentShape(Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("reader.speechMiniPlayer")
     }
 }

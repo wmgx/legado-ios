@@ -129,50 +129,64 @@ extension ReaderView {
 
     var tableOfContentsDrawer: some View {
         GeometryReader { geometry in
-            if showsTableOfContents {
-                ZStack(alignment: .leading) {
-                    Button(action: closeTableOfContents) {
-                        Color.black.opacity(0.35).ignoresSafeArea()
-                    }
-                    .buttonStyle(.plain).accessibilityLabel("关闭目录")
-                    tableOfContents
-                        .frame(width: min(420, geometry.size.width * 0.88))
-                        .frame(maxHeight: .infinity)
-                        .background(Color(uiColor: .systemGroupedBackground))
-                        .shadow(color: .black.opacity(0.2), radius: 16, x: 4)
-                        .offset(x: tocDrag)
-                        .simultaneousGesture(DragGesture(minimumDistance: 20)
-                            .onChanged { value in
-                                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                                tocDrag = min(value.translation.width, 0)
-                            }
-                            .onEnded { value in
-                                if tocDrag < -70 || (tocDrag < 0 && value.predictedEndTranslation.width < -120) {
-                                    closeTableOfContents()
-                                }
-                                withAnimation(.easeOut(duration: 0.2)) { tocDrag = 0 }
-                            })
-                        .accessibilityAddTraits(.isModal)
-                        .accessibilityAction(.escape) { closeTableOfContents() }
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier("reader.toc.drawer")
-                        .transition(.move(edge: .leading))
-                        .task(id: tocOpening) {
-                            // Give the shell a display update before mounting the list.
-                            try? await Task.sleep(nanoseconds: 20_000_000)
-                            guard !Task.isCancelled, showsTableOfContents else { return }
-                            tocPrepared = true
-                            // Cover the rest of a same-coordinate double tap after the slide.
-                            try? await Task.sleep(nanoseconds: 300_000_000)
-                            guard !Task.isCancelled, showsTableOfContents else { return }
-                            if #unavailable(iOS 17) { tocAnimationFinished = true }
-                            tocAcceptsRepeatTap = true
-                        }
-                        .task(id: tocAnimationFinished) {
-                            guard tocAnimationFinished else { return }
-                            await downloads.refresh(book: book)
-                        }
+            let width = min(420, geometry.size.width * 0.88)
+            ZStack(alignment: .leading) {
+                Button(action: closeTableOfContents) {
+                    Color.black.opacity(0.35).ignoresSafeArea()
                 }
+                .buttonStyle(.plain).accessibilityLabel("关闭目录")
+                .opacity(showsTableOfContents ? 1 : 0)
+
+                ZStack {
+                    if tocPrepared {
+                        tableOfContents
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .frame(width: width)
+                .frame(maxHeight: .infinity)
+                .background(Color(uiColor: .systemGroupedBackground))
+                .shadow(color: .black.opacity(0.2), radius: 16, x: 4)
+                .offset(x: showsTableOfContents ? tocDrag : -width)
+                .opacity(showsTableOfContents || tocPrepared ? 1 : 0)
+                .simultaneousGesture(DragGesture(minimumDistance: 20)
+                    .onChanged { value in
+                        guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                        tocDrag = min(value.translation.width, 0)
+                    }
+                    .onEnded { value in
+                        if tocDrag < -70 || (tocDrag < 0 && value.predictedEndTranslation.width < -120) {
+                            closeTableOfContents()
+                        }
+                        withAnimation(.easeOut(duration: 0.2)) { tocDrag = 0 }
+                    })
+                .accessibilityAddTraits(.isModal)
+                .accessibilityAction(.escape) { closeTableOfContents() }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(showsTableOfContents ? "reader.toc.drawer" : "")
+                .task(id: tocOpening) {
+                    guard showsTableOfContents else { return }
+                    // Cover the rest of a same-coordinate double tap after the slide.
+                    try? await Task.sleep(nanoseconds: 320_000_000)
+                    guard !Task.isCancelled, showsTableOfContents else { return }
+                    if #unavailable(iOS 17) { tocAnimationFinished = true }
+                    tocAcceptsRepeatTap = true
+                }
+                .task(id: tocAnimationFinished) {
+                    guard tocAnimationFinished, showsTableOfContents else { return }
+                    // Keep table creation and initial positioning out of the slide.
+                    tocPrepared = true
+                    await downloads.refresh(book: book)
+                }
+            }
+            .allowsHitTesting(showsTableOfContents)
+            .accessibilityHidden(!showsTableOfContents)
+            .task(id: showsTableOfContents) {
+                guard !showsTableOfContents, tocPrepared else { return }
+                try? await Task.sleep(nanoseconds: 240_000_000)
+                guard !Task.isCancelled else { return }
+                tocPrepared = false
             }
         }
     }
@@ -317,7 +331,7 @@ extension ReaderView {
 
     private func selectTOCChapter(_ chapter: BookChapter) {
         guard let index = model.chapters.firstIndex(where: { $0.id == chapter.id }) else { return }
-        stopSpeechIfNeeded()
+        detachSpeechPosition()
         saveProgress(immediate: true)
         readerJumpPosition = nil
         pendingChapter = nil

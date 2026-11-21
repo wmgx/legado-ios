@@ -534,16 +534,15 @@ final class LiveReadingFlowUITests: XCTestCase {
         showReaderMenu()
         XCTAssertFalse(app.navigationBars["朗读设置"].exists)
         XCTAssertTrue(app.buttons["暂停朗读"].waitForExistence(timeout: 30))
-        waitUntil("Audio buffering finishes", timeout: 60) { !self.app.progressIndicators["正在准备音频"].exists }
         let playback = app.buttons["reader.speechPause"]
         func waitForSpeechProgress() {
             XCTAssertTrue(playback.waitForExistence(timeout: 10))
             waitUntil("Audio is prepared", timeout: 90) {
-                playback.label == "暂停朗读" && playback.value as? String != "正在准备音频"
+                playback.label == "暂停朗读" && playback.value != nil
             }
             let before = playback.value as? String
             waitUntil("Decoded audio advances", timeout: 90) {
-                playback.label == "暂停朗读" && playback.value as? String != before && playback.value as? String != "正在准备音频"
+                playback.label == "暂停朗读" && playback.value as? String != before
             }
             var previous = -1
             for _ in 0..<3 {
@@ -564,7 +563,7 @@ final class LiveReadingFlowUITests: XCTestCase {
             XCTAssertTrue(app.buttons["继续朗读"].waitForExistence(timeout: 5))
         }
         app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.35)).tap()
-        XCTAssertFalse(app.buttons["reader.speechPause"].exists, "Speech controls must hide with the reader menu")
+        XCTAssertTrue(playback.exists, "The mini player stays visible after dismissing the menu")
         let paragraphButtons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "reader.paragraph."))
         let candidate = try XCTUnwrap(paragraphButtons.allElementsBoundByIndex.first {
             let frame = $0.frame
@@ -607,6 +606,9 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertNotEqual(detached, before, mode == "3" ? (continuous.value as? String ?? "") : page.label)
         Thread.sleep(forTimeInterval: 3)
         XCTAssertEqual(visiblePosition(), detached, "Manual navigation must not snap back to speech")
+        XCTAssertTrue(app.buttons["reader.returnToSpeech"].exists)
+        XCTAssertTrue(app.buttons["reader.speechFromPage"].exists)
+        attach("guide-\(theme)-speech-position-floating")
         showReaderMenu()
         XCTAssertTrue(app.buttons["reader.speechPause"].exists)
         XCTAssertFalse(app.buttons["朗读上一段"].exists)
@@ -618,7 +620,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["reader.speechFromPage"].exists)
         attach("guide-\(theme)-speech-menu")
         app.buttons["reader.returnToSpeech"].tap()
-        XCTAssertFalse(app.buttons["reader.speechPause"].exists)
+        XCTAssertTrue(playback.exists)
         showReaderMenu()
         XCTAssertFalse(app.buttons["reader.returnToSpeech"].exists, "Returning must restore speech following")
         waitForSpeechProgress()
@@ -644,7 +646,7 @@ final class LiveReadingFlowUITests: XCTestCase {
             let end = continuous.coordinate(withNormalizedOffset: .init(dx: 0.65, dy: 0.2))
             start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
         } else { app.swipeLeft() }
-        showReaderMenu()
+        XCTAssertTrue(app.buttons["reader.speechFromPage"].waitForExistence(timeout: 5))
         app.buttons["reader.speechFromPage"].tap()
         showReaderMenu()
         waitForSpeechProgress()
@@ -998,6 +1000,12 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "复制")).firstMatch.exists)
         attach("reader-selection-menu")
+        let dismissSelection = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.56))
+        dismissSelection.tap()
+        waitUntil("The first center tap only dismisses selection", timeout: 5) { !add.exists }
+        XCTAssertFalse(app.buttons["目录"].exists)
+        app.coordinate(withNormalizedOffset: .init(dx: 0.3, dy: 0.34)).press(forDuration: 1.2)
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
         let name = app.textFields["名称"]
         XCTAssertTrue(name.waitForExistence(timeout: 10))

@@ -505,8 +505,12 @@ final class ReaderViewModel: ObservableObject {
         }
     }
 
-    func nextSpeechContent(rules: [ReplaceRule]) async -> String? {
-        guard let chapter = nextReadableChapter(after: currentIndex) else { return nil }
+    func nextReadableIndex(after index: Int) -> Int? {
+        readableIndex(from: index, direction: 1)
+    }
+
+    func nextSpeechContent(after index: Int? = nil, rules: [ReplaceRule]) async -> String? {
+        guard let chapter = nextReadableChapter(after: index ?? currentIndex) else { return nil }
         let report: ChapterContentReport
         if let source {
             report = await contentCoordinator.load(
@@ -562,9 +566,10 @@ final class ReaderViewModel: ObservableObject {
     }
 
     @discardableResult
-    func setTTSEngine(_ value: String?) -> Book {
+    func setTTSVoice(engine: String?, voice: String?) -> Book {
         var config = book.readConfig ?? BookReadConfig()
-        config.ttsEngine = value
+        config.ttsEngine = engine
+        config.ttsVoice = voice
         book.readConfig = config
         return book
     }

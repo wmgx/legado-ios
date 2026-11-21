@@ -130,6 +130,7 @@ public struct BookReadConfig: Codable, Hashable, Sendable {
     public var useReplaceRule: Bool?
     public var delTag: Int64 = 0
     public var ttsEngine: String?
+    public var ttsVoice: String?
     public var splitLongChapter = true
     public var readSimulating = false
     public var startDate: String?
@@ -143,7 +144,7 @@ public struct BookReadConfig: Codable, Hashable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case reverseToc, pageAnim, reSegment, imageStyle, useReplaceRule, delTag, ttsEngine
+        case reverseToc, pageAnim, reSegment, imageStyle, useReplaceRule, delTag, ttsEngine, ttsVoice
         case splitLongChapter, readSimulating, startDate, startChapter, dailyChapters
         case openCredits, closeCredits, playMode, playSpeed, epubLocation, readChapterTitles
     }
@@ -159,6 +160,7 @@ public struct BookReadConfig: Codable, Hashable, Sendable {
         useReplaceRule = try value.decodeIfPresent(Bool.self, forKey: .useReplaceRule)
         delTag = try value.decodeIfPresent(Int64.self, forKey: .delTag) ?? 0
         ttsEngine = try value.decodeIfPresent(String.self, forKey: .ttsEngine)
+        ttsVoice = try value.decodeIfPresent(String.self, forKey: .ttsVoice)
         splitLongChapter = try value.decodeIfPresent(Bool.self, forKey: .splitLongChapter) ?? true
         readSimulating = try value.decodeIfPresent(Bool.self, forKey: .readSimulating) ?? false
         startDate = try value.decodeIfPresent(String.self, forKey: .startDate)
