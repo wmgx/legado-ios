@@ -107,17 +107,19 @@ extension ReaderView {
             Rectangle().fill(Color(uiColor: .separator).opacity(0.35)).frame(height: 0.5)
             LazyVGrid(columns: readerToolbarColumns, spacing: 12) {
                 readerChromeAction("list.bullet", "目录") {
-                    showsReaderMenu = false
-                    showsTableOfContents = true
+                    openTableOfContents()
                 }
                 if model.canEditContent {
                     readerChromeAction("arrow.triangle.2.circlepath", "换源", action: openSourceSwitch)
                     .accessibilityIdentifier("reader.changeSource")
                     .accessibilityValue(book.originName)
                 }
-                readerChromeAction("headphones", "朗读", isActive: speech.isSpeaking) {
+                readerChromeAction("headphones", "朗读", isActive: speech.isSpeaking, isLoading: loadingReaderSpeech) {
+                    guard !loadingReaderSpeech else { return }
+                    loadingReaderSpeech = true
                     let generation = speechStartGeneration
                     Task {
+                        defer { loadingReaderSpeech = false }
                         await loadHTTPEngines()
                         guard generation == speechStartGeneration else { return }
                         handleTapAction(13)
@@ -277,12 +279,18 @@ extension ReaderView {
         .accessibilityLabel(label)
     }
 
-    func readerChromeAction(_ icon: String, _ title: String, isActive: Bool = false, action: @escaping () -> Void) -> some View {
+    func readerChromeAction(_ icon: String, _ title: String, isActive: Bool = false, isLoading: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: min(toolbarIconSize, 28), weight: .regular))
-                    .frame(height: 28)
+                Group {
+                    if isLoading {
+                        ProgressView()
+                    } else {
+                        Image(systemName: icon)
+                            .font(.system(size: min(toolbarIconSize, 28), weight: .regular))
+                    }
+                }
+                .frame(height: 28)
                 Text(title)
                     .font(.caption)
                     .foregroundStyle(isActive ? Color.primary : .secondary)
@@ -291,6 +299,7 @@ extension ReaderView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(isLoading)
         .accessibilityLabel(title)
     }
 

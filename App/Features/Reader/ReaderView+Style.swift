@@ -553,8 +553,7 @@ extension ReaderView {
                 await library.addOrUpdate(updatedBook)
             }
         case 10:
-            showsReaderMenu = false
-            showsTableOfContents = true
+            openTableOfContents()
         case 11:
             showsReaderMenu = false
             showsContentSearch = true

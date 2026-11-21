@@ -8,6 +8,7 @@ struct BookDownloadView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: BookLibraryModel
     @State private var startError: String?
+    @State private var isStarting = false
     @ObservedObject private var downloads = BookDownloadModel.shared
     @State private var wholeBook: Bool
     @State private var count = "50"
@@ -80,14 +81,22 @@ struct BookDownloadView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
                         }
-                        Button(remaining.isEmpty ? "已全部下载" : "下载 \(remaining.count) 章") {
+                        Button {
+                            guard !isStarting, downloads.progress[book.bookUrl]?.stage != .downloading else { return }
+                            isStarting = true
                             Task {
+                                defer { isStarting = false }
                                 if !library.contains(book) { await library.addOrUpdate(book) }
                                 guard library.contains(book) else { startError = library.errorMessage ?? "无法保存到书架"; return }
+                                guard downloads.progress[book.bookUrl]?.stage != .downloading else { return }
                                 downloads.start(book: book, source: source, jobs: remaining)
                             }
-                        }.disabled(remaining.isEmpty)
-                            .accessibilityIdentifier("download.start")
+                        } label: {
+                            if isStarting { ProgressView() }
+                            else { Text(remaining.isEmpty ? "已全部下载" : "下载 \(remaining.count) 章") }
+                        }
+                        .disabled(remaining.isEmpty || isStarting)
+                        .accessibilityIdentifier("download.start")
                     } header: { Text("下载范围") } footer: { Text("已下载章节可离线阅读，不会被自动清理。") }
                 }
             }

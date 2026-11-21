@@ -60,12 +60,13 @@ struct SpeechSettingsView: View {
                     .accessibilityIdentifier("speech.previewText")
                 Button(action: playPreview) {
                     HStack {
-                        Label(preview.isSpeaking || preview.isPaused ? "停止试听" : "试听当前声音", systemImage: preview.isSpeaking || preview.isPaused ? "stop.fill" : "play.fill")
+                        Label(preview.isPreviewActive ? "停止试听" : "试听当前声音", systemImage: preview.isPreviewActive ? "stop.fill" : "play.fill")
                         Spacer()
                         if preview.isBuffering { ProgressView() }
                     }
                 }
-                .disabled(testText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (!engineID.isEmpty && engine == nil))
+                .disabled(!preview.isPreviewActive &&
+                          (testText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (!engineID.isEmpty && engine == nil)))
                 .accessibilityIdentifier("speech.preview")
                 if model.isLoading { ProgressView("正在加载引擎…") }
                 else if !engineID.isEmpty && engine == nil { Text("所选引擎已移除，请重新选择。").font(.footnote).foregroundStyle(.red) }
@@ -111,7 +112,7 @@ struct SpeechSettingsView: View {
     }
 
     private func playPreview() {
-        if preview.isSpeaking || preview.isPaused { preview.stop(); return }
+        if preview.isPreviewActive { preview.stop(); return }
         preview.configure(followsSystemRate: followsRate, speechRate: rate, readByPage: false,
                           streamsHTTPAudio: streamsAudio, voiceIdentifier: voice, ignoresAudioFocus: mixesAudio,
                           pausesForPhoneCalls: pausesForCalls, bookName: bookName ?? "试听")
@@ -702,21 +703,25 @@ struct HttpTTSManagementView: View {
                     .accessibilityIdentifier("speech.configure.\(engine.id)")
                     .contextMenu { engineActions(engine) }
                     Button {
+                        if previewID == engine.id, preview.isPreviewActive {
+                            preview.stop()
+                            return
+                        }
                         if previewID != engine.id { preview.stop() }
                         previewID = engine.id
                         preview.configure(followsSystemRate: true, speechRate: 5, readByPage: false)
                         preview.toggleHTTP(engine: engine, text: sampleText)
                     } label: {
-                        Image(systemName: previewID == engine.id && preview.isSpeaking ? "stop.circle" : "play.circle")
+                        Image(systemName: previewID == engine.id && preview.isPreviewActive ? "stop.circle" : "play.circle")
                             .font(.title2).frame(width: 44, height: 44)
-                    }.accessibilityLabel(previewID == engine.id && preview.isSpeaking ? "停止试听" : "试听")
+                    }.accessibilityLabel(previewID == engine.id && preview.isPreviewActive ? "停止试听" : "试听")
                         .accessibilityIdentifier("speech.preview.\(engine.id)")
                     Menu { engineActions(engine) } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
                         .accessibilityLabel("管理 \(engine.name)")
                         .accessibilityIdentifier("speech.manage.\(engine.id)")
                 }
                 if previewID == engine.id {
-                    if preview.isBuffering { ProgressView("正在准备音频…") }
+                    if preview.isBuffering { ProgressView() }
                     else if preview.isSpeaking { Text("正在朗读").font(.caption).accessibilityIdentifier("speech.enginePlayback") }
                     if let error = preview.errorMessage {
                         Text(error).font(.caption).foregroundStyle(.red).accessibilityIdentifier("speech.engineError")
@@ -1041,12 +1046,13 @@ struct HttpTTSServiceSetupView: View {
                     .lineLimit(3)
                     .accessibilityIdentifier("speech.serviceText")
                 Button { playPreview() } label: {
-                    Label(preview.isSpeaking || preview.isPaused ? "停止试听" : "试听当前声音",
-                          systemImage: preview.isSpeaking || preview.isPaused ? "stop.fill" : "play.fill")
-                }.disabled(!valid || testText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || loadingVoices || saving)
+                    Label(preview.isPreviewActive ? "停止试听" : "试听当前声音",
+                          systemImage: preview.isPreviewActive ? "stop.fill" : "play.fill")
+                }.disabled(!preview.isPreviewActive &&
+                           (!valid || testText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || loadingVoices || saving))
                     .accessibilityIdentifier("speech.servicePreview")
                 if hasTested {
-                    if preview.isBuffering { ProgressView("正在准备音频…") }
+                    if preview.isBuffering { ProgressView() }
                     else if preview.isSpeaking {
                         Label("连接成功，正在试听", systemImage: "checkmark.circle")
                             .font(.footnote).accessibilityIdentifier("speech.servicePlayback")
@@ -1125,8 +1131,8 @@ struct HttpTTSServiceSetupView: View {
     }
 
     private func playPreview() {
+        if preview.isPreviewActive { preview.stop(); return }
         dismissKeyboard()
-        if preview.isSpeaking || preview.isPaused { preview.stop(); return }
         do {
             error = nil
             let engine = try makeEngine(id: previewID)
@@ -1218,14 +1224,16 @@ struct HttpTTSEditorView: View {
             }
             Section("试听") {
                 TextField("试听文本", text: $testText)
-                Button(speech.isSpeaking ? "停止试听" : "试听此引擎", systemImage: speech.isSpeaking ? "stop.fill" : "play.fill") {
+                Button(speech.isPreviewActive ? "停止试听" : "试听此引擎", systemImage: speech.isPreviewActive ? "stop.fill" : "play.fill") {
+                    if speech.isPreviewActive { speech.stop(); return }
                     var previewEngine = engine
                     previewEngine.id = previewID
                     BookSourceRuntimeStore.shared.put(sourceID: previewEngine.sourceKey, key: "loginInfo", value: loginInfo)
                     speech.configure(followsSystemRate: followsRate, speechRate: rate, readByPage: false, streamsHTTPAudio: streamsAudio)
                     speech.toggleHTTP(engine: previewEngine, text: testText)
                 }
-                .disabled(engine.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || testText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!speech.isPreviewActive &&
+                          (engine.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || testText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 if speech.isBuffering { ProgressView("正在准备音频…") }
                 if let error = speech.errorMessage { Text(error).foregroundStyle(.red).font(.footnote) }
             }
@@ -1719,4 +1727,9 @@ private struct HttpTTSRequestEditor: View {
             }
         } catch { self.error = error.localizedDescription }
     }
+}
+
+
+private extension ReaderSpeechController {
+    var isPreviewActive: Bool { isBuffering || isSpeaking || isPaused }
 }

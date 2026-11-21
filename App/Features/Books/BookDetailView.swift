@@ -12,6 +12,7 @@ struct BookDetailView: View {
     @State private var showsTableOfContents = false
     @State private var showsShelfSwitchConfirmation = false
     @State private var isSwitchingShelfSource = false
+    @State private var isAddingToShelf = false
     @State private var switchError: String?
     private let searchResult: SearchBook?
 
@@ -232,18 +233,28 @@ struct BookDetailView: View {
             } else if onShelf {
                 showsRemoveConfirmation = true
             } else {
-                Task { await saveCurrentBook() }
+                guard !isAddingToShelf else { return }
+                isAddingToShelf = true
+                Task {
+                    defer { isAddingToShelf = false }
+                    await saveCurrentBook()
+                }
             }
         } label: {
-            Label(
-                shelfBook != nil && !sameSource ? "换到此来源" : (sameSource || onShelf ? "已在书架" : "加入书架"),
-                systemImage: shelfBook != nil && !sameSource ? "arrow.triangle.2.circlepath" : (sameSource || onShelf ? "checkmark" : "plus")
-            )
+            Group {
+                if isAddingToShelf { ProgressView() }
+                else {
+                    Label(
+                        shelfBook != nil && !sameSource ? "换到此来源" : (sameSource || onShelf ? "已在书架" : "加入书架"),
+                        systemImage: shelfBook != nil && !sameSource ? "arrow.triangle.2.circlepath" : (sameSource || onShelf ? "checkmark" : "plus")
+                    )
+                }
+            }
             .font(.subheadline)
             .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 28)
         }
         .readingSecondaryButtonStyle()
-        .disabled(sameSource || isSwitchingShelfSource || (shelfBook != nil && model.state != .ready))
+        .disabled(sameSource || isAddingToShelf || isSwitchingShelfSource || (shelfBook != nil && model.state != .ready))
     }
 
     private func switchShelfSource(from book: Book) async {

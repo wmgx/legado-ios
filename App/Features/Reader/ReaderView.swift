@@ -22,9 +22,16 @@ struct ReaderView: View {
     @StateObject var speech = ReaderSpeechController(publishesNowPlaying: true)
     @ObservedObject var downloads = BookDownloadModel.shared
     @State var showsDownloads = false
+    @State var loadingReaderSpeech = false
     @State var tocFilter = 0
     @State var visitedChapters = Set<String>()
     @State var showsTableOfContents = false
+    @State var tocOpening = UUID()
+    @State var tocAnimationFinished = false
+    @State var tocAcceptsRepeatTap = false
+    @State var tocPrepared = false
+    @State var tocPositioned: TOCPosition?
+    @State var tocLocateRevision = 0
     @State var showsDrawerBookmarks = false
     @State var tocDrag: CGFloat = 0
     @State var showsBookmarks = false
@@ -354,14 +361,6 @@ struct ReaderView: View {
         }
         .animation(.easeOut(duration: 0.2), value: showsAutoReadControls)
         .overlay { tableOfContentsDrawer }
-        .animation(.easeOut(duration: 0.24), value: showsTableOfContents)
-        .onChange(of: showsTableOfContents) { shown in
-            if shown {
-                tocSearch = ""; tocDrag = 0
-                showsDrawerBookmarks = false
-                Task { await downloads.refresh(book: book) }
-            }
-        }
         .readingSelectionSheet(isPresented: $showsDownloads) {
             if let source = sourceLibrary.sources.first(where: { $0.id == book.origin }) {
                 BookDownloadView(book: book, chapters: model.chapters, source: source, startIndex: model.currentIndex)

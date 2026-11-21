@@ -86,11 +86,52 @@ extension ReaderView {
         }
     }
 
+    struct TOCPosition: Equatable {
+        let currentID: String?
+        let chapters: [BookChapter]
+        let descending: Bool
+        let filter: Int
+        let search: String
+        let cached: Set<String>
+        let locateRevision: Int
+    }
+
+    func openTableOfContents() {
+        guard !showsTableOfContents else { return }
+        tocSearch = ""
+        tocDrag = 0
+        showsDrawerBookmarks = false
+        tocPrepared = false
+        tocPositioned = nil
+        tocAnimationFinished = false
+        tocAcceptsRepeatTap = false
+        let opening = UUID()
+        tocOpening = opening
+        if #available(iOS 17, *) {
+            withAnimation(.easeOut(duration: 0.24), completionCriteria: .removed) {
+                showsReaderMenu = false
+                showsTableOfContents = true
+            } completion: {
+                guard showsTableOfContents, tocOpening == opening else { return }
+                tocAnimationFinished = true
+            }
+        } else {
+            withAnimation(.easeOut(duration: 0.24)) {
+                showsReaderMenu = false
+                showsTableOfContents = true
+            }
+        }
+    }
+
+    func closeTableOfContents() {
+        withAnimation(.easeOut(duration: 0.24)) { showsTableOfContents = false }
+    }
+
     var tableOfContentsDrawer: some View {
         GeometryReader { geometry in
             if showsTableOfContents {
                 ZStack(alignment: .leading) {
-                    Button { showsTableOfContents = false } label: {
+                    Button(action: closeTableOfContents) {
                         Color.black.opacity(0.35).ignoresSafeArea()
                     }
                     .buttonStyle(.plain).accessibilityLabel("关闭目录")
@@ -107,25 +148,48 @@ extension ReaderView {
                             }
                             .onEnded { value in
                                 if tocDrag < -70 || (tocDrag < 0 && value.predictedEndTranslation.width < -120) {
-                                    showsTableOfContents = false
+                                    closeTableOfContents()
                                 }
                                 withAnimation(.easeOut(duration: 0.2)) { tocDrag = 0 }
                             })
                         .accessibilityAddTraits(.isModal)
-                        .accessibilityAction(.escape) { showsTableOfContents = false }
+                        .accessibilityAction(.escape) { closeTableOfContents() }
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("reader.toc.drawer")
                         .transition(.move(edge: .leading))
+                        .task(id: tocOpening) {
+                            // Give the shell a display update before mounting the list.
+                            try? await Task.sleep(nanoseconds: 20_000_000)
+                            guard !Task.isCancelled, showsTableOfContents else { return }
+                            tocPrepared = true
+                            // Cover the rest of a same-coordinate double tap after the slide.
+                            try? await Task.sleep(nanoseconds: 300_000_000)
+                            guard !Task.isCancelled, showsTableOfContents else { return }
+                            if #unavailable(iOS 17) { tocAnimationFinished = true }
+                            tocAcceptsRepeatTap = true
+                        }
+                        .task(id: tocAnimationFinished) {
+                            guard tocAnimationFinished else { return }
+                            await downloads.refresh(book: book)
+                        }
                 }
             }
         }
     }
 
     var tableOfContents: some View {
-        let read = readChapterTitles
+        let read = tocPrepared ? readChapterTitles : []
         let cached = downloads.cachedURLs[book.bookUrl] ?? []
+        let chapters = tocPrepared && !showsDrawerBookmarks ? tocChapters(read: read, cached: cached) : []
+        let position = TOCPosition(currentID: model.currentChapter?.id, chapters: chapters,
+                                   descending: tocDescending, filter: tocFilter, search: tocSearch,
+                                   cached: tocFilter >= 3 ? cached : [], locateRevision: tocLocateRevision)
+        let canSelect = tocAnimationFinished && tocAcceptsRepeatTap
+        let rowsReady = canSelect && tocPositioned == position
+        let tabsReady = canSelect && (tocPositioned != nil || model.chapters.isEmpty)
+        let opening = tocOpening
         let bookmarks = showsDrawerBookmarks ? activity.bookmarks(for: book) : []
-        return ScrollViewReader { proxy in
+        return Group {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
@@ -133,17 +197,20 @@ extension ReaderView {
                             contentsTab("目录", identifier: "reader.contents.tab.toc", bookmarks: false)
                             contentsTab("书签", identifier: "reader.contents.tab.bookmarks", bookmarks: true)
                         }
+                        .disabled(!tabsReady)
                         Spacer()
-                        Button { showsTableOfContents = false } label: {
+                        Button(action: closeTableOfContents) {
                             Image(systemName: "xmark").frame(width: 36, height: 36)
                         }.accessibilityLabel("关闭")
                     }
                     HStack {
                         Text(book.name).lineLimit(1)
                         Spacer(minLength: 8)
-                        Text(showsDrawerBookmarks
-                             ? (bookmarks.isEmpty ? "暂无书签" : "\(bookmarks.count) 个书签")
-                             : "\(tocReadableChapterCount) 章").monospacedDigit()
+                        if showsDrawerBookmarks {
+                            Text(bookmarks.isEmpty ? "暂无书签" : "\(bookmarks.count) 个书签").monospacedDigit()
+                        } else if !model.chapters.isEmpty {
+                            Text("\(tocReadableChapterCount) 章").monospacedDigit()
+                        }
                     }
                     .font(.caption).foregroundStyle(.secondary)
                     if !showsDrawerBookmarks {
@@ -159,10 +226,11 @@ extension ReaderView {
                         }
                         .font(.subheadline).padding(10)
                         .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                        .disabled(!canSelect)
                         HStack(spacing: 4) {
                             Button {
                                 tocSearch = ""; tocFilter = 0
-                                if let chapter = model.currentChapter { proxy.scrollTo(chapter.id, anchor: .center) }
+                                tocLocateRevision &+= 1
                             } label: { Image(systemName: "location").frame(width: 40, height: 40) }
                             .accessibilityLabel("定位当前章节").disabled(model.currentChapter == nil)
                             Menu {
@@ -181,63 +249,60 @@ extension ReaderView {
                                 Image(systemName: "arrow.up.arrow.down").frame(width: 40, height: 40)
                             }.accessibilityLabel(tocDescending ? "切换为正序" : "切换为倒序")
                             if book.origin != "local" {
-                                Button { showsTableOfContents = false; showsDownloads = true } label: {
+                                Button {
+                                    closeTableOfContents()
+                                    showsDownloads = true
+                                } label: {
                                     Image(systemName: "arrow.down.circle").frame(width: 40, height: 40)
                                 }.accessibilityLabel("下载章节")
                                     .disabled(!sourceLibrary.sources.contains(where: { $0.id == book.origin }))
                             }
                         }
                         .font(.subheadline)
+                        .disabled(!canSelect)
                     }
                 }
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
                 Divider()
                 if showsDrawerBookmarks {
                     drawerBookmarks(bookmarks)
-                } else {
-                    List(tocChapters) { chapter in
+                        .disabled(!tabsReady)
+                } else if tocPrepared && !model.chapters.isEmpty {
+                    let target = position.search.isEmpty && position.filter == 0
+                        ? chapters.firstIndex(where: { $0.id == position.currentID }) : nil
+                    TOCChapterTable(
+                        position: position, target: target,
+                        interactive: rowsReady, read: read, cached: cached, allDownloaded: book.origin == "local",
+                        onPositioned: {
+                            guard tocOpening == opening, showsTableOfContents else { return }
+                            tocPositioned = position
+                        }
+                    ) { chapter in
                         if chapter.isVolume {
                             Text(chapter.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                                .id(chapter.id)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         } else {
-                            let isCurrent = chapter.id == model.currentChapter?.id
-                            let isRead = read.contains(chapter.title)
-                            let isDownloaded = book.origin == "local" || cached.contains(chapter.url)
-                            Button {
-                                guard let index = model.chapters.firstIndex(where: { $0.id == chapter.id }) else { return }
-                                stopSpeechIfNeeded()
-                                saveProgress(immediate: true)
-                                readerJumpPosition = nil
-                                pendingChapter = nil
-                                spreadStarts[index] = 0
-                                previousSpreads[index] = nil
-                                model.select(index: index)
-                                readerPosition = 0
-                                showsTableOfContents = false
-                            } label: {
-                                BookChapterStatusRow(chapter: chapter, isCurrent: isCurrent, isRead: isRead,
-                                                     isDownloaded: isDownloaded, compactDownloadStatus: true)
+                            let isCurrent = chapter.id == position.currentID
+                            Button { selectTOCChapter(chapter) } label: {
+                                BookChapterStatusRow(chapter: chapter, isCurrent: isCurrent,
+                                                     isRead: read.contains(chapter.title),
+                                                     isDownloaded: book.origin == "local" || cached.contains(chapter.url),
+                                                     compactDownloadStatus: true)
                             }
                             .buttonStyle(.plain)
-                            .id(chapter.id)
                             .accessibilityIdentifier(isCurrent ? "reader.toc.current" : "reader.toc.chapter.\(chapter.index)")
-                            .listRowBackground(isCurrent ? ReadingTheme.accent.opacity(0.08) : Color.clear)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(.init(top: 0, leading: 16, bottom: 0, trailing: 16))
                         }
                     }
-                    .listStyle(.plain).readingScrollContentBackgroundHidden()
-                    .id(tocFilter)
+                    .opacity(tocPositioned == position ? 1 : 0)
+                    .accessibilityHidden(tocPositioned != position)
                     .overlay {
-                        if tocChapters.isEmpty { Text("没有符合条件的章节").font(.subheadline).foregroundStyle(.secondary) }
+                        if tocPositioned != position { ProgressView() }
+                        else if chapters.isEmpty {
+                            Text("没有符合条件的章节").font(.subheadline).foregroundStyle(.secondary)
+                        }
                     }
-                    .readingScrollDismissesKeyboard()
-                    .task(id: "\(model.currentChapter?.id ?? "")|\(tocDescending)|\(tocSearch.isEmpty)|\(model.chapters.count)") {
-                        guard tocSearch.isEmpty, tocFilter == 0, let chapter = model.currentChapter else { return }
-                        await Task.yield()
-                        guard !Task.isCancelled else { return }
-                        proxy.scrollTo(chapter.id, anchor: .center)
-                    }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -250,10 +315,24 @@ extension ReaderView {
         }
     }
 
+    private func selectTOCChapter(_ chapter: BookChapter) {
+        guard let index = model.chapters.firstIndex(where: { $0.id == chapter.id }) else { return }
+        stopSpeechIfNeeded()
+        saveProgress(immediate: true)
+        readerJumpPosition = nil
+        pendingChapter = nil
+        spreadStarts[index] = 0
+        previousSpreads[index] = nil
+        model.select(index: index)
+        readerPosition = 0
+        closeTableOfContents()
+    }
+
     private func contentsTab(_ title: String, identifier: String, bookmarks: Bool) -> some View {
         let isSelected = showsDrawerBookmarks == bookmarks
         return Button {
-            withAnimation(.easeInOut(duration: 0.2)) { showsDrawerBookmarks = bookmarks }
+            if showsDrawerBookmarks && !bookmarks { tocPositioned = nil }
+            showsDrawerBookmarks = bookmarks
         } label: {
             Text(title)
                 .font(isSelected ? .title3.weight(.bold) : .system(size: 18))
@@ -361,9 +440,7 @@ extension ReaderView {
         return Set(saved ?? book.readConfig?.readChapterTitles ?? []).union(visitedChapters)
     }
 
-    var tocChapters: [BookChapter] {
-        let read = readChapterTitles
-        let cached = downloads.cachedURLs[book.bookUrl] ?? []
+    func tocChapters(read: Set<String>, cached: Set<String>) -> [BookChapter] {
         let eligible = model.chapters.filter { chapter in
             if chapter.isVolume { return tocFilter == 0 }
             switch tocFilter {
@@ -449,7 +526,7 @@ extension ReaderView {
         readerPosition = bookmark.chapterPosition
         readerJumpPosition = nil
         showsBookmarks = false
-        showsTableOfContents = false
+        closeTableOfContents()
     }
 
     /// 只在拖进度条、正文搜索这类"临时跳过去看看"的操作后记录；目录和书签属于明确跳转，不提供返回。
@@ -477,6 +554,168 @@ extension ReaderView {
             model.select(index: point.chapter, position: point.position)
             readerPosition = point.position
             readerJumpPosition = nil
+        }
+    }
+}
+
+// UIKit can jump by row index without instantiating the SwiftUI views above the target.
+private struct TOCChapterTable<Row: View>: UIViewRepresentable {
+    let position: ReaderView.TOCPosition
+    let target: Int?
+    let interactive: Bool
+    let read: Set<String>
+    let cached: Set<String>
+    let allDownloaded: Bool
+    let onPositioned: () -> Void
+    @ViewBuilder let row: (BookChapter) -> Row
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIView(context: Context) -> ChapterTable {
+        let table = ChapterTable(frame: .zero, style: .plain)
+        table.dataSource = context.coordinator
+        table.delegate = context.coordinator
+        table.register(ChapterCell.self, forCellReuseIdentifier: "chapter")
+        table.separatorStyle = .none
+        table.backgroundColor = .clear
+        table.estimatedRowHeight = 0
+        table.rowHeight = UITableView.automaticDimension
+        table.contentInsetAdjustmentBehavior = .never
+        table.keyboardDismissMode = .interactive
+        table.allowsSelection = false
+        return table
+    }
+
+    func updateUIView(_ table: ChapterTable, context: Context) {
+        let coordinator = context.coordinator
+        let previous = coordinator.parent
+        coordinator.parent = self
+        table.isUserInteractionEnabled = interactive
+        table.accessibilityElementsHidden = !interactive
+        if coordinator.positioned != position {
+            coordinator.positioned = position
+            let initialWidth = table.bounds.width
+            table.reloadData()
+            table.afterLayout = { [weak table, weak coordinator] in
+                guard let table, let coordinator, coordinator.positioned == position else { return }
+                guard let target else {
+                    table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
+                    table.layoutIfNeeded()
+                    onPositioned()
+                    return
+                }
+                // The first reload may have happened before SwiftUI proposed the table width.
+                if table.bounds.width != initialWidth {
+                    table.reloadData()
+                    table.layoutIfNeeded()
+                }
+                let row = table.rectForRow(at: IndexPath(row: target, section: 0))
+                let top = -table.adjustedContentInset.top
+                let bottom = max(top, table.contentSize.height - table.bounds.height + table.adjustedContentInset.bottom)
+                let offset = min(max(row.midY - table.bounds.height / 2, top), bottom)
+                table.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+                table.layoutIfNeeded()
+                onPositioned()
+            }
+            table.setNeedsLayout()
+        } else if previous.read != read || previous.cached != cached {
+            for cell in table.visibleCells {
+                if let index = table.indexPath(for: cell), let chapterCell = cell as? ChapterCell {
+                    coordinator.configure(chapterCell, at: index)
+                }
+            }
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject, UITableViewDataSource, UITableViewDelegate {
+        var parent: TOCChapterTable
+        var positioned: ReaderView.TOCPosition?
+
+        init(parent: TOCChapterTable) { self.parent = parent }
+
+        func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { parent.position.chapters.count }
+
+        func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+            guard let cell = tableView.dequeueReusableCell(withIdentifier: "chapter", for: indexPath) as? ChapterCell else {
+                preconditionFailure("Missing chapter cell registration")
+            }
+            configure(cell, at: indexPath)
+            return cell
+        }
+
+        func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+            let chapter = parent.position.chapters[indexPath.row]
+            guard tableView.bounds.width > 32 else { return chapter.isVolume ? 44 : 54 }
+            let preferred = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: tableView.traitCollection)
+            let highlighted = chapter.id == parent.position.currentID
+            let title = UIFont.systemFont(ofSize: preferred.pointSize, weight: highlighted || chapter.isVolume ? .semibold : .regular)
+            let width = max(1, tableView.bounds.width - 32 - (chapter.isVip && !chapter.isVolume ? 22 : 0))
+            let attributes = [NSAttributedString.Key.font: title]
+            let label = chapter.title as NSString
+            let lineHeight = ceil(title.lineHeight)
+            if chapter.isVolume {
+                let size = label.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                              options: .usesLineFragmentOrigin, attributes: attributes, context: nil)
+                return max(44, ceil(size.height))
+            }
+            let wraps = label.size(withAttributes: attributes).width > width || chapter.title.contains("\n")
+            let font = UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: tableView.traitCollection)
+            let statusHeight = parent.allDownloaded || parent.cached.contains(chapter.url)
+                ? max(ceil(font.lineHeight), ceil(UIFont.systemFont(ofSize: 12).lineHeight))
+                : ceil(font.lineHeight)
+            // Match BookChapterStatusRow's spacing, minimum content height and vertical padding.
+            return max(38, lineHeight * (wraps ? 2 : 1) + 6 + statusHeight) + 16
+        }
+
+        func configure(_ cell: ChapterCell, at index: IndexPath) {
+            let chapter = parent.position.chapters[index.row]
+            let highlight = chapter.id == parent.position.currentID ? ReadingTheme.accent.opacity(0.08) : .clear
+            let content = parent.row(chapter)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(highlight)
+            cell.backgroundColor = .clear
+            if #available(iOS 16, *) {
+                cell.contentConfiguration = UIHostingConfiguration { content }
+                    .margins(.all, 0)
+                    .minSize(width: 0, height: 44)
+            } else {
+                cell.host(content)
+            }
+        }
+    }
+
+    final class ChapterTable: UITableView {
+        var afterLayout: (() -> Void)?
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard bounds.width > 0, bounds.height > 0, let afterLayout else { return }
+            self.afterLayout = nil
+            DispatchQueue.main.async(execute: afterLayout)
+        }
+    }
+
+    final class ChapterCell: UITableViewCell {
+        private var hosted: UIHostingController<AnyView>?
+
+        func host(_ content: some View) {
+            if let hosted {
+                hosted.rootView = AnyView(content)
+                hosted.view.invalidateIntrinsicContentSize()
+                return
+            }
+            let hosted = UIHostingController(rootView: AnyView(content))
+            hosted.view.backgroundColor = .clear
+            hosted.view.translatesAutoresizingMaskIntoConstraints = false
+            contentView.addSubview(hosted.view)
+            NSLayoutConstraint.activate([
+                hosted.view.topAnchor.constraint(equalTo: contentView.topAnchor),
+                hosted.view.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+                hosted.view.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+                hosted.view.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
+            ])
+            self.hosted = hosted
         }
     }
 }
