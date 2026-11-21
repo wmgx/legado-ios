@@ -264,11 +264,31 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
     }
     var continuationBodyStart = 0
     var preparedPages: (geometry: ReaderPageGeometry, pages: [ReaderTextPage])?
+    private var paginationScale: CGFloat?
     var pageGeometry: ReaderPageGeometry {
         .init(width: textContainer.size.width, padding: textContainer.lineFragmentPadding,
               height: max(bounds.height - textContainerInset.top - textContainerInset.bottom, 1),
-              scale: max(traitCollection.displayScale, 1))
+              scale: paginationScale ?? max(traitCollection.displayScale, 1))
     }
+    func paginationPreview(for text: NSAttributedString) -> ReaderLayoutTextView {
+        let preview = ReaderLayoutTextView()
+        let geometry = pageGeometry
+        let insets = textContainerInset
+        // Prepare individual leaves. The live view groups leaves into spreads.
+        preview.frame = CGRect(x: 0, y: 0, width: geometry.width + insets.left + insets.right, height: bounds.height)
+        preview.paginationScale = geometry.scale
+        preview.isEditable = false
+        preview.isSelectable = isSelectable
+        preview.paginates = true
+        preview.contentInsetAdjustmentBehavior = .never
+        preview.textContainerInset = insets
+        preview.textContainer.lineFragmentPadding = geometry.padding
+        preview.textContainer.size.width = geometry.width
+        preview.attributedText = text
+        preview.updatePagination()
+        return preview
+    }
+
     var onLayout: ((UITextView) -> Void)?
     private(set) var pages: [ReaderTextPage] = []
     private var paginationDirty = true
@@ -389,7 +409,7 @@ final class ReaderLayoutTextView: ReaderSelectableTextView {
         let changed = paginationDirty || paginationSize != bounds.size || paginationInsets != textContainerInset
             || paginationWidth != textContainer.size.width
         if changed {
-            pages = preparedPages.flatMap { $0.geometry == pageGeometry ? $0.pages : nil } ?? ReaderTextPagination.pages(in: self)
+            pages = preparedPages.flatMap { $0.geometry == pageGeometry ? $0.pages : nil } ?? ReaderTextPagination.pages(in: self, scale: pageGeometry.scale)
             preparedPages = nil
             startsWithSinglePage = false
             if usesTwoPages {

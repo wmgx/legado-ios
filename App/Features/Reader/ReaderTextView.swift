@@ -79,38 +79,24 @@ struct ReaderTextView: UIViewRepresentable {
     var inputActions: ReaderInputActions? = nil
     var adjacentPagedChapters: [ReaderScrollChapter] = []
 
-    private func preparedPageImage(_ text: NSAttributedString, pages: [ReaderTextPage], atEnd: Bool,
-                                   matching live: ReaderLayoutTextView, previewView: ReaderLayoutTextView? = nil) -> UIImage? {
-        guard let page = atEnd ? pages.last : pages.first else { return nil }
-        let geometry = live.pageGeometry
-        let storage = NSTextStorage(attributedString: text)
-        let manager: NSLayoutManager
-        if let previewView {
-            manager = previewView.layoutManager
-        } else {
-            manager = NSLayoutManager()
-            let container = ReaderLineContainer(size: CGSize(width: geometry.width, height: .greatestFiniteMagnitude))
-            container.lineFragmentPadding = geometry.padding
-            storage.addLayoutManager(manager)
-            manager.addTextContainer(container)
-            manager.ensureLayout(for: container)
-        }
+    private func preparedPageImage(_ preview: ReaderLayoutTextView, atEnd: Bool,
+                                   matching live: ReaderLayoutTextView) -> UIImage? {
+        guard let page = atEnd ? preview.pages.last : preview.pages.first else { return nil }
+        let manager = preview.layoutManager
         let bounds = live.convert(live.bounds, to: nil)
         let backgroundFrame = pageBackgroundFrame.isEmpty ? .zero
             : pageBackgroundFrame.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
-        let inset = live.textContainerInset
+        let inset = preview.textContainerInset
         let origin = CGPoint(x: inset.left, y: inset.top - page.offset)
-        return withExtendedLifetime(storage) {
-            ReaderPageRenderer.render(size: bounds.size, scale: geometry.scale,
-                                      color: pageBackgroundColor ?? backgroundColor,
-                                      image: pageBackgroundImage, imageFrame: backgroundFrame) { context in
-                context.saveGState()
-                context.clip(to: CGRect(x: 0, y: inset.top, width: bounds.width, height: page.visibleHeight))
-                manager.drawBackground(forGlyphRange: page.glyphRange, at: origin)
-                manager.drawGlyphs(forGlyphRange: page.glyphRange, at: origin)
-                context.restoreGState()
-            }.image
-        }
+        return ReaderPageRenderer.render(size: bounds.size, scale: live.pageGeometry.scale,
+                                         color: pageBackgroundColor ?? backgroundColor,
+                                         image: pageBackgroundImage, imageFrame: backgroundFrame) { context in
+            context.saveGState()
+            context.clip(to: CGRect(x: 0, y: inset.top, width: bounds.width, height: page.visibleHeight))
+            manager.drawBackground(forGlyphRange: page.glyphRange, at: origin)
+            manager.drawGlyphs(forGlyphRange: page.glyphRange, at: origin)
+            context.restoreGState()
+        }.image
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
@@ -358,32 +344,17 @@ struct ReaderTextView: UIViewRepresentable {
                     for chapter in chapters where !chapter.content.isEmpty {
                         let previewsEnd = chapter.id < chapterIndex
                         if let prepared = coordinator.preparedChapters[chapter.id],
-                           (!previewsEnd || prepared.previewsEnd),
+                           prepared.previewsEnd == previewsEnd,
                            prepared.geometry == geometry, prepared.title == chapter.title, prepared.text == chapter.content { continue }
                         let text = NSMutableAttributedString(attributedString: typography.heading(
                             titleMode != 2 && !chapter.title.isEmpty ? chapter.title + "\n" : ""
                         ))
                         text.append(typography.body(chapter.content))
                         if fullJustify { ReaderTypography.fitLineEndPunctuation(in: text, width: geometry.width, padding: geometry.padding) }
-                        var previewView: ReaderLayoutTextView?
-                        if previewsEnd, !usesTwoPages, (0...2).contains(effectivePageAnimation) {
-                            // UITextView configures TextKit differently from a standalone layout manager.
-                            let offline = ReaderLayoutTextView()
-                            offline.frame = CGRect(origin: .zero, size: selectable.bounds.size)
-                            offline.isEditable = false
-                            offline.isSelectable = selectable.isSelectable
-                            offline.paginates = true
-                            offline.textContainerInset = selectable.textContainerInset
-                            offline.textContainer.lineFragmentPadding = geometry.padding
-                            offline.textContainer.size.width = geometry.width
-                            offline.attributedText = text
-                            offline.updatePagination()
-                            previewView = offline
-                        }
-                        let pages = previewView?.pages ?? geometry.paginate(text)
-                        let preview = usesTwoPages || !(0...2).contains(effectivePageAnimation) ? nil :
-                            preparedPageImage(text, pages: pages, atEnd: previewsEnd, matching: selectable, previewView: previewView)
-                        coordinator.preparedChapters[chapter.id] = (chapter.title, chapter.content, geometry, text, pages, preview, previewsEnd)
+                        let preview = selectable.paginationPreview(for: text)
+                        let image = usesTwoPages || !(0...2).contains(effectivePageAnimation) ? nil :
+                            preparedPageImage(preview, atEnd: previewsEnd, matching: selectable)
+                        coordinator.preparedChapters[chapter.id] = (chapter.title, chapter.content, geometry, text, preview.pages, image, previewsEnd)
                     }
                 }
             }

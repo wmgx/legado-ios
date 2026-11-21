@@ -15,16 +15,6 @@ struct ReaderPageGeometry: Equatable {
     let padding: CGFloat
     let height: CGFloat
     let scale: CGFloat
-
-    @MainActor func paginate(_ text: NSAttributedString) -> [ReaderTextPage] {
-        let storage = NSTextStorage(attributedString: text)
-        let manager = NSLayoutManager()
-        let container = ReaderLineContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = padding
-        storage.addLayoutManager(manager)
-        manager.addTextContainer(container)
-        return ReaderTextPagination.pages(manager: manager, container: container, height: height, scale: scale)
-    }
 }
 
 private let readerLineWidth = NSAttributedString.Key("readerNarrowLine")
@@ -218,10 +208,10 @@ final class ReaderPageTransition {
 
 @MainActor
 enum ReaderTextPagination {
-    static func pages(in view: UITextView) -> [ReaderTextPage] {
+    static func pages(in view: UITextView, scale: CGFloat? = nil) -> [ReaderTextPage] {
         pages(manager: view.layoutManager, container: view.textContainer,
               height: max(view.bounds.height - view.textContainerInset.top - view.textContainerInset.bottom, 1),
-              scale: max(view.traitCollection.displayScale, 1))
+              scale: scale ?? max(view.traitCollection.displayScale, 1))
     }
 
     static func pages(manager: NSLayoutManager, container: NSTextContainer, height: CGFloat, scale: CGFloat = 1) -> [ReaderTextPage] {
