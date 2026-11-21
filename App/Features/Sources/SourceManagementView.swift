@@ -64,13 +64,14 @@ private struct SourceManagementContent: View {
     @State private var searchSource: BookSource?
     @Binding var isSelecting: Bool
     @Binding var selectedSourceIDs: Set<String>
+    @State private var qualityScores: [String: Int] = [:]
     @AppStorage("bookSourceSort") private var sortMode = "manual"
     @AppStorage("bookSourceSortDescending") private var sortDescending = false
 
     private var orderedSources: [BookSource] {
         guard sortMode != "manual" else { return library.sources }
         return library.sources.sorted { lhs, rhs in
-            sortDescending ? isOrdered(rhs, before: lhs) : isOrdered(lhs, before: rhs)
+            sortDescending && sortMode != "quality" ? isOrdered(rhs, before: lhs) : isOrdered(lhs, before: rhs)
         }
     }
 
@@ -93,6 +94,9 @@ private struct SourceManagementContent: View {
 
     private func isOrdered(_ lhs: BookSource, before rhs: BookSource) -> Bool {
         switch sortMode {
+        case "quality":
+            let left = SourceQuality.rank(qualityScores[lhs.id]), right = SourceQuality.rank(qualityScores[rhs.id])
+            return left == right ? lhs.customOrder < rhs.customOrder : left > right
         case "weight":
             return lhs.weight == rhs.weight ? lhs.bookSourceName.localizedStandardCompare(rhs.bookSourceName) == .orderedAscending : lhs.weight < rhs.weight
         case "name": return lhs.bookSourceName.localizedStandardCompare(rhs.bookSourceName) == .orderedAscending
@@ -154,6 +158,7 @@ private struct SourceManagementContent: View {
                         ForEach(filteredSources) { source in
                             SourceManagementRow(
                                 source: source, number: numbers[source.id],
+                                showsQuality: sortMode == "quality", quality: qualityScores[source.id],
                                 isSelecting: isSelecting, isSelected: selectedSourceIDs.contains(source.id),
                                 showsActions: showsActions,
                                 select: {
@@ -168,7 +173,7 @@ private struct SourceManagementContent: View {
                             pendingDeletion = ids; confirmsDelete = true
                         }
                     } header: {
-                        Text("\(filteredSources.count) 个书源")
+                        Text(sortMode == "quality" ? "\(filteredSources.count) 个书源 · 按质量" : "\(filteredSources.count) 个书源")
                             .background { if !showsActions { ManagementFirstFrame { showsActions = true } } }
                     } footer: {
                         Text("共 \(library.sources.count) 个书源，\(library.sources.filter(\.enabled).count) 个已启用")
@@ -238,7 +243,7 @@ private struct SourceManagementContent: View {
                                 .disabled(library.checkTask != nil || !library.sources.contains(where: \.enabled))
                             Button("测试当前列表", systemImage: "checkmark.circle") { testSourceIDs = Set(filteredSources.map(\.id)); showsBatchTest = true }
                             Menu("排序", systemImage: "arrow.up.arrow.down") {
-                                Toggle("倒序", isOn: $sortDescending)
+                                Toggle("倒序", isOn: $sortDescending).disabled(sortMode == "quality")
                                 Picker("排序方式", selection: $sortMode) {
                                     Text("手动排序").tag("manual")
                                     Text("自动排序").tag("weight")
@@ -247,6 +252,7 @@ private struct SourceManagementContent: View {
                                     Text("按更新时间").tag("update")
                                     Text("按响应时间").tag("respond")
                                     Text("按启用状态").tag("enabled")
+                                    Text("按质量").tag("quality")
                                 }
                             }
                             // Menu 内的 NavigationLink 不可靠，改为按钮触发导航。
@@ -256,6 +262,9 @@ private struct SourceManagementContent: View {
                         }
                     }
                 }
+            }
+            .task(id: sortMode) {
+                if sortMode == "quality" { qualityScores = await SourceQuality.shared.scores() }
             }
             .alert(pendingDeletion.count == 1 ? "删除这个书源？" : "删除所选书源？", isPresented: $confirmsDelete) {
                 Button("取消", role: .cancel) {}
@@ -339,6 +348,8 @@ private struct SourceManagementRow: View {
     @EnvironmentObject private var library: SourceLibraryModel
     let source: BookSource
     let number: Int?
+    let showsQuality: Bool
+    let quality: Int?
     let isSelecting: Bool
     let isSelected: Bool
     let showsActions: Bool
@@ -363,7 +374,10 @@ private struct SourceManagementRow: View {
                 NavigationLink {
                     SourceDetailView(source: source)
                 } label: {
-                    SourceRow(source: source, number: number)
+                    HStack {
+                        SourceRow(source: source, number: number)
+                        if showsQuality { SourceQualityPill(score: quality) }
+                    }
                 }
                 .contextMenu {
                     if showsActions {

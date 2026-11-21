@@ -96,8 +96,10 @@ public struct BookSearchAccumulator: Sendable {
             let identity = BookSearchService.mergeIdentity(for: book)
             if let index = indices[identity] {
                 let origins = books[index].origins.union(book.origins)
+                let latest = [books[index].latestUpdateTime, book.latestUpdateTime].compactMap { $0 }.max()
                 if replacingExisting { books[index] = book }
                 books[index].origins = origins
+                books[index].latestUpdateTime = latest
             } else {
                 indices[identity] = books.count
                 books.append(book)
@@ -237,7 +239,17 @@ public struct BookSearchService: Sendable {
         await search(keyword: keyword, page: page, source: source, timeoutLimit: 30)
     }
 
-    public func search(keyword: String, page: Int, source: BookSource, timeoutLimit: TimeInterval) async -> SourceSearchOutcome {
+    public func search(keyword: String, page: Int, source: BookSource, timeoutLimit: TimeInterval, recordsQuality: Bool = true) async -> SourceSearchOutcome {
+        let start = ProcessInfo.processInfo.systemUptime
+        let outcome = await performSearch(keyword: keyword, page: page, source: source, timeoutLimit: timeoutLimit)
+        if recordsQuality, !outcome.diagnostics.contains(where: { $0.code == "search.cancelled" }) {
+            await SourceQuality.live?.record(source.id, .search,
+                success: !outcome.diagnostics.contains { $0.severity == .error }, since: start)
+        }
+        return outcome
+    }
+
+    private func performSearch(keyword: String, page: Int, source: BookSource, timeoutLimit: TimeInterval) async -> SourceSearchOutcome {
         guard let template = source.searchUrl, let rules = source.ruleSearch else {
             return failure(source, code: "search.configuration", message: "书源缺少搜索地址或规则")
         }
@@ -310,6 +322,7 @@ public struct BookSearchService: Sendable {
                 book.intro = MetadataTextSanitizer().clean(fields.intro)
                 book.wordCount = fields.wordCount
                 book.latestChapterTitle = fields.lastChapter
+                book.latestUpdateTime = Self.updateTime(fields.updateTime ?? fields.lastChapter)
                 book.originOrder = source.customOrder
                 book.variables = fields.variables
                 books.append(book)
@@ -359,6 +372,8 @@ public struct BookSearchService: Sendable {
         context.variables = wordCount.variables
         let lastChapter = await evaluate(rules.lastChapter, item: item, isHTML: isHTML, baseURL: baseURL, context: context)
         context.variables = lastChapter.variables
+        let updateTime = await evaluate(rules.updateTime, item: item, isHTML: isHTML, baseURL: baseURL, context: context)
+        context.variables = updateTime.variables
         let values = (name, author, kind, bookURL, coverURL, intro, wordCount, lastChapter)
         result.name = values.0.joinedString
         result.author = values.1.joinedString.map(MetadataTextSanitizer.author)
@@ -368,8 +383,9 @@ public struct BookSearchService: Sendable {
         result.intro = MetadataTextSanitizer().clean(values.5.joinedString)
         result.wordCount = values.6.joinedString
         result.lastChapter = values.7.joinedString
+        result.updateTime = updateTime.joinedString
         result.diagnostics = [values.0, values.1, values.2, values.3, values.4, values.5, values.6, values.7]
-            .flatMap(\.diagnostics)
+            .flatMap(\.diagnostics) + updateTime.diagnostics
         result.variables = context.variables
         return result
     }
@@ -440,6 +456,22 @@ public struct BookSearchService: Sendable {
         return value
     }
 
+    private static func updateTime(_ raw: String?) -> Date? {
+        guard let raw else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if [10, 13].contains(value.count), let epoch = Double(value), epoch.isFinite {
+            return Date(timeIntervalSince1970: value.count == 13 ? epoch / 1_000 : epoch)
+        }
+        if value.contains("T"), let date = ISO8601DateFormatter().date(from: value) { return date }
+        guard let range = value.range(of: #"20[0-9]{2}[-年/.][0-9]{1,2}[-月/.][0-9]{1,2}(?:[ T日]+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)?"#,
+                                      options: .regularExpression) else { return nil }
+        let parts = value[range].split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        return Calendar(identifier: .gregorian).date(from: DateComponents(
+            timeZone: TimeZone(identifier: "Asia/Shanghai"), year: parts[0], month: parts[1], day: parts[2],
+            hour: parts.dropFirst(3).first, minute: parts.dropFirst(4).first, second: parts.dropFirst(5).first
+        ))
+    }
+
     private struct FieldEvaluation {
         var name: String?
         var author: String?
@@ -449,6 +481,7 @@ public struct BookSearchService: Sendable {
         var intro: String?
         var wordCount: String?
         var lastChapter: String?
+        var updateTime: String?
         var diagnostics: [RuleDiagnostic] = []
         var variables: [String: String] = [:]
     }

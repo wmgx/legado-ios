@@ -69,11 +69,9 @@ struct ReaderView: View {
     @State var editedContent = ""
     @State var contentEditError: String?
     @State var backgroundImage: ReaderPhotoBackground?
-    @State var backgroundError: String?
     @State var showsBackgroundPicker = false
     @State var confirmsBackgroundDeletion = false
     @State var showsFontImporter = false
-    @State var fontError: String?
     @State var editsParagraphIndent = false
     @State var readerJumpPosition: Int?
     @State var speechFollowPosition: Int?
@@ -338,7 +336,7 @@ struct ReaderView: View {
                 .frame(maxWidth: hasCenter ? .infinity : nil, alignment: .trailing)
                 .accessibilityIdentifier(isHeader ? "reader.headerRight" : "reader.footerRight")
         }
-        .font(.system(size: 12))
+        .font(.system(size: 12 * max(0.65, scale)))
         .foregroundStyle(foregroundColor)
         .lineLimit(1)
         .padding(.leading, (isHeader ? headerPaddingLeft : footerPaddingLeft) * scale)

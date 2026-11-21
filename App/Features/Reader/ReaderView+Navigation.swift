@@ -35,7 +35,7 @@ extension ReaderView {
 
     func selectionRuleEditor(_ rule: ReplaceRule) -> some View {
         ReplaceRuleEditorView(rule: rule, sampleTitle: model.title, sampleContent: model.content,
-                              bookName: model.book.name, sourceURL: book.origin) { _ in
+                              bookName: model.book.name, sourceURL: book.origin, readerBackground: readerChromeBackground) { _ in
             if !model.usesReplaceRules {
                 let updated = model.toggleReplaceRules(position: readerPosition)
                 Task { await library.addOrUpdate(updated) }
@@ -148,7 +148,7 @@ extension ReaderView {
                 }
                 .frame(width: width)
                 .frame(maxHeight: .infinity)
-                .background(Color(uiColor: .systemGroupedBackground))
+                .background(readerChromeBackground, in: RoundedRectangle(cornerRadius: 16))
                 .shadow(color: .black.opacity(0.2), radius: 16, x: 4)
                 .offset(x: showsTableOfContents ? tocDrag : -width)
                 .opacity(showsTableOfContents || tocPrepared ? 1 : 0)
@@ -240,7 +240,7 @@ extension ReaderView {
                             }
                         }
                         .font(.subheadline).padding(10)
-                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                        .background(.primary.opacity(0.06), in: Capsule())
                         .disabled(!canSelect)
                         HStack(spacing: 4) {
                             Button {
@@ -338,7 +338,7 @@ extension ReaderView {
                 }
             }
             .foregroundStyle(.primary).tint(.primary)
-            .background(ReadingTheme.canvas)
+            .background(readerChromeBackground)
         }
     }
 
@@ -450,6 +450,10 @@ extension ReaderView {
                     }
                 }
             }
+            .readingScrollContentBackgroundHidden()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(readerChromeBackground)
+            .foregroundStyle(readerChromeTint)
             .navigationTitle("正文搜索")
             .navigationBarTitleDisplayMode(.inline)
             .readingSearchable(text: $contentSearchQuery, prompt: "搜索本章")
@@ -518,6 +522,10 @@ extension ReaderView {
                     }
                 }
             }
+            .readingScrollContentBackgroundHidden()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(readerChromeBackground)
+            .foregroundStyle(readerChromeTint)
             .navigationTitle("书签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { showsBookmarks = false } } }

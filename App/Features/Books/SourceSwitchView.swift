@@ -11,6 +11,8 @@ final class SourceSwitchViewModel: ObservableObject {
     @Published private(set) var verified: [String: BookSourceSwitchReport] = [:]
     @Published private(set) var checked = Set<String>()
 
+    @Published private(set) var scores: [String: Int] = [:]
+
     private let book: Book
     var bookName: String { book.name }
     var currentSourceName: String { book.originName }
@@ -25,6 +27,7 @@ final class SourceSwitchViewModel: ObservableObject {
     }
 
     func load(sources: [BookSource]) async {
+        scores = await SourceQuality.shared.scores()
         guard state == .idle else { return }
         state = .searching
         let generation = selectionGeneration
@@ -36,6 +39,7 @@ final class SourceSwitchViewModel: ObservableObject {
             case .checked(let candidate, let report):
                 checked.insert(candidate.id)
                 verified[candidate.id] = report
+                scores = await SourceQuality.shared.scores()
             }
         }
         guard !Task.isCancelled else { state = candidates.isEmpty ? .idle : .ready; return }
@@ -67,13 +71,14 @@ final class SourceSwitchViewModel: ObservableObject {
         guard generation == selectionGeneration, !Task.isCancelled else { return }
         checked.insert(candidate.id)
         verified[candidate.id] = report
+        scores = await SourceQuality.shared.scores()
     }
 
     var sortedCandidates: [BookSourceCandidate] {
         candidates.sorted {
-            let left = verified[$0.id] != nil ? 0 : checked.contains($0.id) ? 2 : 1
-            let right = verified[$1.id] != nil ? 0 : checked.contains($1.id) ? 2 : 1
-            return left == right ? $0.score > $1.score : left < right
+            let left = SourceQuality.rank(scores[$0.book.origin])
+            let right = SourceQuality.rank(scores[$1.book.origin])
+            return left == right ? $0.score > $1.score : left > right
         }
     }
 
@@ -124,7 +129,6 @@ struct SourceSwitchView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    ReadingInlineError(model.errorMessage)
                     ForEach(model.sortedCandidates) { candidate in candidateRow(candidate) }
                 }
                 .listStyle(.insetGrouped)
@@ -151,7 +155,12 @@ struct SourceSwitchView: View {
             Button {
                 Task {
                     if await model.select(candidate, sources: sources, save: onSwitched) {
+                        let message = "已换源至\(candidate.book.originName)"
+                        DiagnosticLog.shared.record(category: "换源", message: message)
+                        Toast.show(message)
                         dismiss()
+                    } else if let error = model.errorMessage {
+                        Toast.reportFailure("换源保存失败", category: "换源", subject: candidate.book.originName, reason: error)
                     }
                 }
             } label: {
@@ -173,6 +182,7 @@ struct SourceSwitchView: View {
                         }
                     }
                     Spacer()
+                    SourceQualityPill(score: model.scores[candidate.book.origin])
                     if model.switchingID == candidate.id || !model.checked.contains(candidate.id) {
                         ProgressView()
                     } else if available {
@@ -191,5 +201,21 @@ struct SourceSwitchView: View {
                     .disabled(model.switchingID != nil)
             }
         }
+    }
+}
+
+struct SourceQualityPill: View {
+    let score: Int?
+
+    var body: some View {
+        let color: Color = score.map { $0 >= 80 ? .green : $0 >= 60 ? .yellow : .red } ?? .gray
+        Text(score.map(String.init) ?? "未知")
+            .font(.system(size: 12, weight: .medium)).monospacedDigit()
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(color.opacity(0.23), in: Capsule())
+            .overlay(Capsule().strokeBorder(color.opacity(0.7), lineWidth: 0.5))
+            .foregroundStyle(.primary)
+            .fixedSize()
+            .accessibilityLabel(score.map { "质量 \($0) 分" } ?? "质量未知")
     }
 }

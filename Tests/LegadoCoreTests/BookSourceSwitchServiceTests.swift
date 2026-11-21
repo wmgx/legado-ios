@@ -300,3 +300,22 @@ private struct CandidateAwareSwitchLoader: BookDetailLoading, ChapterListLoading
         return .init(chapters: [BookChapter(url: "chapter", title: "有效目录", bookUrl: book.bookUrl, index: 0)])
     }
 }
+
+struct SourceQualityTests {
+    @Test func combinesRecentSuccessRateAndMedianLatency() {
+        var stats = SourceQuality.Statistics()
+        stats.record(.search, success: true, milliseconds: 500)
+        stats.record(.directory, success: true, milliseconds: 2_750)
+        stats.record(.content, success: false, milliseconds: 5_000)
+        #expect(stats.score == 62)
+    }
+
+    @Test func fewerThanThreeSamplesHaveUnknownQuality() {
+        var stats = SourceQuality.Statistics()
+        stats.record(.search, success: true, milliseconds: 500)
+        stats.record(.directory, success: true, milliseconds: 500)
+        #expect(stats.score == nil)
+        #expect(SourceQuality.rank(59) < SourceQuality.rank(nil))
+        #expect(SourceQuality.rank(nil) < SourceQuality.rank(60))
+    }
+}

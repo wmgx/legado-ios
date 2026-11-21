@@ -33,6 +33,7 @@ final class SearchViewModel: ObservableObject {
     private var pendingSources: [BookSource] = []
     private var pendingSourceIDs = Set<String>()
     private var sourceNames: [String: String] = [:]
+    private(set) var variants: [String: [String: SearchBook]] = [:]
     private var accumulator = BookSearchAccumulator()
     private var cachedIdentities = Set<String>()
     private var liveIdentities = Set<String>()
@@ -69,6 +70,7 @@ final class SearchViewModel: ObservableObject {
         }
         sourceNames = Dictionary(pendingSources.map { ($0.id, $0.bookSourceName) }, uniquingKeysWith: { first, _ in first })
         accumulator = .init()
+        variants = [:]
         cachedIdentities = []
         liveIdentities = []
         collectedDiagnostics = []
@@ -110,6 +112,7 @@ final class SearchViewModel: ObservableObject {
                     let age = now - Double(book.time)
                     return age >= 0 && age < 86_400_000 && source.lastUpdateTime <= book.time
                 }
+                for match in usable { variants[BookSearchService.mergeIdentity(for: match), default: [:]][match.origin] = match }
                 accumulator.add(usable)
                 cachedIdentities = Set(usable.map { BookSearchService.mergeIdentity(for: $0) })
                 preferred = Set(usable.flatMap(\.origins)).intersection(Set(enabled.keys))
@@ -123,6 +126,7 @@ final class SearchViewModel: ObservableObject {
                 collectedDiagnostics += namedDiagnostics(outcome)
                 for book in outcome.books {
                     let identity = BookSearchService.mergeIdentity(for: book)
+                    variants[identity, default: [:]][book.origin] = book
                     if requestedPage > 1 && !liveIdentities.contains(identity) { foundMoreOnActivePage = true }
                     liveIdentities.insert(identity)
                     accumulator.add([book], replacingExisting: cachedIdentities.remove(identity) != nil)
@@ -164,6 +168,9 @@ final class SearchViewModel: ObservableObject {
         activePage = page + 1
         pendingSources = eligible(pagedSources)
         pendingSourceIDs = Set(pendingSources.map(\.id))
+        totalSourceCount = pendingSources.count
+        completedCount = 0
+        completedSourceCount = 0
         foundMoreOnActivePage = false
         startWorker()
     }
@@ -175,6 +182,7 @@ final class SearchViewModel: ObservableObject {
         isLoadingMore = false
         if reset {
             accumulator = .init()
+            variants = [:]
             cachedIdentities = []
             liveIdentities = []
             collectedDiagnostics = []
@@ -224,19 +232,15 @@ final class SearchViewModel: ObservableObject {
         catch { addDiagnostic(.init(severity: .warning, code: "search.history.load", message: error.localizedDescription, rule: "SearchKeywordDao.flowByTime")) }
     }
 
-    func clearSearchKeywords() async {
-        do {
-            try await keywordRepository.deleteAll()
-            searchKeywords = []
-            UserDefaults.standard.removeObject(forKey: "bookSearchHistory")
-        } catch { addDiagnostic(.init(severity: .warning, code: "search.history.clear", message: error.localizedDescription, rule: "SearchKeywordDao.deleteAll")) }
+    func clearSearchKeywords() async throws {
+        try await keywordRepository.deleteAll()
+        searchKeywords = []
+        UserDefaults.standard.removeObject(forKey: "bookSearchHistory")
     }
 
-    func deleteSearchKeyword(_ word: String) async {
-        do {
-            try await keywordRepository.delete(word)
-            searchKeywords.removeAll { $0.word == word }
-        } catch { addDiagnostic(.init(severity: .warning, code: "search.history.delete", message: error.localizedDescription, rule: "SearchKeywordDao.delete")) }
+    func deleteSearchKeyword(_ word: String) async throws {
+        try await keywordRepository.delete(word)
+        searchKeywords.removeAll { $0.word == word }
     }
 
     private func recordKeyword(_ word: String) async {

@@ -242,6 +242,10 @@ final class ReaderViewModel: ObservableObject {
     var hasPreviousWindow: Bool { previousLoadedIndex != nil }
     var hasContinuationWindow: Bool { continuationLoadedIndex != nil }
     var canEditContent: Bool { source != nil }
+    private var isLocalEPUB: Bool {
+        book.origin == "local" && URL(string: book.bookUrl)?.pathExtension.lowercased() == "epub"
+    }
+
     var usesReplaceRules: Bool { book.readConfig?.useReplaceRule ?? true }
     var currentChapterError: String? {
         guard hasLoadedCurrentChapter, !isLoading,
@@ -376,7 +380,8 @@ final class ReaderViewModel: ObservableObject {
             book: book,
             chapter: effectiveChapter,
             content: report.content,
-            rules: usesReplaceRules ? rules : []
+            rules: usesReplaceRules && !isLocalEPUB ? rules : [],
+            removeDuplicateTitle: isLocalEPUB
         )
         title = processed.title
         content = processed.content
@@ -473,7 +478,8 @@ final class ReaderViewModel: ObservableObject {
             book: book,
             chapter: effectiveChapter,
             content: report.content,
-            rules: usesReplaceRules ? rules : []
+            rules: usesReplaceRules && !isLocalEPUB ? rules : [],
+            removeDuplicateTitle: isLocalEPUB
         )
         let error = (report.diagnostics + processed.diagnostics).first(where: { $0.severity == .error })?.message
             ?? (processed.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && source != nil && !chapter.isVolume
@@ -521,7 +527,8 @@ final class ReaderViewModel: ObservableObject {
             book: book,
             chapter: effectiveChapter,
             content: report.content,
-            rules: usesReplaceRules ? rules : []
+            rules: usesReplaceRules && !isLocalEPUB ? rules : [],
+            removeDuplicateTitle: isLocalEPUB
         ).content
         guard !report.diagnostics.contains(where: { $0.severity == .error }),
               source == nil || !BookSourceSwitchService.isUnusableChapter(value) else { return nil }

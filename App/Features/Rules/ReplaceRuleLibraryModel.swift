@@ -18,12 +18,17 @@ final class ReplaceRuleLibraryModel: ObservableObject {
     }
 
     private let repository: any ReplaceRuleRepository
+    private let builtinURL: URL?
     private let importer = ReplaceRuleImporter()
     private var saveTask: Task<Result<Void, Error>, Never>?
+    private var isLoading = false
     private var saveGeneration = 0
     private var persistedRules: [ReplaceRule] = []
 
-    init(repository: any ReplaceRuleRepository) { self.repository = repository }
+    init(repository: any ReplaceRuleRepository, builtinURL: URL? = nil) {
+        self.repository = repository
+        self.builtinURL = builtinURL
+    }
 
     static func live() -> ReplaceRuleLibraryModel {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -32,7 +37,8 @@ final class ReplaceRuleLibraryModel: ObservableObject {
         #if DEBUG
         removeUITestRules(at: fileURL)
         #endif
-        return ReplaceRuleLibraryModel(repository: FileReplaceRuleRepository(fileURL: fileURL))
+        return ReplaceRuleLibraryModel(repository: FileReplaceRuleRepository(fileURL: fileURL),
+                                       builtinURL: Bundle.main.url(forResource: "builtinReplaceRules", withExtension: "json"))
     }
 
     #if DEBUG
@@ -54,8 +60,23 @@ final class ReplaceRuleLibraryModel: ObservableObject {
     }
 
     func load() async {
-        defer { if !hasLoaded { hasLoaded = true } }
-        do { rules = try await repository.load(); persistedRules = rules }
+        guard !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false; if !hasLoaded { hasLoaded = true } }
+        do {
+            let stored = try await repository.load()
+            rules = stored
+            persistedRules = stored
+            let key = "builtinReplaceRulesVersion"
+            if let builtinURL, UserDefaults.standard.integer(forKey: key) < 1 {
+                let incoming = try await Task.detached { [importer] in
+                    try importer.decode(Data(contentsOf: builtinURL))
+                }.value
+                let existingIDs = Set(rules.map(\.id))
+                try await saveRules(incoming.filter { !existingIDs.contains($0.id) } + rules)
+                UserDefaults.standard.set(1, forKey: key)
+            }
+        }
         catch { notice = .init(kind: .error, title: "净化规则读取失败", detail: error.localizedDescription) }
     }
 
@@ -146,10 +167,11 @@ final class ReplaceRuleLibraryModel: ObservableObject {
     }
 
     func move(from offsets: IndexSet, to destination: Int) async {
-        var updated = rules
-        updated.move(fromOffsets: offsets, toOffset: destination)
-        for index in updated.indices { updated[index].sortOrder = index }
-        await persist(updated)
+        let builtin = rules.filter { $0.group == "内置净化" }
+        var editable = rules.filter { $0.group != "内置净化" }
+        editable.move(fromOffsets: offsets, toOffset: destination)
+        for index in editable.indices { editable[index].sortOrder = index }
+        await persist(builtin + editable)
     }
 
     func remove(id: Int64) async { await persist(rules.filter { $0.id != id }) }

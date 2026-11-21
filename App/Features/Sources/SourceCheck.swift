@@ -13,7 +13,7 @@ struct SourceCheckResult: Codable, Equatable, Sendable {
         let started = ProcessInfo.processInfo.systemUptime
         let (results, continuation) = AsyncStream<Self>.makeStream(bufferingPolicy: .bufferingOldest(1))
         let search = Task {
-            let outcome = await service.search(keyword: "斗罗大陆", page: 1, source: source, timeoutLimit: 15)
+            let outcome = await service.search(keyword: "斗罗大陆", page: 1, source: source, timeoutLimit: 15, recordsQuality: false)
             guard !Task.isCancelled else { return }
             let error = outcome.diagnostics.first { $0.severity == .error }
             let reason = error?.message ?? (outcome.books.isEmpty ? "没有搜索结果" : nil)
@@ -31,7 +31,11 @@ struct SourceCheckResult: Codable, Equatable, Sendable {
         // shortcut: 已进入同步 JS 的工作只能等其退出，底层支持中断后可直接用结构化竞速。
         defer { search.cancel(); timer.cancel() }
         var iterator = results.makeAsyncIterator()
-        return await iterator.next()
+        guard let result = await iterator.next(), !Task.isCancelled else { return nil }
+        #if !SWIFT_PACKAGE
+        await SourceQuality.shared.record(source.id, .search, success: result.available, since: started)
+        #endif
+        return result
     }
 }
 

@@ -1,0 +1,106 @@
+[
+  {
+    "id": -18000,
+    "name": "本站域名",
+    "group": "内置净化",
+    "pattern": "(?m)^[ \\t　]*请记住本站域名[：:][^\\r\\n]{1,140}$",
+    "replacement": "",
+    "isRegex": true
+  },
+  {
+    "id": -17999,
+    "name": "手机浏览",
+    "group": "内置净化",
+    "pattern": "(?m)^[ \\t　]*手机用户请浏览[：:][^\\r\\n]{1,140}$",
+    "replacement": "",
+    "isRegex": true
+  },
+  {
+    "id": -17998,
+    "name": "最新章节推广",
+    "group": "内置净化",
+    "pattern": "(?m)^[ \\t　]*最新章节请到[^\\r\\n]{1,100}阅读[。！! \\t　]*$",
+    "replacement": "",
+    "isRegex": true
+  },
+  {
+    "id": -17997,
+    "name": "天才一秒记住",
+    "group": "内置净化",
+    "pattern": "(?m)^[ \\t　]*天才一秒记住(?:本站|本网站|本站地址)[：:][^\\r\\n]{1,140}$",
+    "replacement": "",
+    "isRegex": true
+  },
+  {
+    "id": -17996,
+    "name": "本章未完提示",
+    "group": "内置净化",
+    "pattern": "(?m)^[ \\t　]*本章未完[，,]请点击下一页继续阅读[。！! \\t　]*$",
+    "replacement": "",
+    "isRegex": true
+  },
+  {
+    "id": -17995,
+    "name": "下一页提示",
+    "group": "内置净化",
+    "pattern": "(?m)^[ \\t　]*请点击下一页继续阅读[。！! \\t　]*$",
+    "replacement": "",
+    "isRegex": true
+  },
+  {
+    "id": -17994,
+    "name": "精彩继续提示",
+    "group": "内置净化",
+    "pattern": "(?m)^[ \\t　]*下一页(?:更精彩|继续阅读)[。！! \\t　]*$",
+    "replacement": "",
+    "isRegex": true
+  },
+  {
+    "id": -17993,
+    "name": "重复章标题",
+    "group": "内置净化",
+    "pattern": "<chapter-title>",
+    "replacement": "",
+    "isRegex": false
+  },
+  {
+    "id": -17992,
+    "name": "连续空行",
+    "group": "内置净化",
+    "pattern": "(?:\\r?\\n[ \\t　]*){4,}",
+    "replacement": "\n\n\n",
+    "isRegex": true
+  },
+  {
+    "id": -17991,
+    "name": "行首全角空格",
+    "group": "内置净化",
+    "pattern": "(?m)^　+",
+    "replacement": "",
+    "isRegex": true
+  },
+  {
+    "id": -17990,
+    "name": "不可见字符",
+    "group": "内置净化",
+    "pattern": "[\\u200B\\u2060\\uFEFF]",
+    "replacement": "",
+    "isRegex": true
+  },
+  {
+    "id": -17989,
+    "name": "本章完",
+    "group": "内置净化",
+    "pattern": "(?m)^[ \\t　]*[（(]本章完[）)][ \\t　]*$",
+    "replacement": "",
+    "isRegex": true
+  },
+  {
+    "id": -17988,
+    "name": "加入书签推广",
+    "group": "内置净化",
+    "pattern": "(?m)^[ \\t　]*请收藏本站[：:][^\\r\\n]{1,140}$",
+    "replacement": "",
+    "isRegex": true
+  }
+]

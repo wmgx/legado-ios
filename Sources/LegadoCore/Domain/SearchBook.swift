@@ -12,6 +12,7 @@ public struct SearchBook: Codable, Hashable, Identifiable, Sendable {
     public var intro: String?
     public var wordCount: String?
     public var latestChapterTitle: String?
+    public var latestUpdateTime: Date?
     public var tocURL: String
     public var time: Int64
     public var originOrder: Int
@@ -60,7 +61,7 @@ public struct SearchBook: Codable, Hashable, Identifiable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case bookUrl, origin, originName, type, name, author, kind, coverUrl, intro, wordCount
         case latestChapterTitle, tocUrl, time, variable, originOrder, chapterWordCountText
-        case chapterWordCount, respondTime
+        case chapterWordCount, respondTime, latestUpdateTime
     }
 
     public init(from decoder: Decoder) throws {
@@ -76,6 +77,7 @@ public struct SearchBook: Codable, Hashable, Identifiable, Sendable {
         intro = try value.decodeIfPresent(String.self, forKey: .intro)
         wordCount = try value.decodeIfPresent(String.self, forKey: .wordCount)
         latestChapterTitle = try value.decodeIfPresent(String.self, forKey: .latestChapterTitle)
+        latestUpdateTime = try value.decodeIfPresent(Date.self, forKey: .latestUpdateTime)
         tocURL = try value.decodeIfPresent(String.self, forKey: .tocUrl) ?? ""
         time = try value.decodeIfPresent(Int64.self, forKey: .time) ?? 0
         originOrder = try value.decodeIfPresent(Int.self, forKey: .originOrder) ?? 0
@@ -102,6 +104,7 @@ public struct SearchBook: Codable, Hashable, Identifiable, Sendable {
         try value.encodeIfPresent(intro, forKey: .intro)
         try value.encodeIfPresent(wordCount, forKey: .wordCount)
         try value.encodeIfPresent(latestChapterTitle, forKey: .latestChapterTitle)
+        try value.encodeIfPresent(latestUpdateTime, forKey: .latestUpdateTime)
         try value.encode(tocURL, forKey: .tocUrl)
         try value.encode(time, forKey: .time)
         try value.encodeIfPresent(variable, forKey: .variable)

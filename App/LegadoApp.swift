@@ -8,6 +8,7 @@ struct LegadoApp: App {
         let background = AppBackgroundTask(name: "DiagnosticLog.flush")
         Task { @MainActor in
             defer { background.end() }
+            await SourceQuality.shared.flush()
             try? await DiagnosticLog.shared.flush()
         }
     }
@@ -97,6 +98,7 @@ struct LegadoApp: App {
                     await loadedShelf
                     AppDiagnostics.shared.start()
                     Task.detached(priority: .utility) { BookSourceRuntimeStore.shared.removeTemporaryTTSLoginInfo() }
+                    await replaceRuleLibrary.load()
                     if shouldResume {
                         if let lastURL = defaults.string(forKey: ReadingActivityModel.lastReadingBookKey) {
                             startupBook = bookLibrary.books.first { $0.bookUrl == lastURL }
@@ -116,7 +118,6 @@ struct LegadoApp: App {
                         if UIApplication.shared.applicationState == .active { BookDownloadModel.shared.foreground() }
                         if UIApplication.shared.applicationState == .background { BookDownloadModel.shared.background() }
                     }
-                    await replaceRuleLibrary.load()
                     await readingActivity.load()
                     await rssLibrary.load()
                     await ruleSubscriptions.load()

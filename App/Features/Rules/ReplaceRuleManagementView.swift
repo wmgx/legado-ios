@@ -84,6 +84,8 @@ private struct ReplaceRuleManagementContent: View {
     @Binding var query: String
     @State private var group: String?
 
+    private let builtinGroup = "内置净化"
+
     private var filtered: [ReplaceRule] {
         library.rules.filter { rule in
             (group == nil || rule.group == group) && (query.isEmpty || rule.name.localizedCaseInsensitiveContains(query)
@@ -93,6 +95,8 @@ private struct ReplaceRuleManagementContent: View {
 
     var body: some View {
         let visibleRules = filtered
+        let builtins = visibleRules.filter { $0.group == builtinGroup }
+        let userRules = visibleRules.filter { $0.group != builtinGroup }
         VStack(spacing: 0) {
             HStack {
                 Text("分组")
@@ -100,7 +104,11 @@ private struct ReplaceRuleManagementContent: View {
                 Spacer()
                 Picker("分组", selection: $group) {
                     Text("全部").tag(String?.none)
-                    ForEach(Array(Set(library.rules.compactMap(\.group))).sorted(), id: \.self) {
+                    ForEach(Array(Set(library.rules.compactMap(\.group))).sorted {
+                        if $0 == builtinGroup { return $1 != builtinGroup }
+                        if $1 == builtinGroup { return false }
+                        return $0 < $1
+                    }, id: \.self) {
                         Text($0).tag(String?.some($0))
                     }
                 }
@@ -122,39 +130,29 @@ private struct ReplaceRuleManagementContent: View {
                     Section {
                         ReadingLabeledContent("已启用", value: "\(library.rules.filter(\.isEnabled).count) / \(library.rules.count)")
                     }
-                    Section {
-                        ForEach(visibleRules) { rule in
-                            HStack(spacing: 12) {
-                                Button { edit(rule) } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: rule.isRegex ? "textformat.alt" : "character.cursor.ibeam")
-                                            .foregroundStyle(rule.isEnabled ? ReadingTheme.accent : .secondary)
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(rule.name.isEmpty ? rule.pattern : rule.name).foregroundStyle(.primary).lineLimit(1)
-                                            ReplaceRuleMatchText(rule: rule)
-                                            Text(rule.group ?? (rule.scopeTitle && rule.scopeContent ? "标题与正文" : rule.scopeTitle ? "标题" : "正文"))
-                                                .font(.caption).foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                    }
-                                }.buttonStyle(.plain)
-                                Toggle("启用", isOn: Binding(get: { rule.isEnabled }, set: { value in Task { await library.setEnabled(value, for: rule.id) } }))
-                                    .labelsHidden().accessibilityLabel("启用\(rule.name)")
-                            }
-                            .contextMenu {
-                                Button("编辑", systemImage: "pencil") { edit(rule) }
-                                Button("测试", systemImage: "play") { edit(rule, test: true) }
-                                Button("复制", systemImage: "doc.on.doc") { edit(library.newRule(copying: rule)) }
-                                Button("删除", systemImage: "trash", role: .destructive) { Task { await library.remove(id: rule.id) } }
+                    if !builtins.isEmpty {
+                        Section {
+                            ForEach(builtins) { ruleRow($0) }
+                                .onDelete { delete($0, from: builtins) }
+                        } header: {
+                            HStack {
+                                Text(builtinGroup)
+                                Text("内置").font(.caption2)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(.secondary.opacity(0.12), in: Capsule())
                             }
                         }
-                        .onDelete { offsets in
-                            let ids = offsets.compactMap { visibleRules.indices.contains($0) ? visibleRules[$0].id : nil }
-                            Task { for id in ids { await library.remove(id: id) } }
-                        }
-                        .onMove { offsets, destination in Task { await library.move(from: offsets, to: destination) } }
-                        .moveDisabled(group != nil || !query.isEmpty)
-                    } footer: { Text("点击规则编辑，长按可复制或测试。拖动排序决定执行顺序。").font(.footnote) }
+                    }
+                    if !userRules.isEmpty {
+                        Section {
+                            ForEach(userRules) { ruleRow($0) }
+                                .onDelete { delete($0, from: userRules) }
+                                .onMove { offsets, destination in
+                                    Task { await library.move(from: offsets, to: destination) }
+                                }
+                                .moveDisabled(group != nil || !query.isEmpty)
+                        } footer: { Text("长按可复制或测试，拖动排序决定执行顺序。") }
+                    }
                 }
                 .listStyle(.insetGrouped)
             }
@@ -195,10 +193,41 @@ private struct ReplaceRuleManagementContent: View {
             guard editingRule == nil, library.pendingImport == nil, let notice = library.notice,
                   notice.title != "净化规则读取失败" else { return }
             library.notice = nil
-            if notice.kind == .success { Toast.show(notice.title) }
+            if notice.kind == .success {
+                DiagnosticLog.shared.record(category: "净化规则", message: notice.title)
+                Toast.show(notice.title)
+            }
             else { Toast.reportFailure(notice.title, category: "净化规则", subject: notice.title, reason: notice.detail) }
         }
     }
+    private func ruleRow(_ rule: ReplaceRule) -> some View {
+        HStack(spacing: 12) {
+            Button { edit(rule) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: rule.isRegex ? "textformat.alt" : "character.cursor.ibeam")
+                        .foregroundStyle(rule.isEnabled ? ReadingTheme.accent : .secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(rule.name.isEmpty ? rule.pattern : rule.name).foregroundStyle(.primary).lineLimit(1)
+                    }
+                    Spacer()
+                }
+            }.buttonStyle(.plain)
+            Toggle("启用", isOn: Binding(get: { rule.isEnabled }, set: { value in Task { await library.setEnabled(value, for: rule.id) } }))
+                .labelsHidden().accessibilityLabel("启用\(rule.name)")
+        }
+        .contextMenu {
+            Button("编辑", systemImage: "pencil") { edit(rule) }
+            Button("测试", systemImage: "play") { edit(rule, test: true) }
+            Button("复制", systemImage: "doc.on.doc") { edit(library.newRule(copying: rule)) }
+            Button("删除", systemImage: "trash", role: .destructive) { Task { await library.remove(id: rule.id) } }
+        }
+    }
+
+    private func delete(_ offsets: IndexSet, from rules: [ReplaceRule]) {
+        let ids = offsets.map { rules[$0].id }
+        Task { for id in ids { await library.remove(id: id) } }
+    }
+
     private func edit(_ rule: ReplaceRule, test: Bool = false) { startsWithTest = test; editingRule = rule }
     private var exportJSON: String {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

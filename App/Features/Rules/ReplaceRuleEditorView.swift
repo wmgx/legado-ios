@@ -15,13 +15,15 @@ struct ReplaceRuleEditorView: View {
     @State private var isTesting = false
     @State private var isSaving = false
     @State private var showsDiscard = false
+    private let readerBackground: Color?
     private let original: ReplaceRule
     private let onSaved: ((ReplaceRule) -> Void)?
 
     init(rule: ReplaceRule, startsWithTest: Bool = false, sampleTitle: String? = nil,
-         sampleContent: String? = nil, bookName: String = "", sourceURL: String = "",
+         sampleContent: String? = nil, bookName: String = "", sourceURL: String = "", readerBackground: Color? = nil,
          onSaved: ((ReplaceRule) -> Void)? = nil) {
         original = rule
+        self.readerBackground = readerBackground
         self.onSaved = onSaved
         _testTitle = State(initialValue: sampleTitle ?? "第一章 开始")
         _testContent = State(initialValue: sampleContent ?? "在这里粘贴需要净化的正文。")
@@ -36,11 +38,13 @@ struct ReplaceRuleEditorView: View {
             VStack(spacing: 0) {
                 Picker("模式", selection: $mode) { Text("编辑规则").tag(0); Text("测试规则").tag(1) }
                     .pickerStyle(.segmented).padding()
-                Form {
-                    if mode == 0 { configuration } else { testForm }
-                    ReadingInlineError(errorMessage)
+                if let readerBackground {
+                    editorForm.readingScrollContentBackgroundHidden().background(readerBackground)
+                } else {
+                    editorForm
                 }
             }
+            .background(readerBackground ?? .clear)
             .navigationTitle(rule.name.isEmpty ? "净化规则" : rule.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -85,6 +89,18 @@ struct ReplaceRuleEditorView: View {
             .onChange(of: testTitle + testContent + testBook + testSource) { _ in testResult = nil }
         }
         .interactiveDismissDisabled(rule != original || isSaving)
+    }
+
+    private var editorForm: some View {
+        Form {
+            if mode == 0 { configuration } else { testForm }
+            if readerBackground == nil { ReadingInlineError(errorMessage) }
+        }
+        .onChange(of: errorMessage) { message in
+            if readerBackground != nil, let message {
+                Toast.reportFailure("净化规则操作失败", category: "净化规则", subject: rule.name, reason: message)
+            }
+        }
     }
 
     private var configuration: some View {

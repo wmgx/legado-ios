@@ -10,6 +10,37 @@ struct ReplaceRuleExecutionTests {
             removeDuplicateTitle: false, resegment: false)
     }
 
+    @Test func bundledRulesCleanOnlyTheIntendedText() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("App/Resources/builtinReplaceRules.json")
+        let rules = try ReplaceRuleImporter().decode(Data(contentsOf: url)).sorted { $0.id < $1.id }
+        let cases = [
+            ("甲\n请记住本站域名：www.example.test\n乙", "甲\n\n乙"),
+            ("甲\n手机用户请浏览：m.example.test\n乙", "甲\n\n乙"),
+            ("甲\n最新章节请到某某小说网阅读！\n乙", "甲\n\n乙"),
+            ("甲\n天才一秒记住本站：www.example.test\n乙", "甲\n\n乙"),
+            ("甲\n本章未完，请点击下一页继续阅读。\n乙", "甲\n\n乙"),
+            ("甲\n请点击下一页继续阅读！\n乙", "甲\n\n乙"),
+            ("甲\n下一页更精彩！\n乙", "甲\n\n乙"),
+            ("第十二章\n甲\n第十二章", "甲\n第十二章"),
+            ("甲\n\n\n\n乙", "甲\n\n\n乙"),
+            ("　　甲　乙", "甲　乙"),
+            ("甲\u{200B}乙", "甲乙"),
+            ("甲\n(本章完)\n乙", "甲\n\n乙"),
+            ("甲\n请收藏本站：www.example.test\n乙", "甲\n\n乙"),
+        ]
+        try #require(rules.count == cases.count)
+        for (rule, sample) in zip(rules, cases) {
+            let result = process(sample.0, rules: [rule])
+            #expect(result.content == sample.1, "\(rule.name)")
+            #expect(result.effectiveRuleIDs == [rule.id])
+            let prose = "他说：请记住本站域名，明日再说。"
+            #expect(process(prose, rules: [rule], title: sample.0).title == sample.0)
+            #expect(process(prose, rules: [rule]).content == prose)
+        }
+    }
+
     @Test func evaluatesJavaScriptForEveryMatchIncludingZeroWidthMatches() {
         let width = ReplaceRule(id: 1, name: "全角", pattern: "[Ａ-Ｚ０-９]",
             replacement: "@js:String.fromCharCode(result.charCodeAt(0) - 65248)")

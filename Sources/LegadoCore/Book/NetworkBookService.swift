@@ -162,6 +162,18 @@ public struct NetworkBookService: Sendable {
         source: BookSource,
         maxPages: Int = 20
     ) async -> ChapterListReport {
+        let start = ProcessInfo.processInfo.systemUptime
+        let report = await fetchChapters(book: book, source: source, maxPages: maxPages)
+        await SourceQuality.live?.record(source.id, .directory,
+            success: !report.chapters.isEmpty && !report.diagnostics.contains { $0.severity == .error }, since: start)
+        return report
+    }
+
+    private func fetchChapters(
+        book: Book,
+        source: BookSource,
+        maxPages: Int = 20
+    ) async -> ChapterListReport {
         guard let rules = source.ruleToc,
               var listRule = nonempty(rules.chapterList) else {
             return .init(chapters: [], diagnostics: [diagnostic(
@@ -268,6 +280,20 @@ public struct NetworkBookService: Sendable {
     }
 
     public func loadContent(
+        book: Book,
+        chapter: BookChapter,
+        source: BookSource,
+        nextChapterURL: String? = nil,
+        maxPages: Int = 20
+    ) async -> ChapterContentReport {
+        let start = ProcessInfo.processInfo.systemUptime
+        let report = await fetchContent(book: book, chapter: chapter, source: source, nextChapterURL: nextChapterURL, maxPages: maxPages)
+        await SourceQuality.live?.record(source.id, .content,
+            success: !BookSourceSwitchService.isUnusableChapter(report.content) && !report.diagnostics.contains { $0.severity == .error }, since: start)
+        return report
+    }
+
+    private func fetchContent(
         book: Book,
         chapter: BookChapter,
         source: BookSource,

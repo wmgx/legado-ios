@@ -268,6 +268,54 @@ struct SourceCompatibilityTests {
         }
     }
 
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LEGADO_BUILTIN_RULE_AUDIT"] != nil))
+    func auditsBuiltinRulesOnFirstTwentyLiveChapters() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let catalogPath = try #require(environment["LEGADO_SOURCE_CATALOG"])
+        let sourceID = try #require(environment["LEGADO_LIVE_SOURCE_ID"])
+        let rulesPath = try #require(environment["LEGADO_BUILTIN_RULE_AUDIT"])
+        let catalog = try BookSourceImporter().inspect(Data(contentsOf: URL(fileURLWithPath: catalogPath)))
+        let source = try #require(catalog.sources.last { $0.id == sourceID })
+        let rules = try ReplaceRuleImporter().decode(Data(contentsOf: URL(fileURLWithPath: rulesPath)))
+        let search = await BookSearchService().search(keyword: "家父汉高祖", page: 1, source: source)
+        let found = try #require(search.books.first { $0.name == "家父汉高祖" && $0.author == "历史系之狼" })
+        let service = NetworkBookService()
+        let detail = await service.loadDetail(searchBook: found, source: source)
+        let toc = await service.loadChapters(book: detail.book, source: source).chapters.filter { !$0.isVolume }
+        try #require(toc.count >= 20)
+        var totals = [Int64: Int]()
+        for (index, chapter) in toc.prefix(20).enumerated() {
+            let body = await service.loadContent(book: detail.book, chapter: chapter, source: source,
+                                                 nextChapterURL: toc.dropFirst(index + 1).first?.url)
+            #expect(body.content.count > 500 && !body.diagnostics.contains { $0.severity == .error }, "\(chapter.title)")
+            guard body.content.count > 500, !body.diagnostics.contains(where: { $0.severity == .error }) else {
+                print("AUDIT failed chapter \(index + 1): \(body.diagnostics.map(\.code))")
+                continue
+            }
+            print("AUDIT chapter \(index + 1): \(body.content.count) characters")
+            var content = body.content
+            for rule in rules {
+                let report = ContentSanitizer().process(book: detail.book, chapter: chapter, content: content, rules: [rule],
+                                                        removeDuplicateTitle: false, resegment: false)
+                #expect(report.title == chapter.title)
+                if report.effectiveRuleIDs.contains(rule.id) {
+                    let regex = rule.isRegex ? try NSRegularExpression(pattern: rule.pattern) : nil
+                    let hits = regex?.matches(in: content, range: NSRange(content.startIndex..., in: content)) ?? []
+                    totals[rule.id, default: 0] += max(hits.count, 1)
+                    let text = content as NSString
+                    for hit in hits.prefix(3) {
+                        let start = max(hit.range.location - 15, 0)
+                        let end = min(NSMaxRange(hit.range) + 15, text.length)
+                        print("AUDIT context \(index + 1) \(rule.name): \(text.substring(with: NSRange(location: start, length: end - start)).debugDescription)")
+                    }
+                    if hits.isEmpty { print("AUDIT first line \(index + 1): \(String(content.prefix(48)).debugDescription)") }
+                }
+                content = report.content
+            }
+        }
+        for rule in rules { print("AUDIT total \(rule.name)=\(totals[rule.id, default: 0])") }
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["LEGADO_LIVE_SOURCE_ID"] != nil))
     func liveSearchToReading() async throws {
         let environment = ProcessInfo.processInfo.environment

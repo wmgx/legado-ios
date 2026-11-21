@@ -333,16 +333,21 @@ public actor BookSourceSwitchService {
         requiresMatchingChapter: Bool = false,
         progress: @escaping @Sendable (Int, Int) async -> Void = { _, _ in }
     ) async -> AvailableBookSource? {
+        let scores = await SourceQuality.live?.scores() ?? [:]
         let eligible = sources.filter {
             $0.enabled && $0.id != book.origin && $0.searchUrl?.isEmpty == false
-        }.sorted { $0.customOrder < $1.customOrder }
+        }.sorted {
+            let left = SourceQuality.rank(scores[$0.id]), right = SourceQuality.rank(scores[$1.id])
+            return left == right ? $0.customOrder < $1.customOrder : left > right
+        }
         await progress(0, eligible.count)
         let result = await Self.within(30) {
             await withTaskGroup(of: AvailableBookSource?.self) { group in
                 var next = 0
                 var checked = 0
                 while !Task.isCancelled {
-                    while next < eligible.count, next - checked < 8 {
+                    while next < eligible.count, next - checked < 8,
+                          next == checked || SourceQuality.rank(scores[eligible[next].id]) == SourceQuality.rank(scores[eligible[checked].id]) {
                         let source = eligible[next]
                         group.addTask {
                             await Self.within(15) {

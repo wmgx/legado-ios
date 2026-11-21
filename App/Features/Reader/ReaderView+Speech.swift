@@ -694,7 +694,11 @@ extension ReaderView {
         let start = content.length > 0 ? content.rangeOfComposedCharacterSequence(at: proposed).location : 0
         return SpeechSettingsView(bookName: book.name, bookVoice: bookTTSVoiceBinding,
                                   sampleText: String(content.substring(from: start).prefix(160)),
-                                  chapterPreviewText: String(model.content.prefix(30)), onDefaultVoiceChanged: {
+                                  chapterPreviewText: String(model.content.prefix(30)), readerBack: {
+                                      showsSpeechSettings = false
+                                      showsReaderMenu = false
+                                      showsStyleControls = true
+                                  }, onDefaultVoiceChanged: {
                                       let voice = model.book.readConfig
                                       if voice?.ttsVoice == nil, voice?.ttsEngine == nil || voice?.ttsEngine == appTTSEngine {
                                           restartSpeechAfterReaderLayoutChange()

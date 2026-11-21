@@ -25,70 +25,86 @@ extension ReaderView {
 
 
     var autoReadControls: some View {
-        VStack(spacing: 12) {
-            Text("自动阅读").font(.headline)
-                .frame(maxWidth: .infinity)
-            HStack {
-                Button(isAutoReading ? "暂停" : "开始", systemImage: isAutoReading ? "pause.fill" : "play.fill") {
-                    if isAutoReading { isAutoReading = false } else { startAutoReading() }
-                }
-                .frame(minWidth: 64, minHeight: 44)
-                .accessibilityIdentifier("reader.autoToggle")
-                Button("停止", systemImage: "stop.fill", role: .destructive) {
-                    isAutoReading = false
-                    showsAutoReadControls = false
-                }
-                .frame(minWidth: 64, minHeight: 44)
-                .accessibilityIdentifier("reader.autoStop")
-                Button("设置", systemImage: "gearshape") {
+        ReaderChromePanel(background: readerChromeBackground) {
+            VStack(spacing: 10) {
+                ReaderSettingsHeader(title: "自动阅读", back: {
                     showsAutoReadControls = false
                     showsStyleControls = true
+                }, reset: { autoReadSpeed = 10 })
+                ReaderSettingsGroup(title: "翻页速度") {
+                    let preview = ReadingSliderPreview(id: "自动翻页速度", title: "每屏",
+                        value: Binding(get: { Double(autoReadSpeed) }, set: { autoReadSpeed = Int($0.rounded()) }),
+                        range: 1...120, step: 1, format: { "\(Int($0)) 秒" })
+                    ReadingSliderRow(preview: preview.withCapsule()).readerSettingsRow()
                 }
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("reader.autoSettings")
+                HStack(spacing: 12) {
+                    Button(isAutoReading ? "暂停" : "开始", systemImage: isAutoReading ? "pause.fill" : "play.fill") {
+                        if isAutoReading { isAutoReading = false } else { startAutoReading() }
+                    }
+                    .accessibilityIdentifier("reader.autoToggle")
+                    Button("停止", systemImage: "stop.fill", role: .destructive) {
+                        isAutoReading = false
+                        showsAutoReadControls = false
+                    }
+                    .accessibilityIdentifier("reader.autoStop")
+                    Button("设置", systemImage: "gearshape") {
+                        showsAutoReadControls = false
+                        showsStyleControls = true
+                    }
+                    .accessibilityIdentifier("reader.autoSettings")
+                }
+                .buttonStyle(.bordered)
+                .frame(minHeight: 48)
             }
-            HStack {
-                Text("每屏").font(.subheadline)
-                Slider(value: Binding(get: { Double(autoReadSpeed) }, set: { autoReadSpeed = Int($0.rounded()) }), in: 1...120, step: 1)
-                    .accessibilityLabel("自动翻页速度")
-                Text("\(autoReadSpeed) 秒").monospacedDigit().frame(minWidth: 56)
-            }
+            .padding(.horizontal, 16).padding(.bottom, 12)
         }
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .frame(maxWidth: 640)
-        .background(ReadingTheme.canvas, in: RoundedRectangle(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).stroke(ReadingTheme.separator, lineWidth: 1) }
-        .foregroundStyle(.primary).tint(.primary)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader.autoControls")
     }
 
+    var readerStylePanel: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .bottom) {
+                Color.clear.contentShape(Rectangle())
+                    .onTapGesture { if isStylePreview { dismiss() } else { showsStyleControls = false } }
+                    .accessibilityHidden(true)
+                ReaderChromePanel(background: readerChromeBackground.opacity(stylePanelOpacity)) {
+                    styleControls
+                }
+                .frame(height: min(max(geometry.size.height * 0.65, 240), min(geometry.size.height, 650)))
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            .modifier(ReadingSliderPreviewLayer(preview: activeSlider, bottomClearance: footerSliderClearance,
+                                                background: readerChromeBackground))
+        }
+    }
+
+    private var stylePanelOpacity: Double {
+        activeSlider == nil ? 1 : (styleSection == 0 ? 0.40 : 0.02)
+    }
 
     var styleControls: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button { showsMoreStyleControls = false } label: {
-                    Label("返回", systemImage: "chevron.left")
-                }
-                Spacer()
-                Button("重置本分类") { restoreCurrentStyleDefaults() }
+        VStack(spacing: 8) {
+            ReaderSettingsHeader(title: "更多设置", back: { showsMoreStyleControls = false },
+                                 reset: restoreCurrentStyleDefaults)
+                .padding(.horizontal, 16).opacity(stylePanelOpacity)
+            Picker("样式分类", selection: $styleSection) {
+                Text("文字").tag(0)
+                Text("布局").tag(1)
+                Text("外观").tag(2)
+                Text("翻页").tag(3)
             }
-            .font(.subheadline).frame(minHeight: 44).padding(.horizontal, 16).padding(.top, 4)
-            Divider()
-            VStack(spacing: 0) {
-                Picker("样式分类", selection: $styleSection) {
-                    Text("文字").tag(0)
-                    Text("布局").tag(1)
-                    Text("外观").tag(2)
-                    Text("翻页").tag(3)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .accessibilityIdentifier("reader.style.categories")
-                .onChange(of: styleSection) { _ in activeSlider = nil }
-
-                Form {
+            .pickerStyle(.segmented)
+            .frame(height: 36)
+            .padding(.horizontal, 16)
+            .opacity(stylePanelOpacity)
+            .accessibilityIdentifier("reader.style.categories")
+            .onChange(of: styleSection) { _ in activeSlider = nil }
+            if styleSection == 1 {
+                readerTipPreview.padding(.horizontal, 16)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
                     switch styleSection {
                     case 0: typographyStyleSections
                     case 1: marginStyleSections
@@ -96,24 +112,26 @@ extension ReaderView {
                     default: otherStyleSections
                     }
                 }
-                .pickerStyle(.menu)
-                .readingScrollContentBackgroundHidden()
-                .accessibilityIdentifier("reader.settingsForm")
-                .id(styleSection)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
             }
+            .opacity(stylePanelOpacity)
+            .accessibilityIdentifier("reader.settingsForm")
+            .id(styleSection)
         }
-        .foregroundStyle(.primary).tint(.primary)
+        .toggleStyle(SwitchToggleStyle(tint: .accentColor))
         .fileImporter(
             isPresented: $showsFontImporter,
             allowedContentTypes: [.font, .data],
             allowsMultipleSelection: false
         ) { result in
-            fontError = nil
             do {
                 guard let source = try result.get().first else { return }
                 fontPath = try ReaderFontStore.install(from: source)
+                DiagnosticLog.shared.record(category: "阅读设置", message: "字体已导入")
+                Toast.show("字体已导入")
             } catch {
-                fontError = error.localizedDescription
+                Toast.reportFailure("字体导入失败", category: "阅读设置", subject: "字体", reason: error.localizedDescription)
             }
         }
     }
@@ -162,7 +180,6 @@ extension ReaderView {
         case 2:
             theme = ReaderStylePreset.defaultTheme.id
             readerPaper = .none
-            backgroundError = nil
             screenOrientation = "0"
             keepScreenOn = false
             hideHomeIndicator = false
@@ -174,82 +191,61 @@ extension ReaderView {
     }
 
     @ViewBuilder var typographyStyleSections: some View {
-        Section("字号与间距") {
+        ReaderSettingsGroup(title: "字号与间距") {
             valueSlider("字号", value: $fontSize, range: 5...50, format: { "\(Int($0))" })
             valueSlider("行间距", value: $lineSpacing, range: 0...50, format: { "\(Int($0))" })
         }
-        Section {
+        ReaderSettingsGroup(title: "字体与段落", footer: "字间距按字号百分比调整，行距与段距以 pt 计。") {
             DisclosureGroup("字体与段落", isExpanded: $expandsFontSettings) {
                 valueSlider("字间距", value: $letterSpacing, range: -0.5...0.5, step: 0.01, format: { "\(Int(($0 * 100).rounded()))%" })
                 valueSlider("段距", value: $paragraphSpacing, range: 0...50, format: { "\(Int($0)) pt" })
-                Text("字间距按字号的百分比调整；行距、段距和边距使用 pt。")
-                    .font(.caption).foregroundStyle(.secondary)
-                Picker("字重", selection: $fontWeight) {
-                    Text("正常").tag(0)
-                    Text("粗体").tag(1)
-                    Text("细体").tag(2)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Picker("段首缩进", selection: Binding(
-                        get: { editsParagraphIndent || !["", "　　"].contains(paragraphIndent) ? 2 : paragraphIndent.isEmpty ? 0 : 1 },
-                        set: { value in
-                            editsParagraphIndent = value == 2
-                            if value == 0 { paragraphIndent = "" }
-                            else if value == 1 { paragraphIndent = "　　" }
-                        }
-                    )) {
-                        Text("不缩进").tag(0)
-                        Text("两字").tag(1)
-                        Text("自定义").tag(2)
+                ReaderSettingsChoice(title: "字重", selection: $fontWeight, options: [(0, "正常"), (1, "粗体"), (2, "细体")])
+                ReaderSettingsChoice(title: "段首缩进", selection: Binding(
+                    get: { editsParagraphIndent || !["", "　　"].contains(paragraphIndent) ? 2 : paragraphIndent.isEmpty ? 0 : 1 },
+                    set: { value in
+                        editsParagraphIndent = value == 2
+                        if value == 0 { paragraphIndent = "" }
+                        else if value == 1 { paragraphIndent = "　　" }
                     }
-                    if editsParagraphIndent || !["", "　　"].contains(paragraphIndent) {
-                        TextField("请输入缩进字符", text: $paragraphIndent)
-                            .textInputAutocapitalization(.never)
-                            .accessibilityLabel("段落缩进字符")
-                    }
-                    Text("控制每段开头的缩进，默认两个全角空格；清空后不缩进。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                ), options: [(0, "无"), (1, "两字"), (2, "自定义")])
+                if editsParagraphIndent || !["", "　　"].contains(paragraphIndent) {
+                    TextField("请输入缩进字符", text: $paragraphIndent)
+                        .textInputAutocapitalization(.never)
+                        .accessibilityLabel("段落缩进字符")
+                        .readerSettingsRow()
                 }
                 Button(fontPath.isEmpty ? "选择字体文件" : "更换字体文件", systemImage: "textformat") {
                     showsFontImporter = true
                 }
+                .readerSettingsRow()
                 HStack {
                     Text("当前字体")
                     Spacer()
                     Text(fontPath.isEmpty ? "系统默认" : URL(fileURLWithPath: fontPath).lastPathComponent)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondary).lineLimit(1)
                 }
+                .readerSettingsRow()
                 if !fontPath.isEmpty {
-                    Button("恢复默认字体", role: .destructive) { fontPath = "" }
+                    Button("恢复默认字体", role: .destructive) { fontPath = "" }.readerSettingsRow()
                 }
-                if let fontError {
-                    Text(fontError).font(.footnote).foregroundStyle(.red)
-                }
-                Picker("下划线", selection: $underlineMode) {
-                    Text("关闭").tag(0)
-                    Text("实线").tag(1)
-                    Text("虚线").tag(2)
-                }
-                Toggle("两端对齐", isOn: $fullJustify)
+                ReaderSettingsChoice(title: "下划线", selection: $underlineMode, options: [(0, "关闭"), (1, "实线"), (2, "虚线")])
+                Toggle("两端对齐", isOn: $fullJustify).readerSettingsRow()
             }
+            .readerSettingsDisclosure()
+        }
+        ReaderSettingsGroup(title: "章节标题") {
             DisclosureGroup("章节标题") {
-                Picker("标题模式", selection: $titleMode) {
-                    Text("左对齐").tag(0)
-                    Text("居中").tag(1)
-                    Text("隐藏").tag(2)
-                }
-                .pickerStyle(.segmented)
+                ReaderSettingsChoice(title: "标题模式", selection: $titleMode, options: [(0, "左对齐"), (1, "居中"), (2, "隐藏")])
                 valueSlider("标题字号增量", value: $titleSize, range: -10...30, format: { String(format: "%+.0f", $0) })
                 valueSlider("标题上间距", value: $titleTopSpacing, range: 0...100, format: { "\(Int($0))" })
                 valueSlider("标题下间距", value: $titleBottomSpacing, range: 0...100, format: { "\(Int($0))" })
             }
+            .readerSettingsDisclosure()
         }
     }
 
     @ViewBuilder var marginStyleSections: some View {
-        Section("正文边距") {
-            // 同步平移左右边距，保留两边原有差值，不悄悄把右边距改成和左边一样。
+        ReaderSettingsGroup(title: "正文边距") {
             valueSlider("左右边距", value: Binding(get: { paddingLeft }, set: { value in
                 paddingRight = min(max(paddingRight + value - paddingLeft, 0), 100)
                 paddingLeft = value
@@ -260,43 +256,37 @@ extension ReaderView {
                 valueSlider("上边距", value: $paddingTop, range: 0...100, marginID: "正文上边距", format: { "\(Int($0)) pt" })
                 valueSlider("下边距", value: $paddingBottom, range: 0...100, marginID: "正文下边距", format: { "\(Int($0)) pt" })
             }
+            .readerSettingsDisclosure()
         }
-        Section("页眉页脚") {
-            readerTipPreview
-                .listRowInsets(.init(top: 12, leading: 16, bottom: 12, trailing: 16))
+        ReaderSettingsGroup(title: "页眉页脚", footer: "页眉设为「自动」时，随状态栏显隐。") {
             DisclosureGroup("页眉") {
-                Picker("页眉显示", selection: $headerMode) {
-                    Text("状态栏显示时隐藏").tag(0)
-                    Text("显示").tag(1)
-                    Text("隐藏").tag(2)
-                }
+                ReaderSettingsChoice(title: "页眉显示", selection: $headerMode, options: [(0, "自动"), (1, "显示"), (2, "隐藏")])
                 if headerMode != 2 {
                     tipPicker("页眉左", selection: $tipHeaderLeft)
                     tipPicker("页眉中", selection: $tipHeaderMiddle)
                     tipPicker("页眉右", selection: $tipHeaderRight)
-                    Toggle("页眉分隔线", isOn: $showHeaderLine)
+                    Toggle("页眉分隔线", isOn: $showHeaderLine).readerSettingsRow()
                     valueSlider("左边距", value: $headerPaddingLeft, range: 0...100, marginID: "页眉左边距", format: { "\(Int($0))" })
                     valueSlider("右边距", value: $headerPaddingRight, range: 0...100, marginID: "页眉右边距", format: { "\(Int($0))" })
                     valueSlider("上边距", value: $headerPaddingTop, range: 0...100, marginID: "页眉上边距", format: { "\(Int($0))" })
                     valueSlider("下边距", value: $headerPaddingBottom, range: 0...100, marginID: "页眉下边距", format: { "\(Int($0))" })
                 }
             }
+            .readerSettingsDisclosure()
             DisclosureGroup("页脚") {
-                Picker("页脚显示", selection: $footerMode) {
-                    Text("显示").tag(0)
-                    Text("隐藏").tag(1)
-                }
+                ReaderSettingsChoice(title: "页脚显示", selection: $footerMode, options: [(0, "显示"), (1, "隐藏")])
                 if footerMode != 1 {
                     tipPicker("页脚左", selection: $tipFooterLeft)
                     tipPicker("页脚中", selection: $tipFooterMiddle)
                     tipPicker("页脚右", selection: $tipFooterRight)
-                    Toggle("页脚分隔线", isOn: $showFooterLine)
+                    Toggle("页脚分隔线", isOn: $showFooterLine).readerSettingsRow()
                     valueSlider("左边距", value: $footerPaddingLeft, range: 0...100, marginID: "页脚左边距", format: { "\(Int($0))" })
                     valueSlider("右边距", value: $footerPaddingRight, range: 0...100, marginID: "页脚右边距", format: { "\(Int($0))" })
                     valueSlider("上边距", value: $footerPaddingTop, range: 0...100, marginID: "页脚上边距", format: { "\(Int($0))" })
                     valueSlider("下边距", value: $footerPaddingBottom, range: 0...100, marginID: "页脚下边距", format: { "\(Int($0))" })
                 }
             }
+            .readerSettingsDisclosure()
         }
     }
 
@@ -306,14 +296,15 @@ extension ReaderView {
         let shape = RoundedRectangle(cornerRadius: 12)
         return TimelineView(.periodic(from: .now, by: 30)) { context in
             GeometryReader { geometry in
-                let scale = geometry.size.width / max(UIScreen.main.bounds.width, 1)
+                let scale = min(geometry.size.width / max(UIScreen.main.bounds.width, 1), 0.75)
+                let textScale = min(scale, 34 / max(2 * fontSize + lineSpacing, 1))
                 let bodyWidth = max(geometry.size.width - (paddingLeft + paddingRight) * scale, 0)
-                let lineCount = 5
-                let lineHeight: CGFloat = 6
-                let lineSpacing: CGFloat = 14
+                let lineCount = 2
+                let lineHeight = max(3, fontSize * textScale * 0.62)
+                let lineSpacing = self.lineSpacing * textScale
                 let bodyHeight = CGFloat(lineCount) * lineHeight + CGFloat(lineCount - 1) * lineSpacing
-                let headerHeight = ceil(UIFont.systemFont(ofSize: headerVisible ? 12 : 11).lineHeight)
-                let footerHeight = ceil(UIFont.systemFont(ofSize: footerVisible ? 12 : 11).lineHeight)
+                let headerHeight = ceil(UIFont.systemFont(ofSize: headerVisible ? 12 * max(0.65, scale) : 11).lineHeight)
+                let footerHeight = ceil(UIFont.systemFont(ofSize: footerVisible ? 12 * max(0.65, scale) : 11).lineHeight)
                 let verticalSpace = max(0, geometry.size.height - bodyHeight - headerHeight - footerHeight)
                 let verticalPadding = (headerVisible ? headerPaddingTop + headerPaddingBottom : 0)
                     + (footerVisible ? footerPaddingTop + footerPaddingBottom : 0)
@@ -342,14 +333,16 @@ extension ReaderView {
                 footerVisible ? footer.map { readerTipText($0, date: context.date) }.filter { !$0.isEmpty }.joined(separator: "，") : "页脚已隐藏"
             ].filter { !$0.isEmpty }.joined(separator: "；"))
         }
-        .frame(height: 168)
+        .frame(height: 96)
         .background(backgroundColor, in: shape)
         .clipShape(shape)
-        .overlay { shape.strokeBorder(foregroundColor.opacity(0.12), lineWidth: 0.5) }
-        .transaction { transaction in
-            transaction.animation = nil
-            transaction.disablesAnimations = true
-        }
+        .modifier(ReaderTipPreviewHighlight(changes: [
+            Double(headerMode), Double(footerMode), headerVisible ? 1 : 0,
+            showHeaderLine ? 1 : 0, showFooterLine ? 1 : 0,
+            headerPaddingLeft, headerPaddingRight, headerPaddingTop, headerPaddingBottom,
+            footerPaddingLeft, footerPaddingRight, footerPaddingTop, footerPaddingBottom
+        ] + (header + footer).map(Double.init)))
+        .accessibilityIdentifier("reader.tipPreview")
     }
 
     @ViewBuilder
@@ -370,48 +363,26 @@ extension ReaderView {
     }
 
     @ViewBuilder var otherStyleSections: some View {
-        Section("翻页与滚动") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(Self.pageAnimationChoices, id: \.0) { choice in
-                        Button {
-                            pageAnimation = choice.value
-                        } label: {
-                            VStack(spacing: 6) {
-                                Image(systemName: choice.icon)
-                                    .font(.headline)
-                                Text(choice.title)
-                                    .font(.caption2)
-                            }
-                            .foregroundStyle(pageAnimation == choice.value ? ReadingTheme.onAccent : Color.primary)
-                            .frame(width: 58, height: 54)
-                            .background(
-                                pageAnimation == choice.value ? ReadingTheme.accentFill : Color.secondary.opacity(0.1),
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            )
-                                .overlay {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(pageAnimation == choice.value ? ReadingTheme.selectionBorder : .clear, lineWidth: 1)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(pageAnimation == choice.value ? .isSelected : [])
-                    }
-                }
-            }
-            Text(pageAnimation == 3
-                ? "上下滑动连续阅读，点击两侧滚动一屏"
-                : "左右滑动或点击两侧翻页")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        ReaderSettingsGroup(title: "翻页与滚动", footer: pageAnimation == 3
+            ? "上下滑动连续阅读，点击两侧滚动一屏。" : "左右滑动或点击两侧翻页。") {
+            ReaderSettingsChoice(title: "翻页方式", selection: $pageAnimation,
+                                 options: [2, 0, 1, 3, 4].map { ($0, Self.pageAnimationChoices[$0].title) })
         }
-        Section("翻页操作") {
-            Button("点击区域设置") {
+        ReaderSettingsGroup(title: "翻页操作") {
+            Button {
                 showsStyleControls = false
                 isAutoReading = false
                 showsClickActionSettings = true
+            } label: {
+                HStack {
+                    Text("点击区域设置")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary)
+                }
+                .readerSettingsRow().contentShape(Rectangle())
             }
-            Toggle("顶部返回章首", isOn: $scrollsToTop)
+            .buttonStyle(.plain)
+            Toggle("顶部返回章首", isOn: $scrollsToTop).readerSettingsRow()
         }
     }
 
@@ -432,7 +403,8 @@ extension ReaderView {
         format: @escaping (Double) -> String
     ) -> some View {
         ReadingPreviewSlider(title: title, id: marginID ?? title, value: value, range: range,
-                             step: step, format: format, activeSlider: $activeSlider)
+                             step: step, format: format, activeSlider: $activeSlider, capsule: true)
+            .readerSettingsRow()
     }
 
     @ViewBuilder func marginGuides(group: String, top: Double, bottom: Double, left: Double, right: Double) -> some View {
@@ -482,11 +454,7 @@ extension ReaderView {
     ]
 
     func tipPicker(_ title: String, selection: Binding<Int>) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(Self.readerTipChoices, id: \.0) { value, name in
-                Text(name).tag(value)
-            }
-        }
+        ReaderSettingsChoice(title: title, selection: selection, options: Self.readerTipChoices)
     }
 
     var clickActions: [Int] {
@@ -504,8 +472,28 @@ extension ReaderView {
 
     var clickActionSettings: some View {
         ReaderTapZoneEditor(x1: $tapX1, x2: $tapX2, y1: $tapY1, y2: $tapY2,
-                            actions: clickActions, choices: Self.tapActionChoices,
-                            actionBinding: clickActionBinding) { showsClickActionSettings = false }
+                            actions: clickActions, choices: Self.tapActionChoices, background: readerChromeBackground,
+                            foreground: readerChromeTint, actionBinding: clickActionBinding)
+    }
+
+    var clickActionPanel: some View {
+        ReaderChromePanel(background: readerChromeBackground) {
+            VStack(alignment: .leading, spacing: 0) {
+                ReaderSettingsHeader(title: "点击区域设置", back: {
+                    showsClickActionSettings = false
+                    showsStyleControls = true
+                }, reset: {
+                    tapX1 = 1.0 / 3; tapX2 = 2.0 / 3; tapY1 = 1.0 / 3; tapY2 = 2.0 / 3
+                    clickActionTL = 2; clickActionTC = 2; clickActionTR = 1
+                    clickActionML = 2; clickActionMR = 1
+                    clickActionBL = 2; clickActionBC = 1; clickActionBR = 1
+                })
+                Text("拖动分界线调整大小，点击区块设置动作。")
+                    .font(.system(size: 12)).foregroundStyle(.tertiary).lineLimit(1)
+                    .padding(.bottom, 12)
+            }
+            .padding(.horizontal, 16)
+        }
     }
 
     func clickActionBinding(at index: Int) -> Binding<Int> {
@@ -570,21 +558,40 @@ extension ReaderView {
         }
     }
 
-    @ViewBuilder var screenStyleSection: some View {
-                Section("屏幕") {
-                    Picker("屏幕方向", selection: $screenOrientation) {
-                        Text("跟随系统").tag("0")
-                        Text("竖向").tag("1")
-                        Text("横向").tag("2")
-                        Text("跟随传感器").tag("3")
-                        Text("反向竖屏").tag("4")
-                        Text("反向横屏").tag("5")
-                    }
-                    Toggle("阅读时保持亮屏", isOn: $keepScreenOn)
-                    if #available(iOS 16.0, *) {
-                        Toggle("阅读时隐藏小横条", isOn: $hideHomeIndicator)
-                    }
-                    Toggle("隐藏状态栏", isOn: $hideStatusBar)
-                }
+    var screenStyleSection: some View {
+        ReaderSettingsGroup(title: "屏幕") {
+            ReaderSettingsChoice(title: "屏幕方向", selection: $screenOrientation, options: [
+                ("0", "跟随系统"), ("1", "竖向"), ("2", "横向"), ("3", "跟随传感器"), ("4", "反向竖屏"), ("5", "反向横屏")
+            ])
+            Toggle("阅读时保持亮屏", isOn: $keepScreenOn).readerSettingsRow()
+            if #available(iOS 16.0, *) {
+                Toggle("阅读时隐藏小横条", isOn: $hideHomeIndicator).readerSettingsRow()
+            }
+            Toggle("隐藏状态栏", isOn: $hideStatusBar).readerSettingsRow()
+        }
+    }
+}
+
+private struct ReaderTipPreviewHighlight: ViewModifier {
+    let changes: [Double]
+    @State private var highlight = false
+    @State private var revision = 0
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(highlight ? Color.accentColor : .primary.opacity(0.12), lineWidth: highlight ? 1.5 : 0.5)
+                    .allowsHitTesting(false)
+            }
+            .onChange(of: changes) { _ in
+                highlight = true
+                revision &+= 1
+            }
+            .task(id: revision) {
+                guard highlight else { return }
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                if !Task.isCancelled { highlight = false }
+            }
     }
 }

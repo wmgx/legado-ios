@@ -35,7 +35,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "家父汉")
         let repeated = Date()
         search.typeText("\n")
-        XCTAssertTrue(app.staticTexts["“家父汉”"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.segmentedControls["search.sort"].waitForExistence(timeout: 10))
         XCTAssertTrue(exact.exists)
         print("[SearchPerformance] cached_query_to_result_seconds=\(Date().timeIntervalSince(repeated))")
         attach("cached-search-result")
@@ -120,7 +120,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.buttons["朗读"].tap()
         XCTAssertTrue(app.buttons["朗读设置"].waitForExistence(timeout: 10))
         app.buttons["朗读设置"].tap()
-        XCTAssertTrue(app.navigationBars["朗读设置"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["朗读设置"].waitForExistence(timeout: 10))
         let previewText = app.textFields["speech.previewText"]
         XCTAssertTrue(previewText.waitForExistence(timeout: 10))
         let excerpt = previewText.value as? String ?? ""
@@ -138,7 +138,8 @@ final class LiveReadingFlowUITests: XCTestCase {
         waitUntil("Real chapter speech preview", timeout: 15) { preview.label.contains("停止试听") }
         attach("05a-real-chapter-speech-settings")
         preview.tap()
-        app.navigationBars["朗读设置"].buttons["完成"].tap()
+        app.buttons["返回"].firstMatch.tap()
+        app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.23)).tap()
         showReaderMenu()
         let chapterProgress = app.sliders["reader.chapterProgress"]
         XCTAssertTrue(chapterProgress.exists)
@@ -438,7 +439,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.buttons["设置"].tap()
         XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 5))
         app.buttons["更多设置"].tap()
-        XCTAssertGreaterThan(app.collectionViews["reader.settingsForm"].frame.maxY, app.frame.maxY - 90)
+        XCTAssertGreaterThan(app.scrollViews["reader.settingsForm"].frame.maxY, app.frame.maxY - 90)
         for category in ["文字", "布局", "外观", "翻页"] {
             app.segmentedControls.buttons[category].tap()
             attach("review-\(theme)-settings-\(category)")
@@ -469,8 +470,9 @@ final class LiveReadingFlowUITests: XCTestCase {
             }
             showReaderMenu(); app.buttons["设置"].tap(); app.buttons["更多设置"].tap(); app.segmentedControls.buttons["翻页"].tap()
             app.buttons["点击区域设置"].tap()
-            XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 5))
-            attach("guide-\(theme)-click-regions"); app.buttons["完成"].tap()
+            XCTAssertTrue(app.staticTexts["点击区域设置"].waitForExistence(timeout: 5))
+            attach("guide-\(theme)-click-regions"); app.buttons["返回"].firstMatch.tap()
+            app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.2)).tap()
             showReaderMenu(); app.buttons["换源"].tap()
             XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 10))
             attach("guide-\(theme)-source-switch"); app.buttons["取消"].tap()
@@ -634,7 +636,7 @@ final class LiveReadingFlowUITests: XCTestCase {
         app.buttons["reader.speechPause"].tap()
         XCTAssertTrue(app.buttons["暂停朗读"].waitForExistence(timeout: 5))
         app.buttons["朗读设置"].tap()
-        XCTAssertTrue(app.navigationBars["朗读设置"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["朗读设置"].waitForExistence(timeout: 10))
         let preview = app.buttons["speech.preview"]
         if mode == "3" {
             for _ in 0..<4 {
@@ -643,7 +645,7 @@ final class LiveReadingFlowUITests: XCTestCase {
             }
         }
         XCTAssertTrue(preview.exists)
-        app.buttons["完成"].tap()
+        app.buttons["返回"].firstMatch.tap()
         app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.35)).tap()
         if mode == "3" {
             let start = continuous.coordinate(withNormalizedOffset: .init(dx: 0.65, dy: 0.8))
@@ -1035,14 +1037,14 @@ final class LiveReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["更多设置"].waitForExistence(timeout: 10))
         app.buttons["更多设置"].tap()
         attach("portrait-reader-settings-initial")
-        let settingsForm = app.collectionViews["reader.settingsForm"]
+        let settingsForm = app.scrollViews["reader.settingsForm"]
         XCTAssertGreaterThan(settingsForm.frame.height, app.frame.height * 0.35)
         XCTAssertLessThan(settingsForm.frame.height, app.frame.height * 0.80)
         app.segmentedControls.buttons["翻页"].tap()
         let clickSettings = app.buttons["点击区域设置"]
         for _ in 0..<6 {
             if clickSettings.exists && clickSettings.isHittable { break }
-            app.collectionViews["reader.settingsForm"].swipeUp()
+            app.scrollViews["reader.settingsForm"].swipeUp()
         }
         attach("portrait-reader-settings-scrolled")
         XCTAssertTrue(clickSettings.isHittable)

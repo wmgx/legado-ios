@@ -310,26 +310,22 @@ extension ReaderView {
 
     @ViewBuilder var readerSettingsPanel: some View {
         if showsMoreStyleControls {
-            ReadingPreviewPanel(activeSlider: $activeSlider, expanded: true, bottomAnchored: true,
-                                sliderBottomClearance: footerSliderClearance, dismiss: { closeReaderSettings() }) {
-                styleControls
-            }
+            readerStylePanel
         } else {
             ReaderQuickSettingsShell(background: readerChromeBackground, dismiss: { closeReaderSettings() }) {
-                quickSettingsContent
+                quickSettingsRows
             }
             .readingPhotoPicker(isPresented: $showsBackgroundPicker) { data in
-                backgroundError = nil
                 do {
                     let photo = try ReaderBackgroundStore.save(data)
                     guard let prepared = ReaderPhotoBackground(photo) else { throw CocoaError(.fileReadCorruptFile) }
                     backgroundImage = prepared
                     readerPaper = .photo
                 } catch {
-                    backgroundError = error.localizedDescription
+                    Toast.reportFailure("背景图片设置失败", category: "阅读设置", subject: "背景图片", reason: error.localizedDescription)
                 }
             } onError: { error in
-                backgroundError = error.localizedDescription
+                Toast.reportFailure("背景图片设置失败", category: "阅读设置", subject: "背景图片", reason: error.localizedDescription)
             }
             .confirmationDialog("删除背景图片？", isPresented: $confirmsBackgroundDeletion, titleVisibility: .visible) {
                 Button("删除图片", role: .destructive) {
@@ -339,17 +335,6 @@ extension ReaderView {
                 }
                 Button("取消", role: .cancel) {}
             }
-        }
-    }
-
-    @ViewBuilder private var quickSettingsContent: some View {
-        if #available(iOS 16, *) {
-            ViewThatFits(in: .vertical) {
-                quickSettingsRows.fixedSize(horizontal: false, vertical: true)
-                ScrollView { quickSettingsRows }
-            }
-        } else {
-            ScrollView { quickSettingsRows }.frame(maxHeight: 396)
         }
     }
 
@@ -426,9 +411,6 @@ extension ReaderView {
                 }
                 .accessibilityIdentifier("reader.quick.paper")
             }
-            if let backgroundError {
-                Text(backgroundError).font(.footnote).foregroundStyle(.red)
-            }
             quickRow("翻页") {
                 Picker("翻页方式", selection: $pageAnimation) {
                     ForEach([2, 0, 1, 3, 4], id: \.self) { value in
@@ -458,7 +440,7 @@ extension ReaderView {
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
+        .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader.quickSettings")
         .accessibilityAction(.escape) { closeReaderSettings() }
@@ -525,7 +507,6 @@ extension ReaderView {
         let shape = RoundedRectangle(cornerRadius: 8)
         return Button {
             if paper == .photo {
-                backgroundError = nil
                 if backgroundImage != nil, readerPaper != .photo {
                     readerPaper = .photo
                 } else {
@@ -607,37 +588,58 @@ extension ReaderView {
     }
 }
 
+@MainActor
+private enum ReaderQuickPanelMeasurement {
+    // Sum of the seven row heights, their six gaps, and the edge insets.
+    static var contentHeight: CGFloat = 404
+}
+
+private struct ReaderQuickPanelHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 private struct ReaderQuickSettingsShell<Content: View>: View {
     let background: Color
     let dismiss: () -> Void
     @ViewBuilder let content: () -> Content
     @State private var showsControls = false
+    @State private var contentHeight = ReaderQuickPanelMeasurement.contentHeight
 
     var body: some View {
         GeometryReader { geometry in
-            let maxHeight = geometry.size.height * 0.55
             ZStack(alignment: .bottom) {
                 Color.clear.contentShape(Rectangle()).onTapGesture(perform: dismiss)
                     .accessibilityHidden(true)
-                Group {
-                    if showsControls { content() }
-                    else { Color.clear.frame(height: min(396, maxHeight)).accessibilityHidden(true) }
+                ReaderChromePanel(background: background) {
+                    if showsControls {
+                        ScrollView {
+                            content().background {
+                                GeometryReader { proxy in
+                                    Color.clear.preference(key: ReaderQuickPanelHeightKey.self, value: proxy.size.height)
+                                }
+                            }
+                        }
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
-                .frame(maxWidth: 760)
-                .frame(maxHeight: maxHeight, alignment: .bottom)
-                .background {
-                    background
-                        .clipShape(ReadingPanelOutline(bottomAnchored: true, radius: 16))
-                        .ignoresSafeArea(.container, edges: .bottom)
+                .frame(height: min(contentHeight, geometry.size.height * 0.72), alignment: .top)
+                .onPreferenceChange(ReaderQuickPanelHeightKey.self) { measured in
+                    guard measured > 0 else { return }
+                    Task { @MainActor in
+                        ReaderQuickPanelMeasurement.contentHeight = measured
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) { contentHeight = measured }
+                    }
                 }
-                .contentShape(Rectangle())
                 .simultaneousGesture(DragGesture(minimumDistance: 28).onEnded { value in
                     if value.translation.height > 50,
                        value.translation.height > abs(value.translation.width) { dismiss() }
                 })
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .task {
-                    // Defer control construction so the panel can draw its first frame.
                     try? await Task.sleep(nanoseconds: 16_000_000)
                     guard !Task.isCancelled else { return }
                     showsControls = true
@@ -678,14 +680,8 @@ private struct ReaderBrightnessTrack: View {
     var body: some View {
         GeometryReader { geometry in
             let travel = max(geometry.size.width - 28, 1)
-            let offset = min(max((value - 0.05) / 0.95, 0), 1) * travel
-            ZStack(alignment: .leading) {
-                Capsule().fill(.primary.opacity(0.10))
-                Capsule().fill(.primary.opacity(0.25)).frame(width: offset + 28)
-                Circle().fill(.white).frame(width: 28, height: 28)
-                    .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-                    .offset(x: offset)
-            }
+            ReaderCapsuleTrack(fraction: (value - 0.05) / 0.95)
+                .overlay { Color.clear.contentShape(Rectangle()) }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { gesture in
                 value = 0.05 + min(max((gesture.location.x - 14) / travel, 0), 1) * 0.95

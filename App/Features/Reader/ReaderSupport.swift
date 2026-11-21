@@ -118,7 +118,14 @@ struct ReadingSliderPreview {
     let range: ClosedRange<Double>
     let step: Double?
     let format: (Double) -> String
+    var capsule = false
     var displayValue: Double
+
+    func withCapsule() -> Self {
+        var copy = self
+        copy.capsule = true
+        return copy
+    }
 
     init(id: String, title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double?, format: @escaping (Double) -> String) {
         self.id = id
@@ -151,18 +158,26 @@ struct ReadingSliderRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(preview.title)
-                .font(.subheadline)
+                .font(.system(size: 15))
                 .frame(minWidth: 42, alignment: .leading)
             ReadingSliderControl(preview: preview, onEditingChanged: onEditingChanged, onValueChanged: onValueChanged)
                 .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    if preview.capsule {
+                        ReaderCapsuleTrack(fraction: (preview.displayValue - preview.range.lowerBound)
+                            / (preview.range.upperBound - preview.range.lowerBound))
+                    }
+                }
             Text(preview.format(preview.displayValue))
-                .font(.subheadline.monospacedDigit())
+                .font(.system(size: 13).monospacedDigit())
                 .foregroundStyle(.secondary)
+                .accessibilityIdentifier(preview.id == "speech.rate" ? "speech.rateValue" : preview.id + ".value")
                 .fixedSize()
                 .frame(minWidth: 40, alignment: .trailing)
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: preview.capsule ? 48 : 44)
     }
+
 }
 
 private struct ReadingSliderControl: UIViewRepresentable {
@@ -174,6 +189,12 @@ private struct ReadingSliderControl: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UISlider {
         let slider = UISlider(frame: .zero)
+        if preview.capsule {
+            let transparentThumb = UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { _ in }
+            slider.setThumbImage(transparentThumb, for: .normal)
+            slider.minimumTrackTintColor = .clear
+            slider.maximumTrackTintColor = .clear
+        }
         slider.addTarget(context.coordinator, action: #selector(Coordinator.begin(_:)), for: .touchDown)
         slider.addTarget(context.coordinator, action: #selector(Coordinator.change(_:)), for: .valueChanged)
         slider.addTarget(context.coordinator, action: #selector(Coordinator.end(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
@@ -233,10 +254,12 @@ struct ReadingPreviewSlider: View {
     let format: (Double) -> String
     @Binding var activeSlider: ReadingSliderPreview?
     var onEditingChanged: (Bool) -> Void = { _ in }
+    var capsule = false
 
     var body: some View {
-        let preview = ReadingSliderPreview(id: id, title: title, value: value, range: range, step: step, format: format)
-        ReadingSliderRow(preview: preview, onEditingChanged: { editing in
+        var preview = ReadingSliderPreview(id: id, title: title, value: value, range: range, step: step, format: format)
+        preview.capsule = capsule
+        return ReadingSliderRow(preview: preview, onEditingChanged: { editing in
             if editing {
                 activeSlider = preview
             } else if activeSlider?.id == id {
@@ -255,6 +278,7 @@ struct ReadingPreviewSlider: View {
 struct ReadingSliderPreviewLayer: ViewModifier {
     let preview: ReadingSliderPreview?
     var bottomClearance: CGFloat = 0
+    var background = Color(uiColor: .secondarySystemGroupedBackground)
 
     func body(content: Content) -> some View {
         content.overlayPreferenceValue(ReadingSliderAnchorKey.self) { anchors in
@@ -264,7 +288,7 @@ struct ReadingSliderPreviewLayer: ViewModifier {
                     let lastCenter = geometry.size.height - bottomClearance - rect.height / 2 - 10
                     ReadingSliderRow(preview: preview)
                         .background {
-                            RoundedRectangle(cornerRadius: 12).fill(Color(uiColor: .secondarySystemGroupedBackground)).padding(-10)
+                            RoundedRectangle(cornerRadius: 12).fill(background).padding(-8)
                         }
                         .frame(width: rect.width, height: rect.height)
                         .position(x: rect.midX, y: bottomClearance > 0 ? min(rect.midY, lastCenter) : rect.midY)
@@ -335,8 +359,9 @@ struct ReaderTapZoneEditor: View {
     @Binding var y2: Double
     let actions: [Int]
     let choices: [(Int, String)]
+    let background: Color
+    let foreground: Color
     let actionBinding: (Int) -> Binding<Int>
-    let done: () -> Void
 
     var body: some View {
         GeometryReader { geometry in
@@ -346,17 +371,7 @@ struct ReaderTapZoneEditor: View {
                 verticalDivider($x2, minimum: x1 + 0.12, maximum: 0.88, size: geometry.size, label: "右侧分界线")
                 horizontalDivider($y1, minimum: 0.12, maximum: y2 - 0.12, size: geometry.size, label: "上方分界线")
                 horizontalDivider($y2, minimum: y1 + 0.12, maximum: min(0.88, 1 - 60 / Double(max(geometry.size.height, 1))), size: geometry.size, label: "下方分界线")
-                VStack {
-                    Text("拖动分界线调整大小，点击区块设置动作")
-                        .font(.caption).padding(8).background(.regularMaterial, in: Capsule()).allowsHitTesting(false)
-                    Spacer()
-                    HStack {
-                        Button("恢复等分") { x1 = 1.0 / 3; x2 = 2.0 / 3; y1 = 1.0 / 3; y2 = 2.0 / 3 }
-                        Spacer()
-                        Button("完成", action: done).font(.body.weight(.semibold))
-                    }
-                    .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-                }.padding(8)
+
             }
             .coordinateSpace(name: "reader-tap-zones")
         }
@@ -381,11 +396,11 @@ struct ReaderTapZoneEditor: View {
                 Text(action).font(.subheadline.weight(.medium))
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .foregroundStyle(.primary)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+            .foregroundStyle(foreground)
+            .background(background.opacity(0.86), in: Capsule())
             .frame(width: max(width, 1), height: max(height, 1))
-            .background(Color.blue.opacity(index == 4 ? 0.14 : 0.08))
-            .overlay { Rectangle().strokeBorder(Color.blue.opacity(0.5), lineWidth: 0.5) }
+            .background(Color.accentColor.opacity(index == 4 ? 0.14 : 0.08))
+            .overlay { Rectangle().strokeBorder(Color.accentColor.opacity(0.5), lineWidth: 0.5) }
         }
         .buttonStyle(.plain).disabled(index == 4)
         .position(x: size.width * xs[column] + width / 2, y: size.height * ys[row] + height / 2)
@@ -394,7 +409,7 @@ struct ReaderTapZoneEditor: View {
 
     private func verticalDivider(_ value: Binding<Double>, minimum: Double, maximum: Double, size: CGSize, label: String) -> some View {
         ZStack {
-            Rectangle().fill(Color.blue.opacity(0.8)).frame(width: 2)
+            Rectangle().fill(Color.accentColor.opacity(0.8)).frame(width: 2)
             Image(systemName: "arrow.left.and.right").font(.caption.bold()).padding(8).background(.regularMaterial, in: Capsule())
         }
         .frame(width: 28, height: size.height).contentShape(Rectangle())
@@ -410,7 +425,7 @@ struct ReaderTapZoneEditor: View {
 
     private func horizontalDivider(_ value: Binding<Double>, minimum: Double, maximum: Double, size: CGSize, label: String) -> some View {
         ZStack {
-            Rectangle().fill(Color.blue.opacity(0.8)).frame(height: 2)
+            Rectangle().fill(Color.accentColor.opacity(0.8)).frame(height: 2)
             Image(systemName: "arrow.up.and.down").font(.caption.bold()).padding(8).background(.regularMaterial, in: Capsule())
         }
         .frame(width: size.width, height: 28).contentShape(Rectangle())
@@ -422,5 +437,150 @@ struct ReaderTapZoneEditor: View {
         .accessibilityAdjustableAction { direction in
             value.wrappedValue = min(max(value.wrappedValue + (direction == .increment ? 0.02 : -0.02), minimum), maximum)
         }
+    }
+}
+
+struct ReaderChromePanel<Content: View>: View {
+    let background: Color
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let outline = ReadingPanelOutline(bottomAnchored: true, radius: 16)
+        content()
+            .frame(maxWidth: 760)
+            .foregroundStyle(.primary)
+            .clipShape(outline)
+            .background(alignment: .bottom) {
+                outline.fill(background).ignoresSafeArea(.container, edges: .bottom)
+            }
+            .contentShape(outline)
+    }
+}
+
+struct ReaderSettingsHeader: View {
+    let title: String
+    let back: () -> Void
+    let reset: () -> Void
+    @State private var confirmsReset = false
+
+    var body: some View {
+        HStack {
+            Button(action: back) {
+                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
+                    .frame(width: 44, height: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("返回")
+            Spacer()
+            Button("重置") { confirmsReset = true }
+                .font(.system(size: 15)).foregroundStyle(.secondary)
+                .frame(minHeight: 44)
+                .buttonStyle(.plain)
+        }
+        .overlay {
+            Text(title).font(.system(size: 17, weight: .semibold)).allowsHitTesting(false)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .frame(height: 44)
+        .accessibilityElement(children: .contain)
+        .confirmationDialog("重置\(title)？", isPresented: $confirmsReset, titleVisibility: .visible) {
+            Button("重置", role: .destructive, action: reset)
+        }
+    }
+}
+
+struct ReaderSettingsGroup<Content: View>: View {
+    let title: String
+    var footer: String? = nil
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.system(size: 13)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 0, content: content)
+                .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            if let footer {
+                Text(footer).font(.system(size: 12)).foregroundStyle(.tertiary).lineLimit(1)
+            }
+        }
+    }
+}
+
+extension View {
+    func readerSettingsDisclosure() -> some View {
+        font(.system(size: 15))
+            .frame(minHeight: 48)
+            .padding(.horizontal, 16)
+    }
+
+    func readerSettingsRow() -> some View {
+        font(.system(size: 15))
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .padding(.horizontal, 16)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(.primary.opacity(0.08)).frame(height: 0.5)
+                    .padding(.leading, 16).allowsHitTesting(false)
+            }
+    }
+}
+
+struct ReaderSettingsChoice<Value: Hashable>: View {
+    let title: String
+    let selection: Binding<Value>
+    let options: [(Value, String)]
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title).fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 0)
+            if options.count <= 5 {
+                picker.pickerStyle(.segmented).frame(height: 36)
+                    .frame(maxWidth: CGFloat(options.count) * 68)
+            } else {
+                Menu {
+                    picker
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(options.first { $0.0 == selection.wrappedValue }?.1 ?? "选择").lineLimit(1)
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                    }
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 10).frame(height: 36)
+                    .background(.primary.opacity(0.08), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(title)
+                .accessibilityValue(options.first { $0.0 == selection.wrappedValue }?.1 ?? "")
+            }
+        }
+        .readerSettingsRow()
+    }
+
+    private var picker: some View {
+        Picker(title, selection: selection) {
+            ForEach(options, id: \.0) { item in Text(item.1).tag(item.0) }
+        }
+    }
+}
+
+struct ReaderCapsuleTrack: View {
+    let fraction: Double
+
+    var body: some View {
+        GeometryReader { geometry in
+            let travel = max(geometry.size.width - 28, 1)
+            let offset = min(max(fraction, 0), 1) * travel
+            ZStack(alignment: .leading) {
+                Capsule().fill(.primary.opacity(0.10))
+                Capsule().fill(.primary.opacity(0.25)).frame(width: offset + 28)
+                Circle().fill(.white).frame(width: 28, height: 28)
+                    .shadow(color: .black.opacity(0.25), radius: 3, y: 1).offset(x: offset)
+            }
+        }
+        .frame(height: 32)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

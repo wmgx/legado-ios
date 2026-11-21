@@ -125,7 +125,7 @@ public struct ContentSanitizer: Sendable {
         var effective: [Int64] = []
         var diagnostics: [RuleDiagnostic] = []
 
-        for rule in ordered where rule.scopeTitle && applies(rule, to: book) {
+        for rule in ordered where rule.scopeTitle && !Self.isBuiltin(rule.id) && applies(rule, to: book) {
             let result = apply(rule, to: title, book: book, chapter: chapter)
             diagnostics += result.diagnostics
             if result.value != title, !result.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -149,6 +149,19 @@ public struct ContentSanitizer: Sendable {
             }
         }
 
+        func applyBody(_ rule: ReplaceRule) {
+            let result = apply(rule, to: body, book: book, chapter: chapter)
+            diagnostics += result.diagnostics
+            if result.value != body {
+                body = result.value
+                effective.append(rule.id)
+                if rule.id == Self.duplicateTitleRuleID { removed = true }
+            }
+        }
+
+        let bodyRules = ordered.filter { $0.scopeContent && applies($0, to: book) }
+        bodyRules.filter { Self.isBuiltin($0.id) }.forEach(applyBody)
+
         if resegment {
             body = body.components(separatedBy: .newlines)
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "　"))) }
@@ -156,14 +169,7 @@ public struct ContentSanitizer: Sendable {
                 .joined(separator: "\n")
         }
 
-        for rule in ordered where rule.scopeContent && applies(rule, to: book) {
-            let result = apply(rule, to: body, book: book, chapter: chapter)
-            diagnostics += result.diagnostics
-            if result.value != body {
-                body = result.value
-                effective.append(rule.id)
-            }
-        }
+        bodyRules.filter { !Self.isBuiltin($0.id) }.forEach(applyBody)
 
         var seen = Set<Int64>()
         effective = effective.filter { seen.insert($0).inserted }
@@ -176,6 +182,10 @@ public struct ContentSanitizer: Sendable {
         )
     }
 
+    private static let duplicateTitleRuleID: Int64 = -17993
+
+    private static func isBuiltin(_ id: Int64) -> Bool { (-18000 ... -17988).contains(id) }
+
     private func applies(_ rule: ReplaceRule, to book: Book) -> Bool {
         if let excluded = rule.excludeScope, !excluded.isEmpty,
            (!book.name.isEmpty && excluded.contains(book.name)) || (!book.origin.isEmpty && excluded.contains(book.origin)) { return false }
@@ -184,6 +194,13 @@ public struct ContentSanitizer: Sendable {
     }
 
     private func apply(_ rule: ReplaceRule, to input: String, book: Book, chapter: BookChapter) -> (value: String, diagnostics: [RuleDiagnostic]) {
+        if rule.id == Self.duplicateTitleRuleID, rule.pattern == "<chapter-title>" {
+            let lines = input.components(separatedBy: .newlines)
+            guard let first = lines.firstIndex(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+                  lines[first].trimmingCharacters(in: .whitespacesAndNewlines) ==
+                    chapter.title.trimmingCharacters(in: .whitespacesAndNewlines) else { return (input, []) }
+            return (lines.dropFirst(first + 1).joined(separator: "\n"), [])
+        }
         guard !rule.pattern.isEmpty else { return (input, []) }
         do {
             if rule.isRegex {

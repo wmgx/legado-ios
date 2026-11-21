@@ -158,12 +158,13 @@ extension ReaderView {
                         .contentShape(Rectangle())
                         .onTapGesture { showsAutoReadControls = false }
                         .accessibilityHidden(true)
-                    autoReadControls.padding(.horizontal, 12).padding(.bottom, readerFloatingBottomInset)
+                    autoReadControls
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
         }
         .animation(.easeOut(duration: 0.2), value: showsAutoReadControls)
+        .overlay(alignment: .bottom) { if showsClickActionSettings { clickActionPanel } }
         .overlay { tableOfContentsDrawer }
         .readingSelectionSheet(isPresented: $showsDownloads) {
             if let source = sourceLibrary.sources.first(where: { $0.id == book.origin }) {
@@ -198,13 +199,22 @@ extension ReaderView {
         .fullScreenCover(isPresented: $showsReplaceRules) {
             ReadingNavigationStack { ReplaceRuleManagementView() }
         }
-        .readingSelectionSheet(isPresented: $showsSpeechSettings) {
-            ReadingNavigationStack {
-                speechSettings.toolbar {
-                    ToolbarItem(placement: .confirmationAction) { Button("完成") { showsSpeechSettings = false } }
+        .overlay {
+            if showsSpeechSettings {
+                GeometryReader { geometry in
+                    ZStack(alignment: .bottom) {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { showsSpeechSettings = false }
+                            .accessibilityHidden(true)
+                        ReaderChromePanel(background: readerChromeBackground) {
+                            ReadingNavigationStack { speechSettings.navigationBarHidden(true) }
+                        }
+                        .frame(height: min(geometry.size.height * 0.68, 650))
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
             }
         }
+        .animation(.easeOut(duration: 0.2), value: showsSpeechSettings)
         .fullScreenCover(isPresented: $showsContentEditor) { contentEditor }
         .fullScreenCover(item: $selectionRule, content: selectionRuleEditor)
     }

@@ -20,6 +20,9 @@
 		F10000000000000000000003 /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = F20000000000000000000003 /* ZIPFoundation */; };
 		A10000000000000000000001 /* LegadoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* LegadoApp.swift */; };
 		A10000000000000000000002 /* RootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* RootTabView.swift */; };
+		A18100000000000000000004 /* BookshelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000004 /* BookshelfView.swift */; };
+		A18100000000000000000005 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000005 /* ProfileView.swift */; };
+		A18100000000000000000003 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000003 /* SearchView.swift */; };
 		A10000000000000000000003 /* SourceLibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* SourceLibraryModel.swift */; };
 		FA1302000000000000000001 /* SourceCheckViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1302000000000000000002 /* SourceCheckViews.swift */; };
 		FA1301000000000000000001 /* SourceCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1301000000000000000002 /* SourceCheck.swift */; };
@@ -74,7 +77,11 @@
 		A1000000000000000000001C /* TxtTocRuleManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000023 /* TxtTocRuleManagementView.swift */; };
 		A1000000000000000000001D /* txtTocRule.json in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000024 /* txtTocRule.json */; };
 		A1000000000000000000001E /* httpTTS.json in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000025 /* httpTTS.json */; };
+		A18100000000000000000002 /* builtinReplaceRules.json in Resources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000002 /* builtinReplaceRules.json */; };
 		A1000000000000000000001F /* HttpTTSManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000026 /* HttpTTSManagementView.swift */; };
+		A18100000000000000000006 /* SpeechSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000006 /* SpeechSettingsView.swift */; };
+		A18100000000000000000007 /* HttpTTSServiceSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000007 /* HttpTTSServiceSetupView.swift */; };
+		A18100000000000000000008 /* HttpTTSRequestEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000008 /* HttpTTSRequestEditor.swift */; };
 		A10000000000000000000020 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000027 /* Assets.xcassets */; };
 		C10000000000000000000001 /* BookSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000001 /* BookSource.swift */; };
 		C10000000000000000000002 /* BookSourceRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000002 /* BookSourceRules.swift */; };
@@ -94,6 +101,7 @@
 		C10000000000000000000010 /* BookSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000010 /* BookSearchService.swift */; };
 		C10000000000000000000011 /* HTMLRuleEvaluator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000011 /* HTMLRuleEvaluator.swift */; };
 		C10000000000000000000012 /* NetworkBookService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000012 /* NetworkBookService.swift */; };
+		A18100000000000000000001 /* SourceQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000001 /* SourceQuality.swift */; };
 		C10000000000000000000013 /* BookRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000013 /* BookRepository.swift */; };
 		C10000000000000000000014 /* JavaScriptRuleEvaluator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000014 /* JavaScriptRuleEvaluator.swift */; };
 		C10000000000000000000015 /* ExploreKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000015 /* ExploreKind.swift */; };
@@ -177,6 +185,9 @@
 		B20000000000000000000029 /* ReaderScrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderScrollView.swift; sourceTree = "<group>"; };
 		A20000000000000000000001 /* LegadoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegadoApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
+		A18200000000000000000004 /* BookshelfView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Books/BookshelfView.swift; sourceTree = "<group>"; };
+		A18200000000000000000005 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Settings/ProfileView.swift; sourceTree = "<group>"; };
+		A18200000000000000000003 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Search/SearchView.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* SourceLibraryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceLibraryModel.swift; sourceTree = "<group>"; };
 		FA1302000000000000000002 /* SourceCheckViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceCheckViews.swift; sourceTree = "<group>"; };
 		FA1301000000000000000002 /* SourceCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceCheck.swift; sourceTree = "<group>"; };
@@ -232,7 +243,11 @@
 		A20000000000000000000023 /* TxtTocRuleManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TxtTocRuleManagementView.swift; sourceTree = "<group>"; };
 		A20000000000000000000024 /* txtTocRule.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = txtTocRule.json; path = App/Resources/txtTocRule.json; sourceTree = "<group>"; };
 		A20000000000000000000025 /* httpTTS.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = httpTTS.json; path = App/Resources/httpTTS.json; sourceTree = "<group>"; };
+		A18200000000000000000002 /* builtinReplaceRules.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = builtinReplaceRules.json; path = App/Resources/builtinReplaceRules.json; sourceTree = "<group>"; };
 		A20000000000000000000026 /* HttpTTSManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HttpTTSManagementView.swift; sourceTree = "<group>"; };
+		A18200000000000000000006 /* SpeechSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechSettingsView.swift; sourceTree = "<group>"; };
+		A18200000000000000000007 /* HttpTTSServiceSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HttpTTSServiceSetupView.swift; sourceTree = "<group>"; };
+		A18200000000000000000008 /* HttpTTSRequestEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HttpTTSRequestEditor.swift; sourceTree = "<group>"; };
 		A20000000000000000000027 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		C20000000000000000000001 /* BookSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookSource.swift; sourceTree = "<group>"; };
 		C20000000000000000000002 /* BookSourceRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookSourceRules.swift; sourceTree = "<group>"; };
@@ -252,6 +267,7 @@
 		C20000000000000000000010 /* BookSearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookSearchService.swift; sourceTree = "<group>"; };
 		C20000000000000000000011 /* HTMLRuleEvaluator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTMLRuleEvaluator.swift; sourceTree = "<group>"; };
 		C20000000000000000000012 /* NetworkBookService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkBookService.swift; sourceTree = "<group>"; };
+		A18200000000000000000001 /* SourceQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceQuality.swift; sourceTree = "<group>"; };
 		C20000000000000000000013 /* BookRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookRepository.swift; sourceTree = "<group>"; };
 		C20000000000000000000014 /* JavaScriptRuleEvaluator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JavaScriptRuleEvaluator.swift; sourceTree = "<group>"; };
 		C20000000000000000000015 /* ExploreKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExploreKind.swift; sourceTree = "<group>"; };
@@ -358,6 +374,7 @@
 				C30000000000000000000001 /* LegadoCore */,
 				A20000000000000000000024 /* txtTocRule.json */,
 				A20000000000000000000025 /* httpTTS.json */,
+				A18200000000000000000002 /* builtinReplaceRules.json */,
 				D40000000000000000000002 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -370,6 +387,9 @@
 				A20000000000000000000027 /* Assets.xcassets */,
 				A20000000000000000000001 /* LegadoApp.swift */,
 				A20000000000000000000002 /* RootTabView.swift */,
+				A18200000000000000000004 /* BookshelfView.swift */,
+				A18200000000000000000005 /* ProfileView.swift */,
+				A18200000000000000000003 /* SearchView.swift */,
 				CC1500000000000000000002 /* Compatibility.swift */,
 				A2000000000000000000000A /* DesignSystem.swift */,
 				D16000000000000000000002 /* Toast.swift */,
@@ -493,6 +513,9 @@
 			isa = PBXGroup;
 			children = (
 				A20000000000000000000026 /* HttpTTSManagementView.swift */,
+				A18200000000000000000006 /* SpeechSettingsView.swift */,
+				A18200000000000000000007 /* HttpTTSServiceSetupView.swift */,
+				A18200000000000000000008 /* HttpTTSRequestEditor.swift */,
 			);
 			path = Features/TTS;
 			sourceTree = "<group>";
@@ -595,6 +618,7 @@
 			isa = PBXGroup;
 			children = (
 				C20000000000000000000012 /* NetworkBookService.swift */,
+				A18200000000000000000001 /* SourceQuality.swift */,
 				C20000000000000000000019 /* ContentSanitizer.swift */,
 				C2000000000000000000001C /* ChapterContentCache.swift */,
 				C2000000000000000000001E /* BookUpdateCoordinator.swift */,
@@ -795,6 +819,7 @@
 				EB1000000000000000000002 /* ZIPFoundation-LICENSE.txt in Resources */,
                 ED1000000000000000000002 /* Readium-LICENSE.txt in Resources */,
 				A1000000000000000000001E /* httpTTS.json in Resources */,
+				A18100000000000000000002 /* builtinReplaceRules.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -825,6 +850,9 @@
 				910000000000000000000001 /* ApplicationSettings.swift in Sources */,
 				A10000000000000000000001 /* LegadoApp.swift in Sources */,
 				A10000000000000000000002 /* RootTabView.swift in Sources */,
+				A18100000000000000000004 /* BookshelfView.swift in Sources */,
+				A18100000000000000000005 /* ProfileView.swift in Sources */,
+				A18100000000000000000003 /* SearchView.swift in Sources */,
 				A10000000000000000000003 /* SourceLibraryModel.swift in Sources */,
 				FA1302000000000000000001 /* SourceCheckViews.swift in Sources */,
 				FA1301000000000000000001 /* SourceCheck.swift in Sources */,
@@ -890,6 +918,9 @@
 				F91000000000000000000001 /* RuleSubscriptionModel.swift in Sources */,
 				A1000000000000000000001C /* TxtTocRuleManagementView.swift in Sources */,
 				A1000000000000000000001F /* HttpTTSManagementView.swift in Sources */,
+				A18100000000000000000006 /* SpeechSettingsView.swift in Sources */,
+				A18100000000000000000007 /* HttpTTSServiceSetupView.swift in Sources */,
+				A18100000000000000000008 /* HttpTTSRequestEditor.swift in Sources */,
 				C10000000000000000000001 /* BookSource.swift in Sources */,
 				C10000000000000000000002 /* BookSourceRules.swift in Sources */,
 				C10000000000000000000003 /* LibraryModels.swift in Sources */,
@@ -908,6 +939,7 @@
 				C10000000000000000000010 /* BookSearchService.swift in Sources */,
 				C10000000000000000000011 /* HTMLRuleEvaluator.swift in Sources */,
 				C10000000000000000000012 /* NetworkBookService.swift in Sources */,
+				A18100000000000000000001 /* SourceQuality.swift in Sources */,
 				C10000000000000000000013 /* BookRepository.swift in Sources */,
 				C10000000000000000000014 /* JavaScriptRuleEvaluator.swift in Sources */,
 				C10000000000000000000015 /* ExploreKind.swift in Sources */,
