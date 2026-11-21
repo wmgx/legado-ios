@@ -28,7 +28,7 @@ extension ReaderView {
         .statusBarHidden(hideStatusBar)
         .readingHomeIndicatorHidden(hideHomeIndicator)
         .overlay(alignment: .top) {
-            if showsReaderMenu && !(followsSpeechPosition && (speech.isSpeaking || speech.isPaused)) {
+            if readerMenuVisible && !(followsSpeechPosition && (speech.isSpeaking || speech.isPaused)) {
                 readerTopChrome
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -92,10 +92,16 @@ extension ReaderView {
         }
     }
 
+    var readerMenuVisible: Bool {
+        showsReaderMenu && !showsStyleControls && !showsAutoReadControls && !showsTableOfContents
+            && !showsBookmarks && !showsContentSearch && !showsContentEditor
+            && sourceSwitchBook == nil && illustrationChapter == nil
+    }
+
     fileprivate func readerFloatingChrome<Content: View>(_ content: Content, showsMiniPlayer: Bool) -> some View {
         content
         .overlay(alignment: .bottom) {
-            if showsReaderMenu {
+            if readerMenuVisible {
                 readerBottomChrome
                     .background {
                         GeometryReader { geometry in
@@ -152,7 +158,7 @@ extension ReaderView {
         content
         .overlay(alignment: .bottom) {
             // 浮在正文上，不压缩正文区域，避免显示/隐藏时重新分页。
-            if showsAutoReadControls && !showsReaderMenu && !showsStyleControls {
+            if showsAutoReadControls && !showsStyleControls {
                 ZStack(alignment: .bottom) {
                     Color.clear
                         .contentShape(Rectangle())
@@ -178,16 +184,14 @@ extension ReaderView {
             EPUBIllustrationsView(book: book, chapter: chapter)
         }
         .overlay {
-            if showsStyleControls { readerSettingsPanel }
+            if showsStyleControls && !showsClickActionSettings { readerSettingsPanel }
         }
         .animation(.easeOut(duration: 0.22), value: showsStyleControls)
         .onChange(of: showsStyleControls) { shown in
-            if shown { showsReaderMenu = false }
-            else { activeSlider = nil; showsMoreStyleControls = false; quickFontAnchor = nil }
+            if !shown { activeSlider = nil; showsMoreStyleControls = false; quickFontAnchor = nil }
         }
         .onChange(of: showsAutoReadControls) { shown in
-            if shown { showsReaderMenu = false }
-            else { activeSlider = nil }
+            if !shown { activeSlider = nil }
         }
         .readingSelectionSheet(isPresented: $showsContentSearch) {
             contentSearchSheet
@@ -206,7 +210,7 @@ extension ReaderView {
                         Color.clear.contentShape(Rectangle()).onTapGesture { showsSpeechSettings = false }
                             .accessibilityHidden(true)
                         ReaderChromePanel(background: readerChromeBackground) {
-                            ReadingNavigationStack { speechSettings.navigationBarHidden(true) }
+                            speechSettings
                         }
                         .frame(height: min(geometry.size.height * 0.68, 650))
                         .transition(.move(edge: .bottom).combined(with: .opacity))

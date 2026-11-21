@@ -55,17 +55,14 @@ extension ReaderView {
                 Button("回到刚才", systemImage: "arrow.uturn.backward", action: returnToPreviousPosition)
             }
             Button("搜索正文", systemImage: "magnifyingglass") {
-                showsReaderMenu = false
                 showsContentSearch = true
             }
             if book.origin == "local", URL(string: book.bookUrl)?.pathExtension.lowercased() == "epub" {
                 Button("本章插图", systemImage: "photo.on.rectangle") {
-                    showsReaderMenu = false
                     illustrationChapter = model.currentChapter
                 }
             }
             Button("书签列表", systemImage: "bookmark") {
-                showsReaderMenu = false
                 showsBookmarks = true
             }
             Button(showsParagraphPlayback ? "收起段落播放按钮" : "选段朗读", systemImage: "text.badge.waveform") {
@@ -73,7 +70,6 @@ extension ReaderView {
                 showsReaderMenu = false
             }
             Button("自动阅读", systemImage: "play") {
-                showsReaderMenu = false
                 showsAutoReadControls = true
             }
             Button("编辑本章正文", systemImage: "square.and.pencil") {
@@ -126,7 +122,6 @@ extension ReaderView {
                     }
                 }
                 readerChromeAction("gearshape", "设置") {
-                    showsReaderMenu = false
                     showsStyleControls = true
                 }
             }

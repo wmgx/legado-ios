@@ -15,6 +15,12 @@ struct SpeechSettingsView: View {
     var chapterPreviewText = ""
     var readerBack: (() -> Void)? = nil
     var onDefaultVoiceChanged: () -> Void = {}
+    private enum ReaderDestination: String, Identifiable {
+        case bookVoice, defaultVoice, services
+        var id: String { rawValue }
+    }
+
+    @State private var readerDestination: ReaderDestination?
     @StateObject private var model = HttpTTSLibraryModel()
     @StateObject private var preview = ReaderSpeechController()
     @State private var testText = ""
@@ -39,6 +45,20 @@ struct SpeechSettingsView: View {
         Group {
             if let readerBack { readerSettings(back: readerBack) }
             else { appSettings }
+        }
+        .fullScreenCover(item: $readerDestination) { destination in
+            ReadingNavigationStack {
+                if destination == .services {
+                    HttpTTSManagementView(sampleText: testText)
+                } else {
+                    voiceSelection(destination == .bookVoice ? bookVoice : nil)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("返回", systemImage: "chevron.left") { readerDestination = nil }
+                            }
+                        }
+                }
+            }
         }
         .task { if testText.isEmpty { testText = sampleText }; await model.load() }
         .onDisappear { preview.stop() }
@@ -126,9 +146,13 @@ struct SpeechSettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     ReaderSettingsGroup(title: "声音") {
-                        if let bookVoice { voiceLink("本书声音", bookVoice: bookVoice).readerSettingsRow() }
-                        voiceLink("默认声音").readerSettingsRow()
-                        NavigationLink("管理朗读服务") { HttpTTSManagementView(sampleText: testText) }.readerSettingsRow()
+                        if let bookVoice { voiceLink("本书声音", bookVoice: bookVoice) }
+                        voiceLink("默认声音")
+                        Button { readerDestination = .services } label: {
+                            ReaderSettingsNavigationLabel(title: "管理朗读服务")
+                                .readerSettingsRow().contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                     ReaderSettingsGroup(title: "语速", footer: "语速适用于所有书籍，修改后立即生效。") {
                         Toggle("使用默认语速", isOn: $followsRate).readerSettingsRow()
@@ -186,22 +210,34 @@ struct SpeechSettingsView: View {
         }
     }
 
+    private func voiceSelection(_ bookVoice: Binding<BookSpeechVoice>?) -> some View {
+        SpeechVoiceSelectionView(model: model, defaultEngine: $defaultEngine, systemVoice: $voice,
+            bookVoice: bookVoice, sampleText: testText.isEmpty
+                ? (chapterPreviewText.isEmpty ? sampleText : chapterPreviewText) : testText,
+            onDefaultVoiceChanged: {
+                defaultVoiceRevision &+= 1
+                onDefaultVoiceChanged()
+            })
+    }
+
+    @ViewBuilder
     private func voiceLink(_ title: String, bookVoice: Binding<BookSpeechVoice>? = nil) -> some View {
-        NavigationLink {
-            SpeechVoiceSelectionView(model: model, defaultEngine: $defaultEngine, systemVoice: $voice,
-                                     bookVoice: bookVoice, sampleText: testText.isEmpty
-                                        ? (chapterPreviewText.isEmpty ? sampleText : chapterPreviewText) : testText,
-                                     onDefaultVoiceChanged: {
-                                         defaultVoiceRevision &+= 1
-                                         onDefaultVoiceChanged()
-                                     })
-        } label: {
-            SpeechVoiceValueRow(title: title,
-                value: speechVoiceName(bookVoice == nil ? defaultEngine : bookVoice?.wrappedValue.engine ?? "__global__",
-                                      voice: bookVoice?.wrappedValue.engine == "" ? bookVoice?.wrappedValue.voice ?? voice : voice,
-                                      engines: model.engines, onlineVoice: bookVoice?.wrappedValue.voice,
-                                      defaultEngine: defaultEngine, includesService: bookVoice == nil))
-                .id(defaultVoiceRevision)
+        let value = speechVoiceName(bookVoice == nil ? defaultEngine : bookVoice?.wrappedValue.engine ?? "__global__",
+            voice: bookVoice?.wrappedValue.engine == "" ? bookVoice?.wrappedValue.voice ?? voice : voice,
+            engines: model.engines, onlineVoice: bookVoice?.wrappedValue.voice,
+            defaultEngine: defaultEngine, includesService: bookVoice == nil)
+        if readerBack != nil {
+            Button { readerDestination = bookVoice == nil ? .defaultVoice : .bookVoice } label: {
+                ReaderSettingsNavigationLabel(title: title, value: value)
+                    .readerSettingsRow().contentShape(Rectangle()).id(defaultVoiceRevision)
+            }
+            .buttonStyle(.plain)
+        } else {
+            NavigationLink {
+                voiceSelection(bookVoice)
+            } label: {
+                SpeechVoiceValueRow(title: title, value: value).id(defaultVoiceRevision)
+            }
         }
     }
 

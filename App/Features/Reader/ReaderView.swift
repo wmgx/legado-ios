@@ -336,7 +336,7 @@ struct ReaderView: View {
                 .frame(maxWidth: hasCenter ? .infinity : nil, alignment: .trailing)
                 .accessibilityIdentifier(isHeader ? "reader.headerRight" : "reader.footerRight")
         }
-        .font(.system(size: 12 * max(0.65, scale)))
+        .font(.system(size: previewScale == nil ? 12 : 11))
         .foregroundStyle(foregroundColor)
         .lineLimit(1)
         .padding(.leading, (isHeader ? headerPaddingLeft : footerPaddingLeft) * scale)

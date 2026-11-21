@@ -268,7 +268,7 @@ extension ReaderView {
     }
 
     @ViewBuilder var readerMenuDismissOverlay: some View {
-        if showsReaderMenu, sourceLookupProgress == nil {
+        if readerMenuVisible, sourceLookupProgress == nil {
             Color.black
                 .opacity(resolvedStyle.isDark ? 0.08 : 0.03)
                 .ignoresSafeArea()

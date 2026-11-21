@@ -508,13 +508,48 @@ struct ReaderSettingsGroup<Content: View>: View {
     }
 }
 
-extension View {
-    func readerSettingsDisclosure() -> some View {
-        font(.system(size: 15))
-            .frame(minHeight: 48)
-            .padding(.horizontal, 16)
-    }
+struct ReaderSettingsDisclosure<Content: View>: View {
+    let title: String
+    var isExpanded: Binding<Bool>? = nil
+    @ViewBuilder let content: () -> Content
+    @State private var expanded = false
 
+    var body: some View {
+        let state = isExpanded ?? $expanded
+        Button {
+            state.wrappedValue.toggle()
+        } label: {
+            ReaderSettingsNavigationLabel(title: title, symbol: state.wrappedValue ? "chevron.down" : "chevron.right")
+                .readerSettingsRow().contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(state.wrappedValue ? "已展开" : "已折叠")
+        if state.wrappedValue { content() }
+    }
+}
+
+struct ReaderSettingsNavigationLabel: View {
+    let title: String
+    var value: String? = nil
+    var symbol = "chevron.right"
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 0)
+            if let value {
+                Text(value).font(.system(size: 13)).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+        .foregroundStyle(.primary)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension View {
     func readerSettingsRow() -> some View {
         font(.system(size: 15))
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)

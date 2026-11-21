@@ -59,7 +59,9 @@ extension ReaderView {
                 SourceSwitchView(book: currentBook, sources: sourceLibrary.sources) { report, source in
                     sourceLookup?.task.cancel()
                     sourceSwitchNotice = nil
-                    return await saveSourceSwitch(report, source: source)
+                    let saved = await saveSourceSwitch(report, source: source)
+                    if saved { showsReaderMenu = false }
+                    return saved
                 }
             }
         }
@@ -235,7 +237,6 @@ extension ReaderView {
         stopSpeechIfNeeded()
         isAutoReading = false
         saveProgress(immediate: true)
-        showsReaderMenu = false
         sourceSwitchBook = model.bookForSourceSwitch(position: readerPosition)
     }
 

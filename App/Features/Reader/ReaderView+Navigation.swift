@@ -111,7 +111,6 @@ extension ReaderView {
         tocOpening = opening
         if #available(iOS 17, *) {
             withAnimation(.easeOut(duration: 0.24), completionCriteria: .removed) {
-                showsReaderMenu = false
                 showsTableOfContents = true
             } completion: {
                 guard showsTableOfContents, tocOpening == opening else { return }
@@ -119,7 +118,6 @@ extension ReaderView {
             }
         } else {
             withAnimation(.easeOut(duration: 0.24)) {
-                showsReaderMenu = false
                 showsTableOfContents = true
             }
         }
@@ -277,7 +275,6 @@ extension ReaderView {
                                 }
                             } else if book.origin != "local" {
                                 Button {
-                                    closeTableOfContents()
                                     showsDownloads = true
                                 } label: {
                                     Image(systemName: "arrow.down.circle").frame(width: 40, height: 40)
@@ -352,6 +349,7 @@ extension ReaderView {
         previousSpreads[index] = nil
         model.select(index: index)
         readerPosition = 0
+        showsReaderMenu = false
         closeTableOfContents()
     }
 
@@ -440,6 +438,7 @@ extension ReaderView {
                                 guard model.chapterLoadGeneration == generation else { return }
                                 readerJumpPosition = paragraph.id
                             }
+                            showsReaderMenu = false
                             showsContentSearch = false
                         } label: {
                             Text(paragraph.text)
@@ -565,6 +564,7 @@ extension ReaderView {
         model.select(index: index, position: bookmark.chapterPosition)
         readerPosition = bookmark.chapterPosition
         readerJumpPosition = nil
+        showsReaderMenu = false
         showsBookmarks = false
         closeTableOfContents()
     }
