@@ -45,13 +45,9 @@ extension ReaderTextView {
         var needsDeferredRender = false
         var isApplyingContent = false
         let pageTransition = ReaderPageTransition()
-        private var isRenderingAutoPage = false
         private var lastReportedPage: Int?
-        private var autoPageProgress: CGFloat = 0
         private var eInkElapsed: CFTimeInterval = 0
         private var eInkPageInterval: CFTimeInterval = 10
-        private var autoPageTarget: CGFloat?
-        private weak var autoPageOverlay: UIImageView?
         private var pageRangeRetryCount = 0
         private weak var nextSwipe: UISwipeGestureRecognizer?
         private weak var previousSwipe: UISwipeGestureRecognizer?
@@ -131,7 +127,7 @@ extension ReaderTextView {
             pageTransition.cancel()
             layoutGeneration &+= 1
             pendingScrollPosition = nil
-            resetAutoPage()
+            resetAutoReadClock()
             displayLink?.invalidate()
             displayLink = nil
         }
@@ -143,7 +139,7 @@ extension ReaderTextView {
             isAutoReadPaused = isPaused
             self.secondsPerScreen = max(1, secondsPerScreen)
             if wasRunning && !isRunning {
-                resetAutoPage()
+                resetAutoReadClock()
             } else if !wasRunning && isRunning {
                 didReachEnd = false
                 lastTimestamp = 0
@@ -161,7 +157,7 @@ extension ReaderTextView {
             didEnterContinuation = false
             pendingPreviousPosition = nil
             pendingContinuationPosition = nil
-            resetAutoPage()
+            resetAutoReadClock()
         }
 
         func scroll(to characterPosition: Int, in view: UITextView, interruptsPageTurn: Bool = false) {
@@ -329,13 +325,22 @@ extension ReaderTextView {
             return min(max(character, 0), view.text.utf16.count)
         }
 
+        func pageAnchor() -> ReaderViewportAnchor? {
+            guard let view = textView, !view.text.isEmpty else { return nil }
+            let character = renderedCharacter(at: view.contentOffset, in: view)
+            let glyph = view.layoutManager.glyphIndexForCharacter(at: character)
+            let y = view.layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+            return ReaderViewportAnchor(chapter: parent.chapterIndex, position: max(0, character - renderedPrefixLength),
+                                        inHeading: character < renderedPrefixLength, screenY: y + view.textContainerInset.top - view.bounds.minY)
+        }
+
         func contentCharacter(at offset: CGPoint, in view: UITextView) -> Int {
             let character = renderedCharacter(at: offset, in: view)
             return min(max(character - renderedPrefixLength, 0), parent.text.utf16.count)
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
-            guard !isRenderingAutoPage, !isApplyingContent else { return }
+            guard !isApplyingContent else { return }
             guard let view = scrollView as? UITextView, !view.text.isEmpty else { return }
             if let paged = view as? ReaderLayoutTextView {
                 guard !paged.isUpdatingPagination, !paged.isUpdatingLayout else { return }
@@ -616,7 +621,8 @@ extension ReaderTextView {
             let frame = parent.pageBackgroundFrame.isEmpty ? .zero
                 : parent.pageBackgroundFrame.offsetBy(dx: -viewport.minX, dy: -viewport.minY)
             return ReaderPageRenderer.render(view, color: parent.pageBackgroundColor ?? parent.backgroundColor,
-                                             image: parent.pageBackgroundImage, imageFrame: frame)
+                                             image: parent.pageBackgroundImage, imageFrame: frame,
+                                             tiled: parent.tilesPageBackground)
         }
 
         func preparePageTurn(_ direction: Int, in view: UITextView) {
@@ -626,7 +632,7 @@ extension ReaderTextView {
 
         func cancelTransitions() {
             pageTransition.cancel()
-            resetAutoPage()
+            resetAutoReadClock()
         }
 
         private func animatePageTurn(in view: UITextView) {
@@ -638,67 +644,10 @@ extension ReaderTextView {
             if pageTransition.state != .idle { preparedTurnImage = nil }
         }
 
-        private func resetAutoPage() {
-            autoPageProgress = 0
+        private func resetAutoReadClock() {
             eInkElapsed = 0
             eInkPageInterval = secondsPerScreen
-            autoPageTarget = nil
-            autoPageOverlay?.removeFromSuperview()
-            autoPageOverlay = nil
             lastTimestamp = 0
-        }
-
-        private func prepareAutoPage(in view: UITextView) -> Bool {
-            let maximum = scrollLimits(for: view).maximum
-            guard view.contentOffset.y < maximum - 0.5 else { return false }
-            let target = adjacentPageOffset(1, in: view)
-            let originalOffset = view.contentOffset
-            isRenderingAutoPage = true
-            view.setContentOffset(CGPoint(x: 0, y: target), animated: false)
-            view.layoutIfNeeded()
-            let overlay = pageImage(in: view)
-            view.setContentOffset(originalOffset, animated: false)
-            view.layoutIfNeeded()
-            isRenderingAutoPage = false
-
-            guard let overlay, let host = view.superview else { return false }
-            overlay.isUserInteractionEnabled = false
-            overlay.contentMode = .top
-            overlay.clipsToBounds = true
-            overlay.layer.borderColor = view.tintColor.cgColor
-            overlay.layer.borderWidth = 0
-            var frame = view.convert(view.bounds, to: host)
-            frame.size.height = 0
-            overlay.frame = frame
-            host.addSubview(overlay)
-            autoPageOverlay = overlay
-            autoPageTarget = target
-            return true
-        }
-
-        private func advancePagedAutoRead(in view: UITextView, elapsed: CFTimeInterval) {
-            if autoPageOverlay == nil, !prepareAutoPage(in: view) {
-                guard !didReachEnd, view.contentOffset.y >= scrollLimits(for: view).maximum - 0.5 else { return }
-                didReachEnd = true
-                finishChapter(in: view)
-                return
-            }
-            didReachEnd = false
-            let pageHeight = readingViewportHeight(for: view)
-            autoPageProgress += pageHeight / CGFloat(secondsPerScreen) * CGFloat(elapsed)
-            let revealedHeight = min(autoPageProgress, pageHeight)
-            if let overlay = autoPageOverlay, let host = overlay.superview {
-                var frame = view.convert(view.bounds, to: host)
-                frame.size.height = revealedHeight
-                overlay.frame = frame
-                overlay.layer.borderWidth = revealedHeight > 0 ? 0.5 : 0
-            }
-            guard autoPageProgress >= pageHeight, let target = autoPageTarget else { return }
-            autoPageOverlay?.removeFromSuperview()
-            autoPageOverlay = nil
-            autoPageTarget = nil
-            autoPageProgress = 0
-            view.setContentOffset(CGPoint(x: 0, y: target), animated: false)
         }
 
         private func advanceEInkAutoRead(in view: UITextView, elapsed: CFTimeInterval) {
@@ -734,10 +683,7 @@ extension ReaderTextView {
                 advanceEInkAutoRead(in: view, elapsed: elapsed)
                 return
             }
-            if parent.pageAnimation != 3 {
-                advancePagedAutoRead(in: view, elapsed: elapsed)
-                return
-            }
+            guard parent.pageAnimation == 3 else { return }
             let maximum = scrollLimits(for: view).maximum
             let next = view.contentOffset.y
                 + readingViewportHeight(for: view) / CGFloat(secondsPerScreen) * CGFloat(elapsed)

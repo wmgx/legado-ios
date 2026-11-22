@@ -79,6 +79,9 @@ extension ReaderView {
 
 @MainActor
 final class ReaderInputActions {
+    var pageAnchor: (() -> ReaderViewportAnchor?)?
+    var completeScrollAnchor: (() -> ReaderViewportAnchor?)?
+    var autoReadEntry: ReaderViewportAnchor?
     var turnPage: ((Int) -> Bool)?
     var scrollScreen: ((Int) -> Bool)?
 }
@@ -220,7 +223,7 @@ private struct ReaderKeyboard: UIViewRepresentable {
                 let backwards = key == UIKeyCommand.inputLeftArrow || key == UIKeyCommand.inputUpArrow
                     || key == UIKeyCommand.inputPageUp || command.modifierFlags.contains(.shift)
                 let direction = backwards ? -1 : 1
-                if reader.pageAnimation == 3 {
+                if reader.usesContinuousReader {
                     _ = reader.inputActions.scrollScreen?(direction)
                 } else {
                     _ = reader.inputActions.turnPage?(direction)
@@ -266,7 +269,7 @@ struct ReaderPinch: ViewModifier {
                         if let origin, let preview, Double(preview) != reader.fontSize {
                             let position = origin.chapter == reader.model.currentIndex ? origin.position : reader.readerPosition
                             reader.quickFontAnchor = position
-                            if reader.pageAnimation == 3 { reader.readerJumpPosition = position }
+                            if reader.usesContinuousReader { reader.readerJumpPosition = position }
                             reader.fontSize = Double(preview)
                         }
                         finish()

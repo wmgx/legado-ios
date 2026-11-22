@@ -267,14 +267,14 @@ extension ReaderView {
             await model.load(rules: model.usesReplaceRules ? replaceRules.rules : [])
             guard !Task.isCancelled else { return }
             if needsInitialPosition {
-                readerPosition = pageAnimation == 3
+                readerPosition = usesContinuousReader
                     ? continuousPosition(model.requestedPosition, content: model.content)
                     : min(model.requestedPosition, max(model.content.utf16.count - 1, 0))
             }
             if let error = chapterFailure, !isStylePreview {
                 Toast.reportFailure("本章加载失败", category: "reader", subject: model.title, reason: error)
             }
-            if needsInitialPosition || pageAnimation == 3 {
+            if needsInitialPosition || usesContinuousReader {
                 if await recoverCurrentChapter(position: needsInitialPosition ? model.requestedPosition : readerPosition) { return }
             }
             guard !Task.isCancelled else { return }
@@ -302,9 +302,9 @@ extension ReaderView {
             guard scrolledChapter == model.currentIndex else { return }
             _ = await recoverCurrentChapter()
         }
-        .task(id: "\(model.chapterLoadGeneration):\(pageAnimation == 3):\(model.hasLoadedCurrentChapter):\(model.scrollRevision)") {
+        .task(id: "\(model.chapterLoadGeneration):\(usesContinuousReader):\(model.hasLoadedCurrentChapter):\(model.scrollRevision)") {
             guard model.hasLoadedCurrentChapter else { return }
-            if pageAnimation == 3 {
+            if usesContinuousReader {
                 await model.prepareContinuousReading(rules: model.usesReplaceRules ? replaceRules.rules : [])
             } else {
                 await model.loadAdjacentChapters(rules: model.usesReplaceRules ? replaceRules.rules : [])
@@ -324,7 +324,7 @@ extension ReaderView {
             let ready = request.direction < 0 ? model.isPreviousWindowReady : model.isContinuationWindowReady
             guard ready else { return }
             pendingChapter = nil
-            if pageAnimation != 3 {
+            if !usesContinuousReader {
                 advanceToPreparedPagedChapter(request.direction, position: request.position)
             } else if request.direction < 0 {
                 advanceToPreparedPreviousChapter()

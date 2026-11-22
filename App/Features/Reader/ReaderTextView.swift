@@ -47,6 +47,7 @@ struct ReaderTextView: UIViewRepresentable {
     var previousSpreadChapter: Int?
     var pageBackgroundColor: UIColor?
     var pageBackgroundImage: UIImage?
+    var tilesPageBackground = false
     var pageBackgroundFrame = CGRect.zero
     @Binding var readerPosition: Int
     @Binding var pageRanges: [NSRange]
@@ -90,7 +91,7 @@ struct ReaderTextView: UIViewRepresentable {
         let origin = CGPoint(x: inset.left, y: inset.top - page.offset)
         return ReaderPageRenderer.render(size: bounds.size, scale: live.pageGeometry.scale,
                                          color: pageBackgroundColor ?? backgroundColor,
-                                         image: pageBackgroundImage, imageFrame: backgroundFrame) { context in
+                                         image: pageBackgroundImage, imageFrame: backgroundFrame, tiled: tilesPageBackground) { context in
             context.saveGState()
             context.clip(to: CGRect(x: 0, y: inset.top, width: bounds.width, height: page.visibleHeight))
             manager.drawBackground(forGlyphRange: page.glyphRange, at: origin)
@@ -105,6 +106,7 @@ struct ReaderTextView: UIViewRepresentable {
         // Pagination uses NSLayoutManager. Start in TextKit 1 rather than
         // switching a TextKit 2 view after its content size has been computed.
         let view = ReaderLayoutTextView()
+        inputActions?.pageAnchor = { [weak coordinator = context.coordinator] in coordinator?.pageAnchor() }
         inputActions?.turnPage = { [weak coordinator = context.coordinator] direction in
             guard let coordinator else { return false }
             coordinator.turnPage(direction)

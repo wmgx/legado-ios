@@ -52,12 +52,12 @@ struct ReaderView: View {
     @State var activeSlider: ReadingSliderPreview?
     @State var styleSection = 0
     @State var showsMoreStyleControls = false
-    @State var expandsFontSettings = false
+    @State var disclosures = StyleDisclosures()
     @State var inputActions = ReaderInputActions()
     var night = ReaderNightPreferences()
     @State var quickFontAnchor: Int?
     @State var quickFontRepeater: Task<Void, Never>?
-    @State var isAutoReading = false
+    @State var autoReadingActive = false
     @State var showsReaderMenu = false
     @State var followsSystemBrightness = true
     @State var readerBrightness = Double(UIScreen.main.brightness)
@@ -289,7 +289,7 @@ struct ReaderView: View {
             || showsTableOfContents
             || showsBookmarks
             || illustrationChapter != nil
-            || showsStyleControls
+            || showsStyleControls || (showsAutoReadControls && themeMode != "3")
             || showsContentSearch
             || showsReplaceRules
             || showsSpeechSettings

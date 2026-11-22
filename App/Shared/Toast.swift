@@ -12,7 +12,7 @@ enum Toast {
         show(message, kind: kind, icon: nil, seconds: 2.2, minimumBarHeight: minimumBarHeight)
     }
 
-    static func show(_ message: String, kind: Kind, icon: String?, seconds: Double, minimumBarHeight: CGFloat = 0) {
+    static func show(_ message: String, kind: Kind, icon: String?, seconds: Double, minimumBarHeight: CGFloat = 0, centered: Bool = false) {
         guard !message.isEmpty,
               let main = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .flatMap(\.windows).first(where: \.isKeyWindow),
@@ -39,10 +39,13 @@ enum Toast {
         while let next = presented.presentedViewController, !next.isBeingDismissed { presented = next }
         let barTop = visibleBottomBar(in: presented.view, window: main)
         let barClearance = barTop.map { max(0, main.bounds.maxY - main.safeAreaInsets.bottom - $0) + 12 }
+        let verticalPosition = centered
+            ? content.view.centerYAnchor.constraint(equalTo: container.view.centerYAnchor)
+            : content.view.bottomAnchor.constraint(equalTo: container.view.safeAreaLayoutGuide.bottomAnchor,
+                                                   constant: -max(barClearance ?? 24, minimumBarHeight + 12))
         NSLayoutConstraint.activate([
             content.view.centerXAnchor.constraint(equalTo: container.view.centerXAnchor),
-            content.view.bottomAnchor.constraint(equalTo: container.view.safeAreaLayoutGuide.bottomAnchor,
-                                                  constant: -max(barClearance ?? 24, minimumBarHeight + 12)),
+            verticalPosition,
             content.view.widthAnchor.constraint(lessThanOrEqualTo: container.view.widthAnchor, constant: -32),
             content.view.heightAnchor.constraint(equalToConstant: 40)
         ])

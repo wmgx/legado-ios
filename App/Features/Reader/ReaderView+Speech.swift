@@ -420,7 +420,7 @@ extension ReaderView {
     }
 
     func speakFromCurrentPage() {
-        let position = pageAnimation == 3 ? readerPosition : readerPageRanges.first {
+        let position = usesContinuousReader ? readerPosition : readerPageRanges.first {
             readerPosition < NSMaxRange($0)
         }?.location ?? readerPosition
         startParagraphSpeech(chapter: model.currentIndex, position: position)

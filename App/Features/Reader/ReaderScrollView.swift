@@ -1,6 +1,13 @@
 import SwiftUI
 import UIKit
 
+struct ReaderViewportAnchor {
+    let chapter: Int
+    let position: Int
+    let inHeading: Bool
+    let screenY: CGFloat
+}
+
 struct ReaderScrollView: UIViewRepresentable {
     let configuration: ReaderTextView
     let chapters: [ReaderScrollChapter]
@@ -44,6 +51,8 @@ struct ReaderScrollView: UIViewRepresentable {
         private var viewportHeight: CGFloat = 0
         private var revision: Int?
         private var restored = false
+        private var autoScrollRemainder: CGFloat = 0
+        private var autoScrollNotBefore: CFTimeInterval = 0
         private var jumpKey: String?
         private var reporting = false
         private var applying = false
@@ -92,6 +101,7 @@ struct ReaderScrollView: UIViewRepresentable {
             let link = CADisplayLink(target: self, selector: #selector(step(_:)))
             link.add(to: .main, forMode: .common)
             displayLink = link
+            parent.configuration.inputActions?.completeScrollAnchor = { [weak self] in self?.captureAnchor(complete: true) }
             parent.configuration.inputActions?.scrollScreen = { [weak collection, weak self] direction in
                 guard let collection, let self else { return false }
                 self.parent.configuration.onManualNavigation?()
@@ -193,14 +203,20 @@ struct ReaderScrollView: UIViewRepresentable {
             }
             if !restored, let chapter = chapterLayouts[parent.activeIndex] {
                 restored = true
-                seek(chapter: chapter.chapter.id, position: config.requestedPosition, includeHeading: config.requestedPosition == 0)
+                if let entry = config.inputActions?.autoReadEntry, entry.chapter == chapter.chapter.id {
+                    seek(entry)
+                    config.inputActions?.autoReadEntry = nil
+                    autoScrollNotBefore = CACurrentMediaTime() + 0.2
+                } else {
+                    seek(chapter: chapter.chapter.id, position: config.requestedPosition, includeHeading: config.requestedPosition == 0)
+                }
             }
             if let position = config.jumpPosition ?? config.speechFollowPosition {
                 let followsSpeech = config.jumpPosition == nil
                 let key = "\(parent.activeIndex):\(position):\(followsSpeech)"
                 if jumpKey != key {
                     jumpKey = key
-                    let anchor = Anchor(chapter: parent.activeIndex, position: position, inHeading: false, screenY: 0)
+                    let anchor = ReaderViewportAnchor(chapter: parent.activeIndex, position: position, inHeading: false, screenY: 0)
                     let layout = view.collectionViewLayout as! ReaderContinuousLayout
                     let line = lineRect(for: anchor, blocks: blocks, frames: layout.frames)
                     let visible = line.map { $0.maxY > view.bounds.minY && $0.minY < view.bounds.maxY } ?? false
@@ -334,19 +350,13 @@ struct ReaderScrollView: UIViewRepresentable {
             #endif
         }
 
-        private struct Anchor {
-            let chapter: Int
-            let position: Int
-            let inHeading: Bool
-            let screenY: CGFloat
-        }
-
-        private func captureAnchor() -> Anchor? {
+        private func captureAnchor(at sampleY: CGFloat? = nil, complete: Bool = false) -> ReaderViewportAnchor? {
             guard let view, !blocks.isEmpty else { return nil }
             let layout = view.collectionViewLayout as! ReaderContinuousLayout
             // The reading position starts below the configured top padding.
             // Preserve that reference point when earlier chapters are inserted.
-            let y = max(view.contentOffset.y + CGFloat(max(parent.configuration.paddingTop, 0)),
+            let inset = complete ? 0 : max(parent.configuration.paddingTop, 0)
+            let y = max(sampleY ?? view.contentOffset.y + CGFloat(inset),
                         layout.frames.first?.minY ?? 0)
             let scale = max(view.traitCollection.displayScale, 1)
             guard let row = layout.row(at: (y * scale).rounded() / scale) else { return nil }
@@ -354,11 +364,23 @@ struct ReaderScrollView: UIViewRepresentable {
             let localY = max(y - layout.frames[row].minY, 0) + block.top
             let glyph = chapter.manager.glyphIndex(for: CGPoint(x: 0, y: localY + 0.5), in: chapter.container)
             let firstRange = block.secondGlyphRange.map { NSRange(location: block.glyphRange.location, length: $0.location - block.glyphRange.location) } ?? block.glyphRange
-            let safeGlyph = min(max(glyph, firstRange.location), max(NSMaxRange(firstRange) - 1, 0))
+            var safeGlyph = min(max(glyph, firstRange.location), max(NSMaxRange(firstRange) - 1, 0))
+            var lineRange = NSRange()
+            var line = chapter.manager.lineFragmentRect(forGlyphAt: safeGlyph, effectiveRange: &lineRange)
+            let top = layout.frames[row].minY - block.top
+            if complete, top + line.minY < view.bounds.minY {
+                let next = NSMaxRange(lineRange)
+                if next < NSMaxRange(firstRange) {
+                    safeGlyph = next
+                    line = chapter.manager.lineFragmentRect(forGlyphAt: next, effectiveRange: nil)
+                } else if row + 1 < blocks.count {
+                    return captureAnchor(at: layout.frames[row + 1].minY)
+                }
+            }
             let character = chapter.manager.characterIndexForGlyph(at: safeGlyph)
             let inHeading = character < chapter.bodyStart
-            let lineY = inHeading ? 0 : chapter.manager.lineFragmentRect(forGlyphAt: safeGlyph, effectiveRange: nil).minY
-            return Anchor(
+            let lineY = inHeading ? 0 : line.minY
+            return ReaderViewportAnchor(
                 chapter: chapter.chapter.id,
                 position: min(max(character - chapter.bodyStart, 0), chapter.chapter.content.utf16.count),
                 inHeading: inHeading,
@@ -366,7 +388,7 @@ struct ReaderScrollView: UIViewRepresentable {
             )
         }
 
-        private func lineRect(for anchor: Anchor, blocks: [ReaderScrollBlock], frames: [CGRect]) -> CGRect? {
+        private func lineRect(for anchor: ReaderViewportAnchor, blocks: [ReaderScrollBlock], frames: [CGRect]) -> CGRect? {
             guard let chapter = blocks.first(where: { $0.chapter.chapter.id == anchor.chapter })?.chapter else { return nil }
             let character = anchor.inHeading ? 0 : ReaderPositionResolver.renderedLocation(
                 position: anchor.position, prefixLength: chapter.bodyStart, renderedLength: chapter.storage.length
@@ -382,9 +404,12 @@ struct ReaderScrollView: UIViewRepresentable {
         }
 
         private func seek(chapter: Int, position: Int, includeHeading: Bool) {
+            seek(ReaderViewportAnchor(chapter: chapter, position: max(position, 0), inHeading: includeHeading, screenY: 0))
+        }
+
+        private func seek(_ anchor: ReaderViewportAnchor) {
             guard let view else { return }
             let layout = view.collectionViewLayout as! ReaderContinuousLayout
-            let anchor = Anchor(chapter: chapter, position: max(position, 0), inHeading: includeHeading, screenY: 0)
             guard let y = lineRect(for: anchor, blocks: blocks, frames: layout.frames)?.minY else { return }
             let maximum = max(layout.collectionViewContentSize.height - view.bounds.height, 0)
             view.setContentOffset(CGPoint(x: 0, y: min(max(y, 0), maximum)), animated: false)
@@ -431,12 +456,18 @@ struct ReaderScrollView: UIViewRepresentable {
 
         @objc private func step(_ link: CADisplayLink) {
             defer { lastTimestamp = link.timestamp }
-            guard let view, lastTimestamp > 0, parent.configuration.isAutoReading,
-                  !parent.configuration.isAutoReadPaused, !view.isDragging, !view.isDecelerating else { return }
+            guard let view, restored, lastTimestamp > 0, link.timestamp >= autoScrollNotBefore, parent.configuration.isAutoReading,
+                  !parent.configuration.isAutoReadPaused, !view.isDragging, !view.isDecelerating else {
+                autoScrollRemainder = 0
+                return
+            }
             let elapsed = min(link.timestamp - lastTimestamp, 0.1)
             let maximum = max(view.contentSize.height - view.bounds.height, 0)
-            let next = min(view.contentOffset.y + view.bounds.height / CGFloat(max(parent.configuration.secondsPerScreen, 1)) * elapsed, maximum)
+            let distance = view.bounds.height * elapsed / CGFloat(max(parent.configuration.secondsPerScreen, 1))
+            let next = min(view.contentOffset.y + distance + autoScrollRemainder, maximum)
             if next > view.contentOffset.y { view.setContentOffset(CGPoint(x: 0, y: next), animated: false) }
+            // UIKit rounds offsets to pixels. Carry the fraction forward even at the slowest speed.
+            autoScrollRemainder = next - view.contentOffset.y
             if next >= maximum - 0.5, !reachedEnd {
                 reachedEnd = true
                 parent.configuration.onReachedEnd(parent.configuration.readerPosition)

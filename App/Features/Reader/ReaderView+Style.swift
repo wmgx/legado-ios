@@ -94,25 +94,45 @@ extension ReaderView {
         activeSlider == nil ? 1 : (styleSection == 0 ? 0.40 : 0.02)
     }
 
+    struct StyleDisclosures {
+        var font = false
+        var header = false
+        var footer = false
+    }
+
+    private var tipPreviewHeight: CGFloat { 96 }
+
     var styleControls: some View {
         VStack(spacing: 8) {
             ReaderSettingsHeader(title: "更多设置", back: { showsMoreStyleControls = false },
                                  reset: restoreCurrentStyleDefaults)
                 .padding(.horizontal, 16).opacity(stylePanelOpacity)
-            Picker("样式分类", selection: $styleSection) {
-                Text("文字").tag(0)
-                Text("布局").tag(1)
-                Text("外观").tag(2)
-                Text("翻页").tag(3)
-            }
-            .pickerStyle(.segmented)
-            .frame(height: 36)
-            .padding(.horizontal, 16)
-            .opacity(stylePanelOpacity)
-            .accessibilityIdentifier("reader.style.categories")
-            .onChange(of: styleSection) { _ in activeSlider = nil }
-            if styleSection == 1 {
-                readerTipPreview.padding(.horizontal, 16)
+            VStack(spacing: 0) {
+                Picker("样式分类", selection: $styleSection) {
+                    Text("文字").tag(0)
+                    Text("布局").tag(1)
+                    Text("外观").tag(2)
+                    Text("翻页").tag(3)
+                }
+                .pickerStyle(.segmented)
+                .frame(height: 36)
+                .padding(.horizontal, 16)
+                .opacity(stylePanelOpacity)
+                .accessibilityIdentifier("reader.style.categories")
+                .onChange(of: styleSection) { _ in activeSlider = nil }
+                if styleSection == 1 {
+                    let visible = disclosures.header || disclosures.footer
+                    ZStack(alignment: .top) {
+                        if visible {
+                            readerTipPreview
+                                .padding(.horizontal, 16)
+                                .padding(.top, 8)
+                                .transition(.opacity)
+                        }
+                    }
+                    .frame(height: visible ? tipPreviewHeight + 8 : 0, alignment: .top)
+                    .clipped()
+                }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -207,7 +227,7 @@ extension ReaderView {
             valueSlider("行间距", value: $lineSpacing, range: 0...50, format: { "\(Int($0))" })
         }
         ReaderSettingsGroup(title: "字体与段落", footer: "字间距按字号百分比调整，行距与段距以 pt 计。") {
-            ReaderSettingsDisclosure(title: "字体与段落", isExpanded: $expandsFontSettings) {
+            ReaderSettingsDisclosure(title: "字体与段落", isExpanded: $disclosures.font) {
                 valueSlider("字间距", value: $letterSpacing, range: -0.5...0.5, step: 0.01, format: { "\(Int(($0 * 100).rounded()))%" })
                 valueSlider("段距", value: $paragraphSpacing, range: 0...50, format: { "\(Int($0)) pt" })
                 ReaderSettingsChoice(title: "字重", selection: $fontWeight, options: [(0, "正常"), (1, "粗体"), (2, "细体")])
@@ -310,7 +330,7 @@ extension ReaderView {
             }
         }
         ReaderSettingsGroup(title: "页眉页脚", footer: "页眉设为「自动」时，随状态栏显隐。") {
-            ReaderSettingsDisclosure(title: "页眉") {
+            ReaderSettingsDisclosure(title: "页眉", isExpanded: $disclosures.header.animation(.easeInOut(duration: 0.2))) {
                 ReaderSettingsChoice(title: "页眉显示", selection: $headerMode, options: [(0, "自动"), (1, "显示"), (2, "隐藏")])
                 if headerMode != 2 {
                     tipPicker("页眉左", selection: $tipHeaderLeft)
@@ -323,7 +343,7 @@ extension ReaderView {
                     valueSlider("下边距", value: $headerPaddingBottom, range: 0...100, marginID: "页眉下边距", format: { "\(Int($0))" })
                 }
             }
-            ReaderSettingsDisclosure(title: "页脚") {
+            ReaderSettingsDisclosure(title: "页脚", isExpanded: $disclosures.footer.animation(.easeInOut(duration: 0.2))) {
                 ReaderSettingsChoice(title: "页脚显示", selection: $footerMode, options: [(0, "显示"), (1, "隐藏")])
                 if footerMode != 1 {
                     tipPicker("页脚左", selection: $tipFooterLeft)
@@ -373,7 +393,7 @@ extension ReaderView {
                 footerVisible ? footer.map { readerTipText($0, date: context.date) }.filter { !$0.isEmpty }.joined(separator: "，") : "页脚已隐藏"
             ].filter { !$0.isEmpty }.joined(separator: "；"))
         }
-        .frame(height: 96)
+        .frame(height: tipPreviewHeight)
         .background(backgroundColor, in: shape)
         .clipShape(shape)
         .modifier(ReaderTipPreviewHighlight(changes: [

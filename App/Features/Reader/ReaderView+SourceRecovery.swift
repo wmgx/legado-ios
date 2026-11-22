@@ -94,7 +94,7 @@ extension ReaderView {
     func retryReaderChapter() {
         Task {
             otherSourcesFailed = false
-            if pageAnimation == 3, model.scrollChapters.contains(where: { $0.id == model.currentIndex }) {
+            if usesContinuousReader, model.scrollChapters.contains(where: { $0.id == model.currentIndex }) {
                 await model.retryContinuousChapter(index: model.currentIndex, rules: model.usesReplaceRules ? replaceRules.rules : [])
             } else {
                 let rules = model.usesReplaceRules ? replaceRules.rules : []
@@ -233,7 +233,7 @@ extension ReaderView {
 
     @ViewBuilder var sourceRecoveryErrorOverlay: some View {
         if let error = chapterFailure, sourceLookupProgress == nil, !showsReaderMenu,
-           pageAnimation == 3 {
+           usesContinuousReader {
             VStack(spacing: 10) {
                 Text(model.content.isEmpty ? "本章加载失败" : "本章加载不完整").font(.subheadline.weight(.semibold))
                 if otherSourcesFailed {

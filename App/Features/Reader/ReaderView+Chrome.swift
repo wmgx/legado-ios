@@ -347,7 +347,7 @@ extension ReaderView {
     func moveChapter(_ direction: Int) {
         pendingChapter = nil
         detachSpeechPosition()
-        if pageAnimation != 3 {
+        if !usesContinuousReader {
             advanceToPreparedPagedChapter(direction, position: 0)
             return
         }
@@ -377,7 +377,7 @@ extension ReaderView {
     }
 
     func requestNextChapter() {
-        if pageAnimation == 3 {
+        if usesContinuousReader {
             guard model.canGoNext else { isAutoReading = false; return }
             Task { await model.extendContinuousReading(direction: 1, rules: model.usesReplaceRules ? replaceRules.rules : []) }
             return
@@ -413,10 +413,33 @@ extension ReaderView {
         model.promotePrevious(position: position)
     }
 
+    var usesContinuousReader: Bool {
+        pageAnimation == 3 || (autoReadingActive && themeMode != "3")
+    }
+
+    var isAutoReading: Bool {
+        get { autoReadingActive }
+        nonmutating set {
+            guard newValue != autoReadingActive else { return }
+            if newValue, pageAnimation != 3, themeMode != "3" {
+                inputActions.autoReadEntry = inputActions.pageAnchor?()
+                readerJumpPosition = nil
+                model.seedContinuousReading()
+            } else if !newValue, pageAnimation != 3, let anchor = inputActions.completeScrollAnchor?() {
+                _ = model.updateContinuousPosition(chapter: anchor.chapter)
+                readerPosition = anchor.position
+                readerJumpPosition = anchor.position
+            }
+            if !newValue { inputActions.autoReadEntry = nil }
+            autoReadingActive = newValue
+        }
+    }
+
     func startAutoReading() {
         stopSpeechIfNeeded()
         showsReaderMenu = false
         isAutoReading = true
+        Toast.show("自动阅读中 · 轻点屏幕中央可调速或退出", kind: .information, icon: nil, seconds: 2, centered: true)
         showsAutoReadControls = false
     }
 
@@ -456,18 +479,6 @@ extension ReaderView {
                 .background(ReadingTheme.canvas, in: RoundedRectangle(cornerRadius: 12))
                 .padding(.horizontal, 12).padding(.bottom, readerFloatingBottomInset)
                 .accessibilityIdentifier("reader.speechError")
-            } else if isAutoReading {
-                Button {
-                    showsAutoReadControls = true
-                } label: {
-                    Label("自动阅读中", systemImage: "play.fill")
-                        .font(.footnote)
-                        .padding(.horizontal, 12).frame(minHeight: 44)
-                        .background(ReadingTheme.canvas, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .padding(.leading, 12).padding(.bottom, readerFloatingBottomInset)
-                .accessibilityIdentifier("reader.autoReadingStatus")
             }
         }
     }

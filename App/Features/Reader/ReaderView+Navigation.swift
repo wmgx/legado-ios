@@ -582,7 +582,7 @@ extension ReaderView {
 
     var bookmarkSaved: Bool {
         let page = currentPage - 1
-        let range = pageAnimation != 3 && readerPageRanges.indices.contains(page) ? readerPageRanges[page] : nil
+        let range = !usesContinuousReader && readerPageRanges.indices.contains(page) ? readerPageRanges[page] : nil
         return !model.bookmarks(at: readerPosition, in: activity.bookmarks, pageRange: range).isEmpty
     }
 

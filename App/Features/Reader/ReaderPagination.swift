@@ -38,15 +38,17 @@ final class ReaderLineContainer: NSTextContainer {
 @MainActor
 enum ReaderPageRenderer {
     static func render(_ view: ReaderLayoutTextView, color: UIColor, image: UIImage? = nil,
-                       imageFrame: CGRect = .zero) -> UIImageView? {
+                       imageFrame: CGRect = .zero, tiled: Bool = false) -> UIImageView? {
         guard view.bounds.width > 0, view.bounds.height > 0 else { return nil }
         view.updatePagination()
         return render(size: view.bounds.size, scale: max(view.traitCollection.displayScale, 1),
-                      color: color, image: image, imageFrame: imageFrame) { view.drawPageText(in: $0) }
+                      color: color, image: image, imageFrame: imageFrame, tiled: tiled) { context in
+            view.drawPageText(in: context)
+        }
     }
 
     static func render(size: CGSize, scale: CGFloat, color: UIColor, image: UIImage?,
-                       imageFrame: CGRect, draw: (CGContext) -> Void) -> UIImageView {
+                       imageFrame: CGRect, tiled: Bool = false, draw: (CGContext) -> Void) -> UIImageView {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
@@ -55,10 +57,14 @@ enum ReaderPageRenderer {
             context.fill(CGRect(origin: .zero, size: size))
             if let image, image.size.width > 0, image.size.height > 0 {
                 let frame = imageFrame.isEmpty ? CGRect(origin: .zero, size: size) : imageFrame
-                let scale = max(frame.width / image.size.width, frame.height / image.size.height)
-                let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-                image.draw(in: CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2,
-                                      width: size.width, height: size.height))
+                if tiled {
+                    image.resizableImage(withCapInsets: .zero, resizingMode: .tile).draw(in: frame)
+                } else {
+                    let scale = max(frame.width / image.size.width, frame.height / image.size.height)
+                    let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+                    image.draw(in: CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2,
+                                          width: size.width, height: size.height))
+                }
             }
             draw(context.cgContext)
         }

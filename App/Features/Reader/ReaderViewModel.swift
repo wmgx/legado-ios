@@ -90,12 +90,16 @@ final class ReaderViewModel: ObservableObject {
         }
     }
 
+    func seedContinuousReading() {
+        if hasLoadedCurrentChapter, rawScrollChapters.isEmpty {
+            rawScrollChapters = [scrollChapterForCurrentContent()]
+        }
+    }
+
     func prepareContinuousReading(rules: [ReplaceRule]) async {
         guard hasLoadedCurrentChapter else { return }
         resumePreloading()
-        if rawScrollChapters.isEmpty {
-            rawScrollChapters = [scrollChapterForCurrentContent()]
-        }
+        seedContinuousReading()
         async let ahead: Void = extendContinuousReading(direction: 1, rules: rules)
         async let behind: Void = extendContinuousReading(direction: -1, rules: rules)
         _ = await (ahead, behind)

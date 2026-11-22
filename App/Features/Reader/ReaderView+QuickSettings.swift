@@ -19,16 +19,19 @@ extension ReaderView {
     var readerCanvas: some View {
         ZStack {
             backgroundColor.ignoresSafeArea(.container).animation(.easeInOut(duration: 0.25), value: resolvedStyle.id)
-            if let tile = activePaperTile { Image(uiImage: tile).resizable(resizingMode: .tile).ignoresSafeArea().accessibilityHidden(true) }
-            if let image = activeBackgroundImage {
+            if let image = activeBackgroundImage ?? activePaperTile {
                 GeometryReader { geometry in
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                        .clipped()
-                        .onAppear { readerBackgroundFrame = geometry.frame(in: .global) }
-                        .onChange(of: geometry.frame(in: .global)) { readerBackgroundFrame = $0 }
+                    Group {
+                        if readerPaper == .photo {
+                            Image(uiImage: image).resizable().scaledToFill()
+                        } else {
+                            Image(uiImage: image).resizable(resizingMode: .tile)
+                        }
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                    .onAppear { readerBackgroundFrame = geometry.frame(in: .global) }
+                    .onChange(of: geometry.frame(in: .global)) { readerBackgroundFrame = $0 }
                 }
                 .ignoresSafeArea(.container)
                 .allowsHitTesting(false)
@@ -40,7 +43,7 @@ extension ReaderView {
     }
 
     @ViewBuilder var readerContent: some View {
-        if pageAnimation != 3, model.content.isEmpty && !model.hasLoadedCurrentChapter {
+        if !usesContinuousReader, model.content.isEmpty && !model.hasLoadedCurrentChapter {
             chapterLoadingView(model.title)
         } else {
             GeometryReader { geometry in
@@ -51,7 +54,7 @@ extension ReaderView {
                             .overlay { marginGuides(group: "页眉", top: headerPaddingTop, bottom: headerPaddingBottom, left: headerPaddingLeft, right: headerPaddingRight) }
                     }
                     Group {
-                        if pageAnimation != 3, model.hasLoadedCurrentChapter, chapterFailure != nil || model.content.isEmpty {
+                        if !usesContinuousReader, model.hasLoadedCurrentChapter, chapterFailure != nil || model.content.isEmpty {
                             emptyChapterView
                         } else {
                             readerSurface(twoPages: twoPages).modifier(ReaderPinch(reader: self))
@@ -75,9 +78,9 @@ extension ReaderView {
                 .frame(maxWidth: twoPages ? .infinity : readingColumnMaxWidth)
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .bottom) { sourceRecoveryErrorOverlay }
-                .opacity(pageAnimation != 3 && pendingChapter != nil ? 0 : 1)
+                .opacity(!usesContinuousReader && pendingChapter != nil ? 0 : 1)
                 .overlay {
-                    if pageAnimation != 3, let pendingChapter {
+                    if !usesContinuousReader, let pendingChapter {
                         chapterLoadingView(pendingChapter.direction < 0 ? model.previousTitle : model.continuationTitle)
                     }
                 }
@@ -115,40 +118,44 @@ extension ReaderView {
     }
 
     @ViewBuilder func readerSurface(twoPages: Bool) -> some View {
-        if pageAnimation == 3 {
-            ReaderScrollView(
-                configuration: readerTextConfiguration(twoPages: twoPages),
-                chapters: model.scrollChapters,
-                resetID: model.scrollRevision,
-                activeIndex: model.currentIndex,
-                loadingAhead: model.isLoadingScrollAhead,
-                loadingBehind: model.isLoadingScrollBehind,
-                onNeedChapters: { direction in
-                    Task { await model.extendContinuousReading(direction: direction, rules: model.usesReplaceRules ? replaceRules.rules : []) }
-                },
-                onPositionChanged: { index, position in
-                    if followsSpeechPosition, speech.isSpeaking || speech.isPaused, index != model.currentIndex { return }
-                    if index != model.currentIndex {
-                        saveProgress(immediate: true)
-                        if model.updateContinuousPosition(chapter: index) {
-                            sourceLookup?.task.cancel()
-                            otherSourcesFailed = false
-                            scrolledChapter = index
+        ZStack {
+            if usesContinuousReader {
+                ReaderScrollView(
+                    configuration: readerTextConfiguration(twoPages: twoPages),
+                    chapters: model.scrollChapters,
+                    resetID: model.scrollRevision,
+                    activeIndex: model.currentIndex,
+                    loadingAhead: model.isLoadingScrollAhead,
+                    loadingBehind: model.isLoadingScrollBehind,
+                    onNeedChapters: { direction in
+                        Task { await model.extendContinuousReading(direction: direction, rules: model.usesReplaceRules ? replaceRules.rules : []) }
+                    },
+                    onPositionChanged: { index, position in
+                        guard usesContinuousReader else { return }
+                        if followsSpeechPosition, speech.isSpeaking || speech.isPaused, index != model.currentIndex { return }
+                        if index != model.currentIndex {
+                            saveProgress(immediate: true)
+                            if model.updateContinuousPosition(chapter: index) {
+                                sourceLookup?.task.cancel()
+                                otherSourcesFailed = false
+                                scrolledChapter = index
+                            }
+                            readerJumpPosition = nil
                         }
-                        readerJumpPosition = nil
-                    }
-                    let resolved = min(max(position, 0), model.content.utf16.count)
-                    if readerPosition != resolved { readerPosition = resolved }
-                },
-                onRetainChapters: { model.retainContinuousChapters($0) }
-            )
-        } else {
-            readerTextConfiguration(twoPages: twoPages)
+                        let resolved = min(max(position, 0), model.content.utf16.count)
+                        if readerPosition != resolved { readerPosition = resolved }
+                    },
+                    onRetainChapters: { model.retainContinuousChapters($0) }
+                )
+            } else {
+                readerTextConfiguration(twoPages: twoPages)
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: autoReadingActive && pageAnimation != 3 && themeMode != "3")
     }
 
     private var adjacentPagedChapters: [ReaderScrollChapter] {
-        guard pageAnimation != 3 else { return [] }
+        guard !usesContinuousReader else { return [] }
         return [
             model.previousReadableIndex.map { ReaderScrollChapter(id: $0, title: model.previousTitle,
                 content: model.previousContent, error: nil) },
@@ -162,10 +169,10 @@ extension ReaderView {
             text: readerDisplayText,
             title: model.title,
             previousTitle: model.canGoPrevious ? model.previousTitle : nil,
-            previousText: pageAnimation == 3 ? model.previousContent : "",
+            previousText: usesContinuousReader ? model.previousContent : "",
             isPreviousReady: model.isPreviousWindowReady,
             continuationTitle: model.canGoNext ? model.continuationTitle : nil,
-            continuationText: pageAnimation == 3 || twoPages ? model.continuationContent : "",
+            continuationText: usesContinuousReader || twoPages ? model.continuationContent : "",
             isContinuationReady: model.isContinuationWindowReady && (!twoPages || model.continuationChapterError == nil),
             isVolume: model.currentChapter?.isVolume == true,
             fontSize: fontSize,
@@ -188,12 +195,12 @@ extension ReaderView {
             underlineMode: underlineMode,
             isSelectable: true,
             fullJustify: fullJustify,
-            pageAnimation: pageAnimation,
+            pageAnimation: usesContinuousReader ? 3 : pageAnimation,
             isEInkMode: themeMode == "3",
             clickActions: clickActions,
             backgroundColor: .clear,
             foregroundColor: readerTextColor,
-            requestedPosition: pageAnimation == 3 ? readerPosition : model.requestedPosition,
+            requestedPosition: usesContinuousReader ? readerPosition : model.requestedPosition,
             jumpPosition: readerJumpPosition,
             typographyAnchor: quickFontAnchor,
             renderRevision: readerRenderRevision,
@@ -203,8 +210,9 @@ extension ReaderView {
             spreadStartPosition: spreadStarts[model.currentIndex]
                 ?? (model.requestedPosition == Int.max ? 0 : min(model.requestedPosition, model.content.utf16.count)),
             previousSpreadChapter: previousSpreads[model.currentIndex],
-            pageBackgroundColor: activePaperTile.map(UIColor.init(patternImage:)) ?? resolvedStyle.background,
-            pageBackgroundImage: activeBackgroundImage,
+            pageBackgroundColor: resolvedStyle.background,
+            pageBackgroundImage: activeBackgroundImage ?? activePaperTile,
+            tilesPageBackground: activePaperTile != nil,
             pageBackgroundFrame: readerBackgroundFrame,
             readerPosition: $readerPosition,
             pageRanges: $readerPageRanges,
@@ -215,7 +223,7 @@ extension ReaderView {
             isLoadingNextChapter: isWaitingForNextChapter,
             secondsPerScreen: Double(autoReadSpeed),
             onReachedEnd: { boundaryPosition in
-                if pageAnimation == 3 {
+                if usesContinuousReader {
                     requestNextChapter()
                     return
                 }
@@ -232,7 +240,7 @@ extension ReaderView {
                 }
             },
             onReachedStart: { boundaryPosition, spreadChapter in
-                if pageAnimation == 3 {
+                if usesContinuousReader {
                     requestPreviousChapter()
                     return
                 }
@@ -249,7 +257,7 @@ extension ReaderView {
                 advanceToPreparedPagedChapter(-1)
             },
             onEnteredPrevious: { position in
-                guard pageAnimation == 3, model.canGoPrevious, model.hasPreviousWindow else { return }
+                guard usesContinuousReader, model.canGoPrevious, model.hasPreviousWindow else { return }
                 saveProgress(immediate: true)
                 readerPosition = continuousPosition(position, content: model.previousContent)
                 readerJumpPosition = nil
@@ -257,7 +265,7 @@ extension ReaderView {
             },
             onEnteredContinuation: { position in
                 guard model.canGoNext, model.hasContinuationWindow else { return false }
-                if pageAnimation != 3 {
+                if !usesContinuousReader {
                     let finished = position >= model.continuationContent.utf16.count
                     if finished, !model.hasChapterAfterContinuation {
                         isAutoReading = false
@@ -315,7 +323,7 @@ extension ReaderView {
     }
 
     func readerUsesFacingPages(in size: CGSize) -> Bool {
-        UIDevice.current.userInterfaceIdiom == .pad && size.width > size.height && pageAnimation != 3
+        UIDevice.current.userInterfaceIdiom == .pad && size.width > size.height && !usesContinuousReader
     }
 
     var readingColumnMaxWidth: CGFloat {
@@ -328,7 +336,7 @@ extension ReaderView {
 
     var readerDisplayText: String {
         if !model.content.isEmpty { return model.content }
-        if pageAnimation == 3 {
+        if usesContinuousReader {
             return String(repeating: "\n", count: 80)
         }
         if model.isLoading || !model.hasLoadedCurrentChapter {
@@ -548,7 +556,7 @@ extension ReaderView {
 
     private func openMoreStyle(section: Int, expandFont: Bool = false) {
         styleSection = section
-        expandsFontSettings = expandFont
+        disclosures.font = expandFont
         showsMoreStyleControls = true
     }
 
