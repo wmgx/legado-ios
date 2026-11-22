@@ -16,6 +16,7 @@ public final class DiagnosticLog: @unchecked Sendable {
     private let maximumEntries: Int
     private let isEnabled: @Sendable () -> Bool
     private var entries: [DiagnosticLogEntry]?
+    private var privateBookNames: [String] = []
     private var dirty = false
     private var flushScheduled = false
 
@@ -27,11 +28,38 @@ public final class DiagnosticLog: @unchecked Sendable {
         self.isEnabled = isEnabled
     }
 
+    public func setPrivateBookNames(_ names: [String]) {
+        let names = Set(names.filter { !$0.isEmpty }.flatMap { name in
+            [name, name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name]
+        }).sorted { $0.count > $1.count }
+        queue.async { [self] in
+            guard names != privateBookNames else { return }
+            privateBookNames = names
+            loadIfNeeded()
+            for index in entries?.indices ?? 0..<0 {
+                guard let entry = entries?[index] else { continue }
+                let message = redactBookNames(entry.message)
+                if message != entry.message {
+                    entries?[index].message = message
+                    dirty = true
+                }
+            }
+            if dirty { scheduleFlush() }
+        }
+    }
+
+    private func redactBookNames(_ value: String) -> String {
+        privateBookNames.reduce(value) { message, name in
+            message.replacingOccurrences(of: name, with: Book.privateDisplayName, options: .caseInsensitive)
+        }
+    }
+
     public func record(_ level: DiagnosticLogEntry.Level = .info, category: String, message: String, preserveFullMessage: Bool = false) {
         guard isEnabled() else { return }
         let timestamp = Date()
         queue.async { [self] in
             loadIfNeeded()
+            let message = redactBookNames(message)
             entries?.append(.init(id: UUID(), date: timestamp, level: level,
                                   category: String(category.prefix(80)),
                                   message: Self.redact(preserveFullMessage ? message : String(message.prefix(2048)))))

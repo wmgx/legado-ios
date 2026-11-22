@@ -47,6 +47,9 @@ struct StartupSettingsView: View {
                 Toggle("启动时更新书架", isOn: $autoRefresh)
                 Toggle("自动更新仅检查读过的书", isOn: $onlyUpdateRead).disabled(!autoRefresh)
             }
+            Section {
+                NavigationLink("私密书架") { PrivateBookshelfView() }
+            }
         }
         .navigationTitle("启动与书架")
         .navigationBarTitleDisplayMode(.inline)

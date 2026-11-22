@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SearchView: View {
     @EnvironmentObject private var library: SourceLibraryModel
+    @EnvironmentObject private var bookLibrary: BookLibraryModel
+    private let hidesPrivateBooks: Bool
     let fixedSource: BookSource?
     private let initialKeyword: String
     @State private var keyword: String
@@ -16,7 +18,8 @@ struct SearchView: View {
     @State private var searchIsPresented = false
     @AppStorage("precisionSearch") private var precisionSearch = false
 
-    init(fixedSource: BookSource? = nil, initialKeyword: String = "") {
+    init(fixedSource: BookSource? = nil, initialKeyword: String = "", hidesPrivateBooks: Bool = false) {
+        self.hidesPrivateBooks = hidesPrivateBooks
         self.fixedSource = fixedSource
         self.initialKeyword = initialKeyword
         _keyword = State(initialValue: initialKeyword)
@@ -113,7 +116,7 @@ struct SearchView: View {
     @ViewBuilder
     private var idleContent: some View {
         discoveryPrompt
-        if keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !model.searchKeywords.isEmpty {
+        if keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !visibleSearchKeywords.isEmpty {
             searchHistoryView
         }
     }
@@ -169,7 +172,7 @@ struct SearchView: View {
     }
 
     private var resultsContent: some View {
-        let books = sortedBooks
+        let books = sortedBooks.filter { !hidesPrivateBooks || !bookLibrary.isPrivateBook(named: $0.name) }
         return Group {
             if model.state == .searching || model.isLoadingMore { progressHeader }
             if model.isPaused { Button("继续", systemImage: "play.fill") { model.resume() } }
@@ -182,12 +185,15 @@ struct SearchView: View {
                 NavigationLink {
                     SearchBookDestination(book: book, model: model)
                 } label: {
-                    SearchBookRow(book: book)
+                    SearchBookRow(book: book, onShelf: bookLibrary.matchingSearchBook(book) != nil)
                 }
                 .buttonStyle(.plain)
-                .onAppear {
-                    if sort == .relevance, book.searchRowID == model.books.last?.searchRowID { model.loadMore() }
-                }
+            }
+            if sort == .relevance, model.state == .finished, model.hasMore, !model.isPaused {
+                Color.clear.frame(height: 0)
+                    .accessibilityHidden(true)
+                    .id(model.books.last?.searchRowID)
+                    .onAppear { model.loadMore() }
             }
             if sort != .relevance, model.hasMore, !model.isLoadingMore, !model.isPaused, model.state == .finished {
                 Button("加载更多") { model.loadMore() }
@@ -290,8 +296,12 @@ struct SearchView: View {
         }
     }
 
+    private var visibleSearchKeywords: [SearchKeyword] {
+        model.searchKeywords.filter { !hidesPrivateBooks || !bookLibrary.isPrivateBook(named: $0.word) }
+    }
+
     private var historyTags: some View {
-        ForEach(model.searchKeywords.prefix(20)) { item in
+        ForEach(visibleSearchKeywords.prefix(20)) { item in
             Button { keyword = item.word; startSearch() } label: {
                 Text(item.word).font(.system(size: 13)).lineLimit(1)
                     .padding(.horizontal, 12).frame(height: 32)
@@ -426,6 +436,7 @@ private struct SearchBookDestination: View {
 
 private struct SearchBookRow: View {
     let book: SearchBook
+    let onShelf: Bool
 
     private var metadata: String {
         [book.author.isEmpty ? "作者信息缺失" : book.author, book.kind]
@@ -437,6 +448,7 @@ private struct SearchBookRow: View {
             BookCoverArtwork(title: book.name, author: book.author, remoteURL: book.coverURL, width: 48, height: 64)
             VStack(alignment: .leading, spacing: 4) {
                 Text(book.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(.primary).lineLimit(2)
+                if onShelf { Text("已在书架").font(.caption).foregroundStyle(.secondary) }
                 Text(metadata).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
                 if let latest = book.latestChapterTitle, !latest.isEmpty {
                     Text(latest).font(.system(size: 13)).foregroundStyle(.tertiary).lineLimit(1)

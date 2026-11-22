@@ -17,6 +17,38 @@ struct BookLibraryRegressionTests {
         return (book, chapters)
     }
 
+    @Test func privateBookIsHiddenFromPublicGroupsAndRetainsItsMembership() async throws {
+        var (book, _) = fixture()
+        book.group = 4
+        let repository = InMemoryBookRepository(books: [book])
+        let model = BookLibraryModel(repository: repository)
+        let all = BookGroup(groupId: BookGroup.idAll, groupName: "全部")
+        let group = BookGroup(groupId: 4, groupName: "历史")
+        await model.load()
+
+        #expect(await model.setPrivate(book, true))
+        #expect(model.books(in: all).isEmpty)
+        #expect(model.books(in: group).isEmpty)
+        let stored = try #require(try await repository.load().first)
+        let restored = try JSONDecoder().decode(Book.self, from: JSONEncoder().encode(stored))
+        #expect(restored.isPrivate)
+        #expect(model.privateBooks(unlocked: true) == [restored])
+        #expect(await model.setPrivate(restored, false))
+        #expect(model.books(in: group) == [book])
+    }
+
+    @Test func lockedShelfDoesNotExposePrivateBooks() async {
+        var (book, _) = fixture()
+        book.isPrivate = true
+        let model = BookLibraryModel(repository: InMemoryBookRepository(books: [book]))
+        await model.load()
+
+        #expect(model.privateBooks(unlocked: true) == [book])
+        #expect(model.privateBooks(unlocked: false).isEmpty)
+        #expect(model.publicBooks.isEmpty)
+        #expect(model.contains(book))
+    }
+
     @Test func directoryRefreshPreservesConcurrentReadingAndGroupChanges() async throws {
         let (book, chapters) = fixture()
         let repository = InMemoryBookRepository(books: [book])

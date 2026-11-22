@@ -21,6 +21,7 @@
 		A10000000000000000000001 /* LegadoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* LegadoApp.swift */; };
 		A10000000000000000000002 /* RootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* RootTabView.swift */; };
 		A18100000000000000000004 /* BookshelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000004 /* BookshelfView.swift */; };
+		A181000000000000000000A4 /* PrivateBookshelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A182000000000000000000A4 /* PrivateBookshelfView.swift */; };
 		A18100000000000000000005 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000005 /* ProfileView.swift */; };
 		A18100000000000000000003 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000003 /* SearchView.swift */; };
 		A10000000000000000000003 /* SourceLibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* SourceLibraryModel.swift */; };
@@ -43,6 +44,7 @@
 		C1A000000000000000000005 /* ReaderView+SourceRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000005 /* ReaderView+SourceRecovery.swift */; };
 		A10000000000000000000021 /* ReaderAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000028 /* ReaderAppearance.swift */; };
 		A10000000000000000000022 /* ReaderSpeechController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000029 /* ReaderSpeechController.swift */; };
+		A18700000000000000000001 /* ReaderSpeechSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18700000000000000000002 /* ReaderSpeechSupport.swift */; };
 		A10000000000000000000023 /* ReaderTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002A /* ReaderTextView.swift */; };
 		C1A000000000000000000101 /* ReaderPagination.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000101 /* ReaderPagination.swift */; };
 		C1A000000000000000000109 /* ReaderInteractions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A000000000000000000109 /* ReaderInteractions.swift */; };
@@ -188,6 +190,7 @@
 		A20000000000000000000001 /* LegadoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegadoApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
 		A18200000000000000000004 /* BookshelfView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Books/BookshelfView.swift; sourceTree = "<group>"; };
+		A182000000000000000000A4 /* PrivateBookshelfView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Books/PrivateBookshelfView.swift; sourceTree = "<group>"; };
 		A18200000000000000000005 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Settings/ProfileView.swift; sourceTree = "<group>"; };
 		A18200000000000000000003 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Search/SearchView.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* SourceLibraryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceLibraryModel.swift; sourceTree = "<group>"; };
@@ -211,6 +214,7 @@
 		C2A000000000000000000005 /* ReaderView+SourceRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReaderView+SourceRecovery.swift"; sourceTree = "<group>"; };
 		A20000000000000000000028 /* ReaderAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderAppearance.swift; sourceTree = "<group>"; };
 		A20000000000000000000029 /* ReaderSpeechController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSpeechController.swift; sourceTree = "<group>"; };
+		A18700000000000000000002 /* ReaderSpeechSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSpeechSupport.swift; sourceTree = "<group>"; };
 		A2000000000000000000002A /* ReaderTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTextView.swift; sourceTree = "<group>"; };
 		C2A000000000000000000101 /* ReaderPagination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderPagination.swift; sourceTree = "<group>"; };
 		C2A000000000000000000109 /* ReaderInteractions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderInteractions.swift; sourceTree = "<group>"; };
@@ -392,6 +396,7 @@
 				A20000000000000000000001 /* LegadoApp.swift */,
 				A20000000000000000000002 /* RootTabView.swift */,
 				A18200000000000000000004 /* BookshelfView.swift */,
+				A182000000000000000000A4 /* PrivateBookshelfView.swift */,
 				A18200000000000000000005 /* ProfileView.swift */,
 				A18200000000000000000003 /* SearchView.swift */,
 				CC1500000000000000000002 /* Compatibility.swift */,
@@ -475,6 +480,7 @@
 				C2A000000000000000000102 /* ReaderSelectableTextView.swift */,
 				B20000000000000000000029 /* ReaderScrollView.swift */,
 				A20000000000000000000029 /* ReaderSpeechController.swift */,
+				A18700000000000000000002 /* ReaderSpeechSupport.swift */,
 				A20000000000000000000028 /* ReaderAppearance.swift */,
 				A2000000000000000000002B /* ReaderSupport.swift */,
 				EB2000000000000000000003 /* EPUBIllustrationsView.swift */,
@@ -857,6 +863,7 @@
 				A10000000000000000000001 /* LegadoApp.swift in Sources */,
 				A10000000000000000000002 /* RootTabView.swift in Sources */,
 				A18100000000000000000004 /* BookshelfView.swift in Sources */,
+				A181000000000000000000A4 /* PrivateBookshelfView.swift in Sources */,
 				A18100000000000000000005 /* ProfileView.swift in Sources */,
 				A18100000000000000000003 /* SearchView.swift in Sources */,
 				A10000000000000000000003 /* SourceLibraryModel.swift in Sources */,
@@ -886,6 +893,7 @@
                 ED1000000000000000000001 /* EPUBReaderView.swift in Sources */,
 				A10000000000000000000021 /* ReaderAppearance.swift in Sources */,
 				A10000000000000000000022 /* ReaderSpeechController.swift in Sources */,
+				A18700000000000000000001 /* ReaderSpeechSupport.swift in Sources */,
 				A10000000000000000000023 /* ReaderTextView.swift in Sources */,
 				C1A000000000000000000101 /* ReaderPagination.swift in Sources */,
 				C1A000000000000000000109 /* ReaderInteractions.swift in Sources */,

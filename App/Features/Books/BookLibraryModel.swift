@@ -61,7 +61,9 @@ enum AppBookChapterRepository {
 
 @MainActor
 final class BookLibraryModel: ObservableObject {
-    @Published private(set) var books: [Book] = []
+    @Published private(set) var books: [Book] = [] {
+        didSet { DiagnosticLog.shared.setPrivateBookNames(books.filter(\.isPrivate).map(\.name)) }
+    }
     @Published private(set) var groups: [BookGroup] = []
     @Published private(set) var errorMessage: String?
     @Published private(set) var updateMessage: String?
@@ -209,6 +211,9 @@ final class BookLibraryModel: ObservableObject {
 
     func addOrUpdate(_ book: Book) async {
         var book = book
+        if let existing = books.first(where: { $0.bookUrl == book.bookUrl }) {
+            book.isPrivate = existing.isPrivate
+        }
         if let existing = books.first(where: { $0.bookUrl == book.bookUrl }),
            let read = existing.readConfig?.readChapterTitles, !read.isEmpty {
             if book.readConfig == nil { book.readConfig = BookReadConfig() }
@@ -264,6 +269,7 @@ final class BookLibraryModel: ObservableObject {
         let duplicates = books.filter {
             $0.bookUrl != oldBookURL && ($0.bookUrl == book.bookUrl || Self.isSameBook($0, book))
         }
+        book.isPrivate = oldBook.isPrivate || duplicates.contains(where: \.isPrivate)
         let read = ([oldBook] + duplicates).flatMap { $0.readConfig?.readChapterTitles ?? [] }
         if !read.isEmpty {
             if book.readConfig == nil { book.readConfig = BookReadConfig() }
@@ -390,7 +396,7 @@ final class BookLibraryModel: ObservableObject {
         for requestedBook in requestedBooks {
             guard let source = sourceByURL[requestedBook.origin], source.enabled else {
                 failed += 1
-                DiagnosticLog.shared.record(.warning, category: "书架更新", message: "《\(requestedBook.name)》书源不可用或已停用")
+                DiagnosticLog.shared.record(.warning, category: "书架更新", message: "《\(requestedBook.publicDisplayName)》书源不可用或已停用")
                 continue
             }
             let report = await updateCoordinator.refresh(book: requestedBook, source: source)
@@ -414,7 +420,7 @@ final class BookLibraryModel: ObservableObject {
             } else {
                 failed += 1
                 let reason = report.diagnostics.first { $0.severity == .error }?.message ?? "目录为空"
-                DiagnosticLog.shared.record(.warning, category: "书架更新", message: "《\(requestedBook.name)》更新失败：\(reason)")
+                DiagnosticLog.shared.record(.warning, category: "书架更新", message: "《\(requestedBook.publicDisplayName)》更新失败：\(reason)")
             }
         }
 
@@ -442,7 +448,33 @@ final class BookLibraryModel: ObservableObject {
         }
     }
 
+    var publicBooks: [Book] { books.filter { !$0.isPrivate } }
+
+    func privateBooks(unlocked: Bool) -> [Book] {
+        unlocked ? books.filter(\.isPrivate) : []
+    }
+
+    func isPrivateBook(_ book: Book) -> Bool {
+        if let stored = books.first(where: { $0.id == book.id || Self.isSameBook($0, book) }) {
+            return stored.isPrivate
+        }
+        return book.isPrivate
+    }
+
+    func isPrivateBook(named name: String) -> Bool {
+        books.contains { $0.isPrivate && $0.name == name }
+    }
+
+    @discardableResult
+    func setPrivate(_ book: Book, _ isPrivate: Bool) async -> Bool {
+        guard let index = books.firstIndex(where: { $0.id == book.id }) else { return false }
+        var updated = books
+        updated[index].isPrivate = isPrivate
+        return await persist(updated)
+    }
+
     func books(in group: BookGroup) -> [Book] {
+        let books = publicBooks
         switch group.groupId {
         case BookGroup.idAll: return books
         case BookGroup.idLocal: return books.filter { $0.origin == "local" }

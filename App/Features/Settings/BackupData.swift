@@ -220,7 +220,7 @@ struct BackupData {
                             }).flatMap { URL(string: $0.bookUrl) }
                             guard let url, url.isFileURL,
                                   localURLs[book.originName] != nil || (!overwrite || !selected.contains(.local)) && manager.fileExists(atPath: url.path) else {
-                                result.skipped.append("本地书 / " + book.name)
+                                result.skipped.append("本地书 / " + book.publicDisplayName)
                                 return nil
                             }
                             book.bookUrl = url.absoluteString

@@ -44,8 +44,8 @@ let package = Package(
                 "RSS/RSSAddBookView.swift", "RSS/RSSSourceDebugView.swift", "RSS/RSSSourceEditorView.swift", "RSS/RSSViews.swift", "RSS/RSSWebReaderView.swift",
                 "Sources/SourceManagementView.swift", "Sources/SourceCheckViews.swift", "Sources/SourceDebugView.swift", "Sources/SourceLoginView.swift", "Sources/SourceEditorView.swift",
                 "Rules/ReplaceRuleManagementView.swift", "Rules/ReplaceRuleImportReviewView.swift", "Rules/ReplaceRuleEditorView.swift", "Rules/RuleSubscriptionView.swift", "Rules/TxtTocRuleManagementView.swift", "Rules/Editor",
-                "Books/BookshelfView.swift", "Books/BookDownloadView.swift", "Books/BookDownloadManagementView.swift", "Books/BookDetailView.swift", "Books/LocalBookDetailView.swift", "Books/SourceSwitchView.swift",
-                "Reader/ReaderAppearance.swift", "Reader/ReaderInteractions.swift", "Reader/ReaderSpeechController.swift", "Reader/ReaderSupport.swift",
+                "Books/BookshelfView.swift", "Books/PrivateBookshelfView.swift", "Books/BookDownloadView.swift", "Books/BookDownloadManagementView.swift", "Books/BookDetailView.swift", "Books/LocalBookDetailView.swift", "Books/SourceSwitchView.swift",
+                "Reader/ReaderAppearance.swift", "Reader/ReaderInteractions.swift", "Reader/ReaderSpeechController.swift", "Reader/ReaderSpeechSupport.swift", "Reader/ReaderSupport.swift",
                 "Reader/EPUBReaderView.swift", "Reader/EPUBIllustrationsView.swift", "Reader/ReaderTextView.swift", "Reader/ReaderScrollView.swift", "Reader/ReaderView.swift"
             ],
             sources: [

@@ -12,6 +12,7 @@ struct ReadingHistoryView: View {
 
     private var displayedRecords: [ReadRecordSummary] {
         activity.summaries(searchKey: searchText, sortMode: sortMode)
+            .filter { !books.isPrivateBook(named: $0.bookName) }
     }
 
     var body: some View {
@@ -97,7 +98,7 @@ struct ReadingHistoryView: View {
     }
 
     @ViewBuilder private func destination(for record: ReadRecordSummary) -> some View {
-        if let book = books.books.first(where: { $0.name == record.bookName }) {
+        if let book = books.publicBooks.first(where: { $0.name == record.bookName }) {
             BookshelfReadView(
                 book: book,
                 source: sources.sources.first(where: { $0.bookSourceUrl == book.origin })

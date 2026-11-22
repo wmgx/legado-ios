@@ -6,7 +6,6 @@ struct BookshelfView: View {
     @State private var showsStartupReader = false
     @State private var didOpenStartupReader = false
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var library: BookLibraryModel
     @EnvironmentObject private var sources: SourceLibraryModel
     @State private var showsLocalImporter = false
@@ -36,7 +35,7 @@ struct BookshelfView: View {
         ScrollView {
             VStack(spacing: 0) {
                 ReadingPageHeader(title: "书架") {
-                    NavigationLink { SearchView() } label: {
+                    NavigationLink { SearchView(hidesPrivateBooks: true) } label: {
                         ReadingToolbarIcon(systemName: "magnifyingglass")
                     }
                     .accessibilityLabel("搜索")
@@ -49,7 +48,7 @@ struct BookshelfView: View {
                     if displayedBooks.isEmpty {
                         EmptyBookshelfHero { showsLocalImporter = true }
                     } else {
-                        if library.books.count >= 7, let book = recentBook {
+                        if library.publicBooks.count >= 7, let book = recentBook {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text("最近阅读")
                                     .font(.subheadline.weight(.medium))
@@ -68,23 +67,10 @@ struct BookshelfView: View {
                             .padding(.bottom, 24)
                         }
                         bookshelfSummary
-                        if bookshelfLayout.hasPrefix("grid") {
-                            LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 24) {
-                                ForEach(displayedBooks) { book in
-                                    BookshelfBookLink(book: book, compact: false, grid: true)
-                                }
-                            }
-                        } else {
-                            ForEach(displayedBooks) { book in
-                                BookshelfBookLink(book: book, compact: bookshelfLayout == "compact", grid: false)
-                                if book.id != displayedBooks.last?.id {
-                                    Rectangle().fill(ReadingTheme.separator).frame(height: 0.5)
-                                        .padding(.leading, bookshelfLayout == "compact" ? 54 : 66)
-                                }
-                            }
-                        }
+                        BookshelfItems(books: displayedBooks)
                     }
                 }
+                .animation(.easeInOut(duration: 0.25), value: displayedBooks.map(\.id))
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)
             }
@@ -248,15 +234,6 @@ struct BookshelfView: View {
         }
     }
 
-    private var gridColumns: [GridItem] {
-        if horizontalSizeClass == .regular {
-            return [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 150, maximum: dynamicTypeSize.isAccessibilitySize ? 260 : 180), spacing: 24, alignment: .top)]
-        }
-        let count = Int(bookshelfLayout.dropFirst(4)) ?? 3
-        let maximum = dynamicTypeSize.isAccessibilitySize ? 2 : 6
-        return Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: max(2, min(count, maximum)))
-    }
-
     @ViewBuilder
     private func layoutButton(_ title: String, value: String) -> some View {
         Button {
@@ -268,7 +245,44 @@ struct BookshelfView: View {
     }
 }
 
+struct BookshelfItems: View {
+    let books: [Book]
+    @AppStorage("bookshelfLayout") private var bookshelfLayout = "grid3"
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    var body: some View {
+        Group {
+            if bookshelfLayout.hasPrefix("grid") {
+                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 24) {
+                    ForEach(books) { book in
+                        BookshelfBookLink(book: book, compact: false, grid: true)
+                    }
+                }
+            } else {
+                ForEach(books) { book in
+                    BookshelfBookLink(book: book, compact: bookshelfLayout == "compact", grid: false)
+                    if book.id != books.last?.id {
+                        Rectangle().fill(ReadingTheme.separator).frame(height: 0.5)
+                            .padding(.leading, bookshelfLayout == "compact" ? 54 : 66)
+                    }
+                }
+            }
+        }
+    }
+
+    private var gridColumns: [GridItem] {
+        if horizontalSizeClass == .regular {
+            return [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 150, maximum: dynamicTypeSize.isAccessibilitySize ? 260 : 180), spacing: 24, alignment: .top)]
+        }
+        let count = Int(bookshelfLayout.dropFirst(4)) ?? 3
+        let maximum = dynamicTypeSize.isAccessibilitySize ? 2 : 6
+        return Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: max(2, min(count, maximum)))
+    }
+}
+
 private struct BookshelfBookLink: View {
+    @Environment(\.privateBookAccess) private var privateBookAccess
     @EnvironmentObject private var library: BookLibraryModel
     @EnvironmentObject private var sources: SourceLibraryModel
     let book: Book
@@ -282,6 +296,7 @@ private struct BookshelfBookLink: View {
     var body: some View {
         NavigationLink {
             BookshelfBookDestination(book: book, source: source)
+                .environment(\.privateBookAccess, privateBookAccess)
         } label: {
             if grid { BookshelfGridItem(book: book) }
             else { BookshelfRow(book: book, compact: compact) }
@@ -289,7 +304,7 @@ private struct BookshelfBookLink: View {
         .buttonStyle(.plain)
         .contextMenu {
             NavigationLink {
-                if let source { BookDetailView(book: book, source: source) }
+                if let source { BookDetailView(book: book, source: source, fromShelf: true) }
                 else { LocalBookDetailView(book: book) }
             } label: {
                 Label("书籍信息", systemImage: "info.circle")
@@ -298,6 +313,7 @@ private struct BookshelfBookLink: View {
                 Button("下载", systemImage: "arrow.down.circle") { showsDownload = true }
             }
             Button("移至分组", systemImage: "rectangle.3.group") { showsGroupSelector = true }
+            Section { PrivateShelfAction(book: book) }
             Button("移出书架", systemImage: "trash", role: .destructive) {
                 Task { await library.remove(bookURL: book.bookUrl) }
             }

@@ -4,6 +4,9 @@ import UniformTypeIdentifiers
 struct RootTabView: View {
     @EnvironmentObject private var sourceLibrary: SourceLibraryModel
     private enum Tab: Hashable { case bookshelf, explore, my }
+    @State private var shelfReset = UUID()
+    @State private var resetStartupReader = false
+    @State private var myReset = UUID()
     @State private var selection: Tab
     @State private var startupPath: [Book]
     @State private var showsDemoReader = false
@@ -36,7 +39,7 @@ struct RootTabView: View {
 
     var body: some View {
         TabView(selection: $selection) {
-            bookshelfStack
+            bookshelfStack.id(shelfReset)
                 .tabItem { Label("书架", systemImage: "book.fill") }
                 .tag(Tab.bookshelf)
 
@@ -63,8 +66,20 @@ struct RootTabView: View {
                     SettingsView()
                 }
             }
+                .id(myReset)
                 .tabItem { Label("我的", systemImage: "person.crop.circle") }
                 .tag(Tab.my)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: PrivateBookAccess.exitReader)) { _ in
+            startupPath = []
+            resetStartupReader = true
+            shelfReset = UUID()
+            myReset = UUID()
+            selection = .bookshelf
+        }
+        .onReceive(NotificationCenter.default.publisher(for: PrivateBookAccess.exitShelf)) { _ in
+            myReset = UUID()
+            selection = .my
         }
         .readingTabBarBackground()
         .preferredColorScheme(themeMode == "2" ? .dark : (themeMode == "1" || themeMode == "3" ? .light : nil))
@@ -88,7 +103,7 @@ struct RootTabView: View {
 
     @ViewBuilder
     private var bookshelfStack: some View {
-        if #available(iOS 16, *), !ReadingCompatibility.usesLegacyUI, startupBook != nil {
+        if #available(iOS 16, *), !ReadingCompatibility.usesLegacyUI, startupBook != nil, !resetStartupReader {
             NavigationStack(path: $startupPath) {
                 bookshelfContent(legacyStartupBook: nil)
                     .navigationDestination(for: Book.self) { book in
@@ -96,7 +111,7 @@ struct RootTabView: View {
                     }
             }
         } else {
-            ReadingNavigationStack { bookshelfContent(legacyStartupBook: startupBook) }
+            ReadingNavigationStack { bookshelfContent(legacyStartupBook: resetStartupReader ? nil : startupBook) }
         }
     }
 

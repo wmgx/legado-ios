@@ -105,6 +105,7 @@ struct LocalBookDetailView: View {
                     if URL(string: currentBook.bookUrl)?.pathExtension.lowercased() == "txt" {
                         Button("重新分章", systemImage: "list.number") { showsRechapter = true }
                     }
+                    Section { PrivateShelfAction(book: currentBook) { dismiss() } }
                     Button("移出书架", systemImage: "trash", role: .destructive) { showsRemoveConfirmation = true }
                 } label: { Image(systemName: "ellipsis.circle") }
             }

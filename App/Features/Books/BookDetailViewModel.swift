@@ -178,6 +178,7 @@ final class BookDetailViewModel: ObservableObject {
 
     func restoreUserSettings(from stored: Book) {
         guard stored.bookUrl == book.bookUrl else { return }
+        book.isPrivate = stored.isPrivate
         book.group = stored.group
         book.order = stored.order
         book.customTag = stored.customTag

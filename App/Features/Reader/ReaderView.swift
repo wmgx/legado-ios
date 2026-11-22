@@ -268,11 +268,11 @@ struct ReaderView: View {
         _showsStyleControls = State(initialValue: stylePreview)
     }
     var body: some View {
-        if usesEPUBLayout, book.origin == "local", URL(string: book.bookUrl)?.pathExtension.lowercased() == "epub" {
+        Group { if usesEPUBLayout, book.origin == "local", URL(string: book.bookUrl)?.pathExtension.lowercased() == "epub" {
             EPUBReaderView(book: book, chapters: model.chapters, initialIndex: model.currentIndex)
         } else {
             textReaderBody
-        }
+        } }.modifier(PrivateReaderGate(book: book))
     }
 
     var isWaitingForNextChapter: Bool {

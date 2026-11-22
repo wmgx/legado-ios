@@ -668,7 +668,8 @@ extension ReaderView {
             bookName: model.book.name,
             chapterTitle: speechChapterIndex.flatMap { model.chapters.indices.contains($0) ? model.chapters[$0].title : nil } ?? model.title,
             author: model.book.author,
-            coverURL: model.book.customCoverUrl ?? model.book.coverUrl
+            coverURL: model.book.customCoverUrl ?? model.book.coverUrl,
+            isPrivateBook: library.isPrivateBook(model.book)
         )
     }
 

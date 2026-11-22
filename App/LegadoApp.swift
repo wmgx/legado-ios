@@ -106,6 +106,7 @@ struct LegadoApp: App {
                             startupBook = bookLibrary.books.filter { $0.durChapterTime > 0 }
                                 .max { $0.durChapterTime < $1.durChapterTime }
                         }
+                        if startupBook?.isPrivate == true { startupBook = nil }
                         recoveredConfiguration = true
                     }
                     if !ProcessInfo.processInfo.arguments.contains("-uiDemo"),

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct BookDetailView: View {
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: BookLibraryModel
     @EnvironmentObject private var sourceLibrary: SourceLibraryModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -15,13 +16,15 @@ struct BookDetailView: View {
     @State private var isAddingToShelf = false
     @State private var switchError: String?
     private let searchResult: SearchBook?
+    private var fromShelf = false
 
     init(searchBook: SearchBook, source: BookSource, fromSearch: Bool = false) {
         searchResult = fromSearch ? searchBook : nil
         _model = StateObject(wrappedValue: BookDetailViewModel(searchBook: searchBook, source: source))
     }
 
-    init(book: Book, source: BookSource) {
+    init(book: Book, source: BookSource, fromShelf: Bool = false) {
+        self.fromShelf = fromShelf
         searchResult = nil
         _model = StateObject(wrappedValue: BookDetailViewModel(book: book, source: source))
     }
@@ -87,6 +90,9 @@ struct BookDetailView: View {
                     }
                     ReadingShareLink(item: model.book.bookUrl) {
                         Label("分享", systemImage: "square.and.arrow.up")
+                    }
+                    if fromShelf, let stored = library.books.first(where: { $0.id == model.book.id }) {
+                        Section { PrivateShelfAction(book: stored) { dismiss() } }
                     }
                     Divider()
                     Button("下载章节", systemImage: "arrow.down.circle") { showsDownload = true }

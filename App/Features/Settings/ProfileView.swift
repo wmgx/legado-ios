@@ -307,9 +307,13 @@ private struct AllBookmarksView: View {
     @State private var exportsJSON = false
     @State private var exportsMarkdown = false
 
+    private var visibleBookmarks: [Bookmark] {
+        activity.bookmarks.filter { !library.isPrivateBook(named: $0.bookName) }
+    }
+
     private var sections: [BookmarkSection] {
         var output: [BookmarkSection] = []
-        for bookmark in activity.bookmarks {
+        for bookmark in visibleBookmarks {
             let id = bookmark.bookName + "\u{0}" + bookmark.bookAuthor
             if output.last?.id == id {
                 output[output.count - 1].bookmarks.append(bookmark)
@@ -322,7 +326,7 @@ private struct AllBookmarksView: View {
 
     var body: some View {
         List {
-            if activity.bookmarks.isEmpty {
+            if visibleBookmarks.isEmpty {
                 ReadingUnavailableView(
                     "暂无书签",
                     systemImage: "bookmark.slash",
@@ -344,7 +348,7 @@ private struct AllBookmarksView: View {
         .navigationTitle("书签")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if !activity.bookmarks.isEmpty {
+                if !visibleBookmarks.isEmpty {
                     Menu("导出", systemImage: "square.and.arrow.up") {
                         Button("导出 JSON") { exportsJSON = true }
                         Button("导出 Markdown") { exportsMarkdown = true }
@@ -370,7 +374,7 @@ private struct AllBookmarksView: View {
     }
 
     private func matchingBook(_ bookmark: Bookmark) -> Book? {
-        library.books.first { $0.name == bookmark.bookName && $0.author == bookmark.bookAuthor }
+        library.publicBooks.first { $0.name == bookmark.bookName && $0.author == bookmark.bookAuthor }
     }
 
     @ViewBuilder private func bookmarkLink(_ bookmark: Bookmark) -> some View {
@@ -402,14 +406,14 @@ private struct AllBookmarksView: View {
     }
 
     private var jsonExportData: Data {
-        (try? JSONEncoder().encode(activity.bookmarks)) ?? Data("[]".utf8)
+        (try? JSONEncoder().encode(visibleBookmarks)) ?? Data("[]".utf8)
     }
 
     private var markdownExport: String {
         var output = ""
         var name = ""
         var author = ""
-        for bookmark in activity.bookmarks {
+        for bookmark in visibleBookmarks {
             if bookmark.bookName != name && bookmark.bookAuthor != author {
                 name = bookmark.bookName
                 author = bookmark.bookAuthor

@@ -80,9 +80,9 @@ struct FileManagementView: View {
     @State private var newName = ""
     @State private var pendingDeletion: [URL] = []
 
-    private var localBooks: [Book] { library.books.filter { $0.origin == "local" } }
+    private var localBooks: [Book] { library.publicBooks.filter { $0.origin == "local" } }
     private var networkBooks: [Book] {
-        library.books.filter { $0.origin != "local" && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
+        library.publicBooks.filter { $0.origin != "local" && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
     }
     private func book(for url: URL) -> Book? { localBooks.first { $0.bookUrl == url.absoluteString } }
     private func filename(for url: URL) -> String {
@@ -90,7 +90,11 @@ struct FileManagementView: View {
         return book.originName
     }
     private var displayedFiles: [LocalFileEntry] {
-        model.files.filter { query.isEmpty || filename(for: $0.url).localizedCaseInsensitiveContains(query) }
+        let privateURLs = Set(library.books.lazy.filter(\.isPrivate).map(\.bookUrl))
+        return model.files.filter { file in
+            !privateURLs.contains(file.url.absoluteString)
+                && (query.isEmpty || filename(for: file.url).localizedCaseInsensitiveContains(query))
+        }
             .sorted {
                 if sortBySize, $0.bytes != $1.bytes { return $0.bytes > $1.bytes }
                 return filename(for: $0.url).localizedStandardCompare(filename(for: $1.url)) == .orderedAscending

@@ -70,12 +70,14 @@ struct BookDownloadManagementView: View {
 
     private func row(_ record: BookDownloadRecord) -> some View {
         let book = library.books.first { $0.bookUrl == record.bookURL }
+        let isPrivate = book?.isPrivate == true
+        let name = isPrivate ? Book.privateDisplayName : record.name
         let source = sources.sources.first { $0.id == book?.origin && $0.enabled }
         let succeeded = record.succeeded.count
         let resume = record.stage == .paused || record.stage == .waiting
         return HStack(spacing: 10) {
             NavigationLink {
-                if let book, let source {
+                if !isPrivate, let book, let source {
                     BookDetailView(book: book, source: source)
                 } else {
                     ReadingUnavailableView("书源不可用", systemImage: "network.slash")
@@ -83,12 +85,12 @@ struct BookDownloadManagementView: View {
                 }
             } label: {
                 HStack(spacing: 10) {
-                    BookCoverArtwork(title: record.name, author: book?.author ?? "",
-                                     remoteURL: book?.customCoverUrl ?? book?.coverUrl, width: 40, height: 54)
+                    BookCoverArtwork(title: name, author: isPrivate ? "" : (book?.author ?? ""),
+                                     remoteURL: isPrivate ? nil : (book?.customCoverUrl ?? book?.coverUrl), width: 40, height: 54)
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(record.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                        Text(name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                         HStack(spacing: 3) {
                             Text(record.stage == .finished
                                  ? (record.failures.isEmpty ? "已下载 \(succeeded) 章" : "完成 \(succeeded) 章")
@@ -108,6 +110,7 @@ struct BookDownloadManagementView: View {
                     }
                 }
             }
+            .disabled(isPrivate)
             if record.stage != .finished {
                 Button {
                     if resume { downloads.resume(record.bookURL) }

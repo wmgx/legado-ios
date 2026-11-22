@@ -84,6 +84,7 @@ public struct BookSourceProgressMapper: Sendable {
         migrated.customCoverUrl = current.customCoverUrl
         migrated.customIntro = current.customIntro
         migrated.group = current.group
+        migrated.isPrivate = current.isPrivate
         migrated.order = current.order
         migrated.canUpdate = current.canUpdate
         migrated.readConfig = current.readConfig

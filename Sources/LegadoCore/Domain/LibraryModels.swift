@@ -15,6 +15,9 @@ public struct Book: Codable, Hashable, Identifiable, Sendable {
     public var customIntro: String?
     public var charset: String?
     public var type: Int
+    public static let privateDisplayName = "私密书籍"
+    public var isPrivate = false
+    public var publicDisplayName: String { isPrivate ? Self.privateDisplayName : name }
     public var group: Int64
     public var latestChapterTitle: String?
     public var latestChapterTime: Int64
@@ -78,7 +81,7 @@ public struct Book: Codable, Hashable, Identifiable, Sendable {
         case intro, customIntro, charset, type, group, latestChapterTitle, latestChapterTime, lastCheckTime
         case lastCheckCount, totalChapterNum, durChapterTitle, durChapterIndex, durVolumeIndex
         case chapterInVolumeIndex, durChapterPos, durChapterTime, wordCount, canUpdate, order, originOrder
-        case variable, readConfig, syncTime
+        case variable, readConfig, syncTime, isPrivate
     }
 
     public init(from decoder: Decoder) throws {
@@ -97,6 +100,7 @@ public struct Book: Codable, Hashable, Identifiable, Sendable {
         customIntro = try value.decodeIfPresent(String.self, forKey: .customIntro)
         charset = try value.decodeIfPresent(String.self, forKey: .charset)
         type = try value.decodeIfPresent(Int.self, forKey: .type) ?? 0
+        isPrivate = try value.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
         group = try value.decodeIfPresent(Int64.self, forKey: .group) ?? 0
         latestChapterTitle = try value.decodeIfPresent(String.self, forKey: .latestChapterTitle)
         latestChapterTime = try value.decodeIfPresent(Int64.self, forKey: .latestChapterTime) ?? 0
