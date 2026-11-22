@@ -35,9 +35,11 @@ enum ReaderPositionResolver {
 
 @MainActor
 final class ReaderViewModel: ObservableObject {
+    let presentation = ReaderChapterPresentation()
+    @Published var conversion = UserDefaults.standard.integer(forKey: "chineseConversion")
     @Published private(set) var isLoading = false
-    @Published private(set) var title: String
-    @Published private(set) var content = ""
+    @Published private(set) var rawTitle: String
+    @Published private(set) var rawContent = ""
     @Published private(set) var diagnostics: [RuleDiagnostic] = []
     @Published private(set) var currentIndex: Int
     @Published private(set) var chapterLoadGeneration = 0
@@ -45,13 +47,13 @@ final class ReaderViewModel: ObservableObject {
     @Published private(set) var requestedPosition: Int
     @Published private(set) var loadedFromCache = false
     @Published private(set) var hasLoadedCurrentChapter = false
-    @Published private(set) var previousTitle = ""
-    @Published private(set) var previousContent = ""
-    @Published private(set) var continuationTitle = ""
-    @Published private(set) var continuationContent = ""
+    @Published private(set) var rawPreviousTitle = ""
+    @Published private(set) var rawPreviousContent = ""
+    @Published private(set) var rawContinuationTitle = ""
+    @Published private(set) var rawContinuationContent = ""
     @Published private(set) var isPreviousWindowReady = false
     @Published private(set) var isContinuationWindowReady = false
-    @Published private(set) var scrollChapters: [ReaderScrollChapter] = []
+    @Published private(set) var rawScrollChapters: [ReaderScrollChapter] = []
     @Published private(set) var scrollRevision = 0
     @Published private(set) var isLoadingScrollAhead = false
     @Published private(set) var isLoadingScrollBehind = false
@@ -67,8 +69,8 @@ final class ReaderViewModel: ObservableObject {
     private var preloadKey: String?
     private var isPreloadingEnabled = true
     private var demoChapterContent: String?
-    private var previousLoadedIndex: Int?
-    private var continuationLoadedIndex: Int?
+    private(set) var previousLoadedIndex: Int?
+    private(set) var continuationLoadedIndex: Int?
     private var previousChapterError: String?
     private(set) var continuationChapterError: String?
     @Published private(set) var scrollRetries: Set<Int> = []
@@ -91,8 +93,8 @@ final class ReaderViewModel: ObservableObject {
     func prepareContinuousReading(rules: [ReplaceRule]) async {
         guard hasLoadedCurrentChapter else { return }
         resumePreloading()
-        if scrollChapters.isEmpty {
-            scrollChapters = [scrollChapterForCurrentContent()]
+        if rawScrollChapters.isEmpty {
+            rawScrollChapters = [scrollChapterForCurrentContent()]
         }
         async let ahead: Void = extendContinuousReading(direction: 1, rules: rules)
         async let behind: Void = extendContinuousReading(direction: -1, rules: rules)
@@ -100,7 +102,7 @@ final class ReaderViewModel: ObservableObject {
     }
 
     func extendContinuousReading(direction: Int, rules: [ReplaceRule]) async {
-        let initialEdge = direction > 0 ? scrollChapters.last?.id : scrollChapters.first?.id
+        let initialEdge = direction > 0 ? rawScrollChapters.last?.id : rawScrollChapters.first?.id
         guard let initialEdge, readableIndex(from: initialEdge, direction: direction) != nil else { return }
         if direction > 0 {
             guard !isLoadingScrollAhead else { return }
@@ -117,19 +119,19 @@ final class ReaderViewModel: ObservableObject {
             }
         }
         for _ in 0..<2 {
-            let edge = direction > 0 ? scrollChapters.last?.id : scrollChapters.first?.id
+            let edge = direction > 0 ? rawScrollChapters.last?.id : rawScrollChapters.first?.id
             guard let edge, let index = readableIndex(from: edge, direction: direction) else { return }
             let value = await loadAdjacentChapter(chapters[index], rules: rules)
             guard revision == scrollRevision, !Task.isCancelled else { return }
             // The viewport may have recycled this edge while the request was
             // in flight. Installing its result now would create a chapter gap.
-            guard scrollChapters.contains(where: { $0.id == edge }) else { return }
+            guard rawScrollChapters.contains(where: { $0.id == edge }) else { return }
             let chapter = ReaderScrollChapter(
                 id: index, title: value.title, content: value.content, error: value.error
             )
-            if !scrollChapters.contains(where: { $0.id == index }) {
-                scrollChapters.append(chapter)
-                scrollChapters.sort { $0.id < $1.id }
+            if !rawScrollChapters.contains(where: { $0.id == index }) {
+                rawScrollChapters.append(chapter)
+                rawScrollChapters.sort { $0.id < $1.id }
             }
         }
     }
@@ -141,29 +143,29 @@ final class ReaderViewModel: ObservableObject {
         defer { if revision == scrollRevision { scrollRetries.remove(index) } }
         let value = await loadAdjacentChapter(chapters[index], rules: rules, forceRefresh: true)
         guard revision == scrollRevision, !Task.isCancelled,
-              let slot = scrollChapters.firstIndex(where: { $0.id == index }) else { return }
-        scrollChapters[slot] = .init(id: index, title: value.title, content: value.content, error: value.error)
-        if currentIndex == index { setContinuousChapter(scrollChapters[slot]) }
+              let slot = rawScrollChapters.firstIndex(where: { $0.id == index }) else { return }
+        rawScrollChapters[slot] = .init(id: index, title: value.title, content: value.content, error: value.error)
+        if currentIndex == index { setContinuousChapter(rawScrollChapters[slot]) }
     }
 
     @discardableResult
     func updateContinuousPosition(chapter index: Int) -> Bool {
         guard index != currentIndex,
-              let chapter = scrollChapters.first(where: { $0.id == index }) else { return false }
+              let chapter = rawScrollChapters.first(where: { $0.id == index }) else { return false }
         setContinuousChapter(chapter)
         return true
     }
 
     func retainContinuousChapters(_ indices: Set<Int>) {
         guard indices.contains(currentIndex) else { return }
-        scrollChapters.removeAll { !indices.contains($0.id) }
+        rawScrollChapters.removeAll { !indices.contains($0.id) }
     }
 
     private func setContinuousChapter(_ chapter: ReaderScrollChapter) {
         currentIndex = chapter.id
         restoredChapterFailure = false
-        title = chapter.title
-        content = chapter.content
+        rawTitle = chapter.title
+        rawContent = chapter.content
         paragraphs = Self.makeParagraphs(chapter.content)
         diagnostics = []
         hasLoadedCurrentChapter = true
@@ -171,13 +173,13 @@ final class ReaderViewModel: ObservableObject {
     }
 
     private func scrollChapterForCurrentContent() -> ReaderScrollChapter {
-        .init(id: currentIndex, title: title, content: content,
+        .init(id: currentIndex, title: rawTitle, content: rawContent,
               error: currentChapterError)
     }
 
     private func clearContinuousReading() {
         scrollRevision &+= 1
-        scrollChapters = []
+        rawScrollChapters = []
         isLoadingScrollAhead = false
         isLoadingScrollBehind = false
         scrollRetries = []
@@ -201,12 +203,12 @@ final class ReaderViewModel: ObservableObject {
         localService = .init()
         contentCoordinator = .init(loader: service, cache: cache)
         requestedPosition = resolvedIndex == book.durChapterIndex ? max(book.durChapterPos, 0) : 0
-        title = chapters.indices.contains(resolvedIndex) ? chapters[resolvedIndex].title : book.name
+        rawTitle = chapters.indices.contains(resolvedIndex) ? chapters[resolvedIndex].title : book.name
     }
 
     convenience init(demoBook book: Book, chapters: [BookChapter], initialIndex: Int, content: String) {
         self.init(book: book, chapters: chapters, initialIndex: initialIndex)
-        self.content = content
+        self.rawContent = content
         demoChapterContent = content
         paragraphs = Self.makeParagraphs(content)
         hasLoadedCurrentChapter = true
@@ -228,7 +230,7 @@ final class ReaderViewModel: ObservableObject {
         self.localService = localService
         contentCoordinator = .init(cache: cache)
         requestedPosition = resolvedIndex == book.durChapterIndex ? max(book.durChapterPos, 0) : 0
-        title = chapters.indices.contains(resolvedIndex) ? chapters[resolvedIndex].title : book.name
+        rawTitle = chapters.indices.contains(resolvedIndex) ? chapters[resolvedIndex].title : book.name
     }
 
     var currentChapter: BookChapter? { chapters.indices.contains(currentIndex) ? chapters[currentIndex] : nil }
@@ -250,7 +252,7 @@ final class ReaderViewModel: ObservableObject {
     var currentChapterError: String? {
         guard hasLoadedCurrentChapter, !isLoading,
               currentChapter?.isVolume != true else { return nil }
-        return scrollChapters.first(where: { $0.id == currentIndex })?.error
+        return rawScrollChapters.first(where: { $0.id == currentIndex })?.error
             ?? diagnostics.first(where: { $0.severity == .error })?.message
             ?? (source != nil && content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "当前书源没有返回正文。" : nil)
     }
@@ -278,7 +280,7 @@ final class ReaderViewModel: ObservableObject {
         sourceCacheNeedsInvalidation = false
         pendingSourceContent = nil
         installChapterContent(verified, chapter: chapter, rules: rules, fromCache: false)
-        scrollChapters = [scrollChapterForCurrentContent()]
+        rawScrollChapters = [scrollChapterForCurrentContent()]
     }
 
     func applySourceSwitch(_ report: BookSourceSwitchReport, source: BookSource) {
@@ -293,7 +295,7 @@ final class ReaderViewModel: ObservableObject {
 
     func restoreChapterFailure(_ error: String) {
         restoredChapterFailure = true
-        title = currentChapter?.title ?? ""
+        rawTitle = currentChapter?.title ?? ""
         hasLoadedCurrentChapter = true
         diagnostics = [.init(severity: .error, code: "content.sourceSwitchUndo", message: error, rule: currentChapter?.url ?? "")]
     }
@@ -318,7 +320,7 @@ final class ReaderViewModel: ObservableObject {
             restoredChapterFailure = false
             pendingSourceContent = nil
             clearContinuousReading()
-            content = ""
+            rawContent = ""
             paragraphs = []
             diagnostics = []
             hasLoadedCurrentChapter = false
@@ -383,8 +385,8 @@ final class ReaderViewModel: ObservableObject {
             rules: usesReplaceRules && !isLocalEPUB ? rules : [],
             removeDuplicateTitle: isLocalEPUB
         )
-        title = processed.title
-        content = processed.content
+        rawTitle = processed.title
+        rawContent = processed.content
         paragraphs = Self.makeParagraphs(processed.content)
         diagnostics = report.diagnostics + processed.diagnostics
         hasLoadedCurrentChapter = true
@@ -394,16 +396,16 @@ final class ReaderViewModel: ObservableObject {
         let previousIndex = navigationIndex(direction: -1)
         if previousLoadedIndex != previousIndex {
             previousLoadedIndex = previousIndex
-            previousTitle = previousIndex.map { chapters[$0].title } ?? ""
-            previousContent = ""
+            rawPreviousTitle = previousIndex.map { chapters[$0].title } ?? ""
+            rawPreviousContent = ""
             previousChapterError = nil
             isPreviousWindowReady = false
         }
         let nextIndex = navigationIndex(direction: 1)
         if continuationLoadedIndex != nextIndex {
             continuationLoadedIndex = nextIndex
-            continuationTitle = nextIndex.map { chapters[$0].title } ?? ""
-            continuationContent = ""
+            rawContinuationTitle = nextIndex.map { chapters[$0].title } ?? ""
+            rawContinuationContent = ""
             continuationChapterError = nil
             isContinuationWindowReady = false
         }
@@ -427,16 +429,16 @@ final class ReaderViewModel: ObservableObject {
         let resolvedNext = await nextValue
         guard requestedGeneration == chapterLoadGeneration, requestedIndex == currentIndex, !Task.isCancelled else { return }
         if continuationLoadedIndex == nextIndex, needsNext {
-            continuationTitle = resolvedNext?.title ?? nextIndex.map { chapters[$0].title } ?? ""
-            continuationContent = resolvedNext?.content ?? ""
+            rawContinuationTitle = resolvedNext?.title ?? nextIndex.map { chapters[$0].title } ?? ""
+            rawContinuationContent = resolvedNext?.content ?? ""
             continuationChapterError = resolvedNext?.error
             isContinuationWindowReady = true
         }
         let resolvedPrevious = await previousValue
         guard requestedGeneration == chapterLoadGeneration, requestedIndex == currentIndex, !Task.isCancelled else { return }
         if previousLoadedIndex == previousIndex, needsPrevious {
-            previousTitle = resolvedPrevious?.title ?? previousIndex.map { chapters[$0].title } ?? ""
-            previousContent = resolvedPrevious?.content ?? ""
+            rawPreviousTitle = resolvedPrevious?.title ?? previousIndex.map { chapters[$0].title } ?? ""
+            rawPreviousContent = resolvedPrevious?.content ?? ""
             previousChapterError = resolvedPrevious?.error
             isPreviousWindowReady = true
         }
@@ -489,12 +491,12 @@ final class ReaderViewModel: ObservableObject {
 
     func saveEditedContent(_ value: String) async throws {
         guard let chapter = currentChapter, source != nil else { return }
-        try await contentCoordinator.saveEditedContent(book: book, chapter: chapter, title: title, content: value)
-        content = value
+        try await contentCoordinator.saveEditedContent(book: book, chapter: chapter, title: rawTitle, content: value)
+        rawContent = value
         paragraphs = Self.makeParagraphs(value)
         loadedFromCache = true
-        if let slot = scrollChapters.firstIndex(where: { $0.id == currentIndex }) {
-            scrollChapters[slot] = scrollChapterForCurrentContent()
+        if let slot = rawScrollChapters.firstIndex(where: { $0.id == currentIndex }) {
+            rawScrollChapters[slot] = scrollChapterForCurrentContent()
         }
     }
 
@@ -532,7 +534,7 @@ final class ReaderViewModel: ObservableObject {
         ).content
         guard !report.diagnostics.contains(where: { $0.severity == .error }),
               source == nil || !BookSourceSwitchService.isUnusableChapter(value) else { return nil }
-        return value.isEmpty ? nil : value
+        return value.isEmpty ? nil : displayed(value, index: chapter.index)
     }
 
     @discardableResult
@@ -540,7 +542,7 @@ final class ReaderViewModel: ObservableObject {
         var config = book.readConfig ?? BookReadConfig()
         config.useReplaceRule = !usesReplaceRules
         book.readConfig = config
-        content = ""
+        rawContent = ""
         pendingSourceContent = nil
         paragraphs = []
         diagnostics = []
@@ -591,28 +593,28 @@ final class ReaderViewModel: ObservableObject {
             return
         }
         let oldIndex = currentIndex
-        let oldTitle = title
-        let oldContent = content
+        let oldTitle = rawTitle
+        let oldContent = rawContent
         let oldError = currentChapterError
         let promotedError = continuationChapterError
         let promotedContentResolved = isContinuationWindowReady
         currentIndex = value
         restoredChapterFailure = false
-        title = continuationTitle.isEmpty ? chapters[value].title : continuationTitle
-        content = continuationContent
-        paragraphs = Self.makeParagraphs(continuationContent)
+        rawTitle = rawContinuationTitle.isEmpty ? chapters[value].title : rawContinuationTitle
+        rawContent = rawContinuationContent
+        paragraphs = Self.makeParagraphs(rawContinuationContent)
         diagnostics = promotedError.map { [RuleDiagnostic(severity: .error, code: "content.request", message: $0, rule: chapters[value].url)] } ?? []
         requestedPosition = max(position, 0)
         loadedFromCache = promotedContentResolved
         hasLoadedCurrentChapter = promotedContentResolved
         previousLoadedIndex = oldIndex
-        previousTitle = oldTitle
-        previousContent = oldContent
+        rawPreviousTitle = oldTitle
+        rawPreviousContent = oldContent
         previousChapterError = oldError
         isPreviousWindowReady = true
         continuationLoadedIndex = nil
-        continuationTitle = ""
-        continuationContent = ""
+        rawContinuationTitle = ""
+        rawContinuationContent = ""
         continuationChapterError = nil
         isContinuationWindowReady = false
         isLoading = false
@@ -623,28 +625,28 @@ final class ReaderViewModel: ObservableObject {
     func promotePrevious(position: Int) {
         guard let value = navigationIndex(direction: -1), hasPreviousWindow else { return }
         let oldIndex = currentIndex
-        let oldTitle = title
-        let oldContent = content
+        let oldTitle = rawTitle
+        let oldContent = rawContent
         let oldError = currentChapterError
         let promotedError = previousChapterError
         let promotedContentResolved = isPreviousWindowReady
         currentIndex = value
         restoredChapterFailure = false
-        title = previousTitle.isEmpty ? chapters[value].title : previousTitle
-        content = previousContent
-        paragraphs = Self.makeParagraphs(previousContent)
+        rawTitle = rawPreviousTitle.isEmpty ? chapters[value].title : rawPreviousTitle
+        rawContent = rawPreviousContent
+        paragraphs = Self.makeParagraphs(rawPreviousContent)
         diagnostics = promotedError.map { [RuleDiagnostic(severity: .error, code: "content.request", message: $0, rule: chapters[value].url)] } ?? []
         requestedPosition = max(position, 0)
         loadedFromCache = promotedContentResolved
         hasLoadedCurrentChapter = promotedContentResolved
         continuationLoadedIndex = oldIndex
-        continuationTitle = oldTitle
-        continuationContent = oldContent
+        rawContinuationTitle = oldTitle
+        rawContinuationContent = oldContent
         continuationChapterError = oldError
         isContinuationWindowReady = true
         previousLoadedIndex = nil
-        previousTitle = ""
-        previousContent = ""
+        rawPreviousTitle = ""
+        rawPreviousContent = ""
         previousChapterError = nil
         isPreviousWindowReady = false
         isLoading = false
@@ -658,8 +660,8 @@ final class ReaderViewModel: ObservableObject {
         currentIndex = index
         restoredChapterFailure = false
         pendingSourceContent = nil
-        title = chapters[index].title
-        content = ""
+        rawTitle = chapters[index].title
+        rawContent = ""
         paragraphs = []
         diagnostics = []
         requestedPosition = max(position, 0)
@@ -675,12 +677,12 @@ final class ReaderViewModel: ObservableObject {
         previousChapterError = nil
         continuationChapterError = nil
         previousLoadedIndex = nil
-        previousTitle = ""
-        previousContent = ""
+        rawPreviousTitle = ""
+        rawPreviousContent = ""
         isPreviousWindowReady = false
         continuationLoadedIndex = nil
-        continuationTitle = ""
-        continuationContent = ""
+        rawContinuationTitle = ""
+        rawContinuationContent = ""
         isContinuationWindowReady = false
     }
 

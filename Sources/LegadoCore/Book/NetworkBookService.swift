@@ -234,7 +234,9 @@ public struct NetworkBookService: Sendable {
                     itemContext.variables = info.variables
                     diagnostics += [name, url, volume, vip, pay, info].flatMap(\.diagnostics)
                     guard let title = nonempty(name.joinedString) else { continue }
-                    let isVolume = truthy(volume.joinedString)
+                    // Volume selectors can return the heading text itself.
+                    let marker = (volume.joinedString ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let isVolume = !["", "0", "false", "no", "否"].contains(marker)
                     let rawURL = nonempty(fragment.isHTML ? url.leadingString : url.joinedString)
                         ?? (isVolume ? "#volume-\(chapters.count)" : canonicalURL)
                     var chapter = BookChapter(

@@ -199,7 +199,10 @@ extension ReaderView {
             if showsStyleControls && !showsClickActionSettings { readerSettingsPanel }
         }
         .animation(.easeOut(duration: 0.22), value: showsStyleControls)
+        .onChange(of: styleSection) { _ in endChapterPreview() }
+        .onChange(of: showsMoreStyleControls) { shown in if !shown { endChapterPreview() } }
         .onChange(of: showsStyleControls) { shown in
+            if !shown { endChapterPreview() }
             if !shown { activeSlider = nil; showsMoreStyleControls = false; quickFontAnchor = nil }
         }
         .onChange(of: showsAutoReadControls) { shown in

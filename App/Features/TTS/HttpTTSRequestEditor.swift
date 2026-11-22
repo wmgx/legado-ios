@@ -205,6 +205,7 @@ struct HttpTTSLoginView: View {
                             )
                         }.value
                     }
+                    VoiceProbeHistory.shared.remove([engine.id])
                     dismiss()
                 } catch {
                     errorMessage = error.localizedDescription

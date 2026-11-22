@@ -9,6 +9,7 @@ struct BookSpeechVoice: Equatable {
 }
 
 struct SpeechSettingsView: View {
+    private let playbackFooter = "按页朗读时，跨页的句子会分两页朗读；边加载边朗读只对在线声音有效，可缩短起播等待。"
     var bookName: String? = nil
     var bookVoice: Binding<BookSpeechVoice>? = nil
     var sampleText = "你好，欢迎开始听书。"
@@ -121,7 +122,7 @@ struct SpeechSettingsView: View {
                             Toggle("按页朗读", isOn: $byPage)
                             Toggle("边加载边朗读", isOn: $streamsAudio)
                             Toggle("朗读时保持亮屏", isOn: $keepsScreenOn)
-                        }
+                        } footer: { Text(playbackFooter) }
                         Section {
                             Toggle("与其他音频同时播放", isOn: $mixesAudio)
                             if mixesAudio { Toggle("来电时暂停", isOn: $pausesForCalls) }
@@ -182,7 +183,7 @@ struct SpeechSettingsView: View {
                             Button("重新加载引擎") { Task { await model.load() } }.readerSettingsRow()
                         }
                     }
-                    ReaderSettingsGroup(title: "播放设置") {
+                    ReaderSettingsGroup(title: "播放设置", footer: playbackFooter, footerLineLimit: nil) {
                         Toggle("按页朗读", isOn: $byPage).readerSettingsRow()
                         Toggle("边加载边朗读", isOn: $streamsAudio).readerSettingsRow()
                         Toggle("朗读时保持亮屏", isOn: $keepsScreenOn).readerSettingsRow()
@@ -510,6 +511,7 @@ private struct SpeechVoiceSelectionView: View {
                     return
                 }
                 BookSourceRuntimeStore.shared.put(sourceID: engine.sourceKey, key: "loginInfo", value: String(decoding: data, as: UTF8.self))
+                if previousVoice != voice { VoiceProbeHistory.shared.remove([engine.id]) }
                 if previousEngine == id, previousVoice != voice { onDefaultVoiceChanged() }
             }
             defaultEngine = id
@@ -570,13 +572,18 @@ final class HttpTTSLibraryModel: ObservableObject {
         value.lastUpdateTime = Int64(Date().timeIntervalSince1970 * 1_000)
         var values = engines.filter { $0.id != value.id }
         values.append(value)
-        return await persist(values)
+        guard await persist(values) else { return false }
+        VoiceProbeHistory.shared.remove([value.id])
+        return true
     }
 
     func delete(at offsets: IndexSet) async -> Bool {
         var values = engines
+        let ids = offsets.map { values[$0].id }
         values.remove(atOffsets: offsets)
-        return await persist(values)
+        guard await persist(values) else { return false }
+        VoiceProbeHistory.shared.remove(Set(ids))
+        return true
     }
 
     func previewImport(_ input: String) async throws -> HttpTTSImportResult {
@@ -603,7 +610,12 @@ final class HttpTTSLibraryModel: ObservableObject {
         var byID = Dictionary(uniqueKeysWithValues: engines.map { ($0.id, $0) })
         for value in imported { byID[value.id] = value }
         let values = sorted(Array(byID.values))
-        guard let defaultEngine else { return await persist(values) }
+        let affected = Set(imported.map(\.id))
+        guard let defaultEngine else {
+            guard await persist(values) else { return false }
+            VoiceProbeHistory.shared.remove(affected)
+            return true
+        }
         do {
             var batch = try ConfigurationRestoreBatch()
             defer { batch.close() }
@@ -611,6 +623,7 @@ final class HttpTTSLibraryModel: ObservableObject {
             batch.databaseWrites.append { try $0.replaceHttpTTS(values) }
             try await batch.commit(LegadoDatabase(url: LegadoDatabase.defaultURL()))
             engines = values
+            VoiceProbeHistory.shared.remove(affected)
             NotificationCenter.default.post(name: .legadoConfigurationChanged, object: nil)
             return true
         } catch {
@@ -624,7 +637,7 @@ final class HttpTTSLibraryModel: ObservableObject {
             let defaults = try bundledDefaults()
             var byID = Dictionary(uniqueKeysWithValues: engines.filter { $0.id >= 0 }.map { ($0.id, $0) })
             for value in defaults { byID[value.id] = value }
-            await persist(Array(byID.values))
+            if await persist(Array(byID.values)) { VoiceProbeHistory.shared.remove(Set(defaults.map(\.id))) }
         } catch {
             errorMessage = error.localizedDescription
         }

@@ -286,6 +286,7 @@ extension ReaderView {
             onTapAction: handleTapAction,
             onAddPurification: addPurificationRule,
             onManualNavigation: {
+                titlePreviewOrigin = nil
                 returnPoint = nil
                 if speech.isSpeaking || speech.isPaused {
                     followsSpeechPosition = false

@@ -13,6 +13,37 @@ private struct HttpTTSRequestDraft: Identifiable {
     let seed: HttpTTS?
 }
 
+struct VoiceProbeResult: Codable {
+    enum Status: String, Codable { case available, failed, cancelled }
+    let status: Status
+    var seconds: Double? = nil
+    var reason: String? = nil
+    var date = Date()
+
+    var label: String {
+        switch status {
+        case .available: return String(format: "可用 · %.1f 秒", seconds ?? 0)
+        case .failed: return "失败：" + (reason ?? "未提供音频")
+        case .cancelled: return "已取消"
+        }
+    }
+}
+
+@MainActor final class VoiceProbeHistory: ObservableObject {
+    static let shared = VoiceProbeHistory()
+    private let key = "voiceProbeResults"
+    @Published var results: [Int64: VoiceProbeResult] {
+        didSet { if let data = try? JSONEncoder().encode(results) { UserDefaults.standard.set(data, forKey: key) } }
+    }
+    func remove(_ ids: Set<Int64>) {
+        guard !ids.isDisjoint(with: results.keys) else { return }
+        results = results.filter { !ids.contains($0.key) }
+    }
+    private init() {
+        results = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([Int64: VoiceProbeResult].self, from: $0) } ?? [:]
+    }
+}
+
 struct HttpTTSManagementView: View {
     @Environment(\.dismiss) private var dismiss
     var sampleText = "选好声音和语速后，就可以开始听书了。"
@@ -33,7 +64,13 @@ struct HttpTTSManagementView: View {
     @State private var confirmsDelete = false
     @State private var testTask: Task<Void, Never>?
     @State private var isTesting = false
-    @State private var testResults: [Int64: String] = [:]
+    @ObservedObject private var history = VoiceProbeHistory.shared
+    @State private var completed = 0
+    @State private var total = 0
+    @State private var deletingFailures = false
+    private var failedIDs: Set<Int64> {
+        Set(model.engines.filter { String($0.id) != defaultEngine && history.results[$0.id]?.status == .failed }.map(\.id))
+    }
     @State private var exportDocument = ConfigurationJSONDocument(data: Data("[]".utf8))
     @AppStorage("appTtsEngine") private var defaultEngine = ""
 
@@ -44,11 +81,20 @@ struct HttpTTSManagementView: View {
 
     var body: some View {
         List {
+            if isTesting {
+                HStack {
+                    VStack(alignment: .leading) {
+                        ProgressView(value: Double(completed), total: Double(total)).tint(ReadingTheme.accent)
+                        Text("正在检测 \(completed)/\(total)").font(.system(size: 13).monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    Button("停止") { testTask?.cancel() }.font(.system(size: 15))
+                }
+            }
             Section {
                 if model.loadError != nil {
                     ReadingLoadError(title: "朗读引擎加载失败") { Task { await model.load() } }
                 }
-                ForEach(visibleEngines) { engine in engineRow(engine) }
+                ForEach(visibleEngines) { engine in engineRow(engine).disabled(isTesting) }
                     .onDelete { offsets in confirmDeletion(Set(offsets.map { visibleEngines[$0].id })) }
             } footer: {
                 Text("\(model.engines.count) 个声音配置")
@@ -72,7 +118,7 @@ struct HttpTTSManagementView: View {
                     Menu("选择") {
                         Button("全选当前列表") { selectedIDs.formUnion(visibleEngines.map(\.id)) }
                         Button("取消全选") { selectedIDs = [] }
-                        Button("仅选择失败项") { selectedIDs = Set(testResults.filter { $0.value.hasPrefix("失败") }.keys) }
+                        Button("仅选择失败项") { selectedIDs = failedIDs }
                     }.disabled(isTesting)
                 } else {
                     Menu("添加服务", systemImage: "plus") {
@@ -84,9 +130,17 @@ struct HttpTTSManagementView: View {
                         Button("恢复内置引擎", systemImage: "arrow.counterclockwise") { Task { await model.restoreDefaults() } }
                         Button("手动编辑规则", systemImage: "curlybraces") { editing = HttpTTS() }
                     }
+                    .disabled(isTesting)
                     .accessibilityLabel("添加服务")
                     .accessibilityIdentifier("speech.addService")
                     Menu("更多", systemImage: "ellipsis.circle") {
+                        Button("检测全部声音", systemImage: "waveform.badge.magnifyingglass") { startTests(model.engines) }
+                            .disabled(model.engines.isEmpty || isTesting)
+                        if !failedIDs.isEmpty {
+                            Button("删除检测失败的 \(failedIDs.count) 个", systemImage: "trash", role: .destructive) {
+                                confirmDeletion(failedIDs, failures: true)
+                            }.disabled(isTesting)
+                        }
                         Button("批量管理", systemImage: "checklist") { preview.stop(); isSelecting = true }.disabled(model.engines.isEmpty)
                         Button("导出全部引擎", systemImage: "square.and.arrow.up") { exportEngines(model.engines) }
                         Button("清除朗读缓存", systemImage: "trash") { Task { await HttpTTSAudioCache.shared.clear() } }
@@ -99,8 +153,8 @@ struct HttpTTSManagementView: View {
         .safeAreaInset(edge: .bottom) {
             if isSelecting {
                 HStack {
-                    Button(isTesting ? "停止测试" : "测试") { if isTesting { testTask?.cancel() } else { startTests() } }
-                        .disabled(selectedIDs.isEmpty)
+                    Button("测试") { startTests(model.engines.filter { selectedIDs.contains($0.id) }) }
+                        .disabled(selectedIDs.isEmpty || isTesting)
                     Spacer()
                     Button("导出") { exportEngines(model.engines.filter { selectedIDs.contains($0.id) }) }.disabled(selectedIDs.isEmpty || isTesting)
                     Spacer()
@@ -110,19 +164,20 @@ struct HttpTTSManagementView: View {
                 .background(.ultraThinMaterial)
             }
         }
-        .alert("删除朗读引擎？", isPresented: $confirmsDelete) {
+        .confirmationDialog(deletingFailures ? "删除 \(deletingIDs.count) 个检测失败的声音？" : "删除朗读引擎？", isPresented: $confirmsDelete, titleVisibility: .visible) {
             Button("取消", role: .cancel) {}
-            Button("删除 \(deletingIDs.count) 个引擎", role: .destructive) {
-                let ids = deletingIDs
+            Button("删除", role: .destructive) {
+                let ids = deletingFailures ? deletingIDs.intersection(failedIDs) : deletingIDs
                 Task {
                     if ids.contains(previewID ?? 0) { preview.stop() }
                     if await model.delete(at: IndexSet(model.engines.indices.filter { ids.contains(model.engines[$0].id) })) {
                         selectedIDs.subtract(ids)
+                        report("已删除 \(ids.count) 个声音")
                         if ids.contains(where: { String($0) == defaultEngine }) { defaultEngine = "" }
                     }
                 }
             }
-        } message: { Text("将删除 \(deletingIDs.count) 个引擎配置。若包含默认朗读声音，默认朗读将恢复为系统声音。") }
+        }
         .task { await model.load() }
         .onDisappear { preview.stop(); testTask?.cancel() }
         .fullScreenCover(item: $editing) { engine in
@@ -228,8 +283,8 @@ struct HttpTTSManagementView: View {
                 let endpoint = address.range(of: #"https?://[^/\s"',{}<>]+"#, options: .regularExpression)
                 Text(endpoint.flatMap { URLComponents(string: String(address[$0]))?.host } ?? "#\(engine.id)")
                     .font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                if let result = testResults[engine.id] {
-                    Text(result).font(.caption).foregroundStyle(result.hasPrefix("失败") ? Color.red : Color.secondary)
+                if let result = history.results[engine.id] {
+                    Text(result.label).font(.caption).foregroundStyle(result.status == .failed ? Color.red : Color.secondary)
                         .lineLimit(2).accessibilityIdentifier("speech.testResult.\(engine.id)")
                 }
             }
@@ -240,7 +295,17 @@ struct HttpTTSManagementView: View {
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
     }
 
-    private func confirmDeletion(_ ids: Set<Int64>) { deletingIDs = ids; confirmsDelete = true }
+    private func confirmDeletion(_ ids: Set<Int64>, failures: Bool = false) {
+        guard !isTesting else { return }
+        deletingFailures = failures
+        deletingIDs = ids
+        confirmsDelete = true
+    }
+
+    private func report(_ message: String, warning: Bool = false) {
+        DiagnosticLog.shared.record(warning ? .warning : .info, category: "声音检测", message: message)
+        Toast.show(message, kind: warning ? .warning : .success)
+    }
 
     private func exportEngines(_ engines: [HttpTTS]) {
         do {
@@ -249,21 +314,49 @@ struct HttpTTSManagementView: View {
         } catch { model.errorMessage = error.localizedDescription }
     }
 
-    private func startTests() {
+    private func startTests(_ values: [HttpTTS]) {
+        guard !isTesting, !values.isEmpty else { return }
         preview.stop()
-        let values = model.engines.filter { selectedIDs.contains($0.id) }
         let text = String(sampleText.prefix(100))
+        var remaining = Set(values.map(\.id))
+        completed = 0
+        total = values.count
         isTesting = true
         testTask = Task { @MainActor in
             defer { isTesting = false; testTask = nil }
-            for engine in values {
-                guard !Task.isCancelled else { break }
-                testResults[engine.id] = "正在检测…"
-                do { try await Self.probe(engine, text: text); testResults[engine.id] = "音频可播放" }
-                catch {
-                    if Task.isCancelled { testResults[engine.id] = "已取消"; break }
-                    testResults[engine.id] = "失败：" + error.localizedDescription
+            var failures = 0
+            await withTaskGroup(of: (Int64, VoiceProbeResult).self) { group in
+                var iterator = values.makeIterator()
+                func enqueue(_ engine: HttpTTS) {
+                    group.addTask {
+                        let start = ProcessInfo.processInfo.systemUptime
+                        do {
+                            try await Self.probe(engine, text: text)
+                            return (engine.id, .init(status: .available, seconds: ProcessInfo.processInfo.systemUptime - start))
+                        } catch {
+                            let reason = (error as? URLError)?.code == .timedOut ? "请求超时" : DiagnosticLog.redact(error.localizedDescription)
+                            let brief = reason.count > 20 ? String(reason.prefix(19)) + "…" : reason
+                            return (engine.id, .init(status: .failed, reason: brief))
+                        }
+                    }
                 }
+                for _ in 0..<3 { if let engine = iterator.next() { enqueue(engine) } }
+                while let (id, result) = await group.next() {
+                    guard !Task.isCancelled else { group.cancelAll(); break }
+                    remaining.remove(id)
+                    history.results[id] = result
+                    completed += 1
+                    if result.status == .failed { failures += 1 }
+                    if let engine = iterator.next() { enqueue(engine) }
+                }
+            }
+            if Task.isCancelled {
+                var saved = history.results
+                for id in remaining { saved[id] = .init(status: .cancelled) }
+                history.results = saved
+                report("已停止检测")
+            } else {
+                report(failures == 0 ? "检测完成：全部可用" : "检测完成：可用 \(total - failures) 个，失败 \(failures) 个", warning: failures > 0)
             }
         }
     }
@@ -271,8 +364,9 @@ struct HttpTTSManagementView: View {
     nonisolated private static func probe(_ engine: HttpTTS, text: String) async throws {
         try await withThrowingTaskGroup(of: Bool.self) { group in
             group.addTask {
-                let audio = try await HttpTTSService().audio(engine: engine, text: text, speechRate: 10)
-                _ = try AVAudioPlayer(data: audio.data)
+                let audio = try await HttpTTSService().audio(engine: engine, text: text, speechRate: 10, useCache: false)
+                let player = try AVAudioPlayer(data: audio.data)
+                guard player.duration > 0, player.prepareToPlay() else { throw HttpTTSServiceError.emptyAudio }
                 return true
             }
             group.addTask { try await Task.sleep(nanoseconds: 12_000_000_000); throw URLError(.timedOut) }

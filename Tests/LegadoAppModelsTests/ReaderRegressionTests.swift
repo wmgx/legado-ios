@@ -739,3 +739,38 @@ struct SpeechProgressAndRetryTests {
         } catch { Issue.record("Unexpected error: \(error)") }
     }
 }
+
+extension ReaderRegressionTests {
+    @Test func chineseConversionPreservesEveryOffset() {
+        let presentation = ReaderChapterPresentation()
+        let original = "這裡的頭髮👩🏽‍💻"
+        let converted = presentation.convert(original, mode: 1)
+        #expect(converted == "这里的头发👩🏽‍💻")
+        #expect(converted.map { String($0).utf16.count } == original.map { String($0).utf16.count })
+        #expect(presentation.convert("后来", mode: 2) == "後來")
+    }
+
+    @Test func conversionKeepsOriginalWhenUTF16LengthChanges() {
+        #expect(ReaderChapterPresentation.preservingLength("𠀀", "一") == "𠀀")
+    }
+
+    private func volumeChapters() -> [BookChapter] {
+        ["卷一", "甲", "乙", "卷二", "丙"].enumerated().map { index, title in
+            var chapter = BookChapter(url: String(index), title: title, bookUrl: "book", index: index)
+            chapter.isVolume = index == 0 || index == 3
+            return chapter
+        }
+    }
+
+    @Test func reverseVolumesKeepHeadingsAboveTheirChapters() {
+        let chapters = volumeChapters()
+        let volumes = ChapterVolumes(chapters)
+        #expect(volumes.rows(descending: true, collapsed: [chapters[3].id], ignoresCollapse: false).map(\.title)
+                == ["卷二", "卷一", "乙", "甲"])
+    }
+
+    @Test func searchIncludesChaptersInCollapsedVolumes() {
+        let chapters = volumeChapters()
+        #expect(ChapterVolumes(chapters).rows(descending: false, collapsed: [chapters[0].id], ignoresCollapse: true) == chapters)
+    }
+}

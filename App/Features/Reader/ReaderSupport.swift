@@ -493,6 +493,7 @@ struct ReaderSettingsHeader: View {
 struct ReaderSettingsGroup<Content: View>: View {
     let title: String
     var footer: String? = nil
+    var footerLineLimit: Int? = 1
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -502,7 +503,7 @@ struct ReaderSettingsGroup<Content: View>: View {
                 .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             if let footer {
-                Text(footer).font(.system(size: 12)).foregroundStyle(.tertiary).lineLimit(1)
+                Text(footer).font(.system(size: 12)).foregroundStyle(.tertiary).lineLimit(footerLineLimit)
             }
         }
     }

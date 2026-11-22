@@ -394,6 +394,7 @@ private struct BookshelfGridItem: View {
             }
             .aspectRatio(0.70, contentMode: .fit)
             .frame(maxWidth: 180)
+            .overlay(alignment: .bottomTrailing) { ShelfDownloadStatus(book: book, grid: true).padding(6) }
             .frame(maxWidth: .infinity)
             .overlay(alignment: .topTrailing) {
                 if book.lastCheckCount > 0 {
@@ -763,8 +764,7 @@ private struct BookshelfRow: View {
                 HStack {
                     Text(book.author.isEmpty ? "作者信息缺失" : book.author)
                     Spacer(minLength: 0)
-                    Text(BookReadingPresentation.progressLabel(book))
-                        .fixedSize()
+                    ShelfDownloadStatus(book: book, grid: false).fixedSize()
                 }
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 if !compact, book.totalChapterNum > 0 || !BookReadingPresentation.hasStarted(book),

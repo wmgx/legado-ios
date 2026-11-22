@@ -154,11 +154,12 @@ struct BookChapterStatusRow: View {
     let isRead: Bool
     let isDownloaded: Bool
     var compactDownloadStatus = false
+    var displayTitle: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(chapter.title)
+                Text(displayTitle ?? chapter.title)
                     .font(isCurrent ? .subheadline.weight(.semibold) : .subheadline)
                     .foregroundStyle(Color.primary.opacity(isRead && !isCurrent ? 0.68 : 1)).lineLimit(2)
                 if chapter.isVip {
@@ -166,18 +167,19 @@ struct BookChapterStatusRow: View {
                 }
             }
             HStack {
-                Text(isCurrent ? "正在阅读" : (isRead ? "已读" : "未读"))
+                let status = isCurrent ? "正在阅读" : (isRead ? "已读" : "未读")
+                Text(chapter.statusText(status)).lineLimit(1).truncationMode(.tail)
                 Spacer()
                 if compactDownloadStatus {
                     if isDownloaded {
                         HStack(spacing: 4) {
                             Image(systemName: "checkmark.circle.fill").font(.system(size: 13))
-                            Text("已下载").font(.system(size: 12))
+                            Text("已下载").font(.system(size: 12)).fixedSize()
                         }
                         .foregroundStyle(.secondary)
                     }
                 } else {
-                    Label(isDownloaded ? "已下载" : "可下载", systemImage: isDownloaded ? "checkmark.circle" : "arrow.down.circle")
+                    Label(isDownloaded ? "已下载" : "可下载", systemImage: isDownloaded ? "checkmark.circle" : "arrow.down.circle").fixedSize()
                 }
             }.font(.caption2).foregroundStyle(Color.primary.opacity(0.68))
         }
@@ -185,5 +187,50 @@ struct BookChapterStatusRow: View {
         .padding(.vertical, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(ReadingTheme.separator).frame(height: 0.5) }
         .contentShape(Rectangle())
+    }
+}
+
+struct ShelfDownloadStatus: View {
+    let book: Book
+    let grid: Bool
+    private struct Status: Equatable {
+        let paused: Bool
+        let completed: Int
+        let total: Int
+
+        init?(_ record: BookDownloadRecord?) {
+            guard let record, record.stage != .finished else { return nil }
+            paused = record.stage == .paused
+            completed = record.succeeded.count
+            total = record.total
+        }
+    }
+
+    @State private var status: Status?
+
+    var body: some View {
+        Group {
+            if let status {
+                if grid {
+                    ZStack {
+                        Circle().fill(ReadingTheme.canvas.opacity(0.92))
+                        Circle().stroke(Color.primary.opacity(0.15), lineWidth: 2.5).frame(width: 16, height: 16)
+                        Circle().trim(from: 0, to: CGFloat(status.completed) / CGFloat(max(status.total, 1)))
+                            .stroke(ReadingTheme.accent, lineWidth: 2.5).rotationEffect(.degrees(-90)).frame(width: 16, height: 16)
+                        Image(systemName: status.paused ? "pause.fill" : "arrow.down")
+                            .font(.system(size: status.paused ? 7 : 8, weight: status.paused ? .regular : .bold))
+                            .foregroundStyle(.primary)
+                    }.frame(width: 22, height: 22).transition(.opacity)
+                } else {
+                    Text("\(status.paused ? "已暂停" : "下载") \(status.completed)/\(status.total)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(status.paused ? Color.secondary : ReadingTheme.accent)
+                }
+            } else if !grid {
+                Text(BookReadingPresentation.progressLabel(book))
+            }
+        }.onReceive(BookDownloadModel.shared.$progress.map { Status($0[book.bookUrl]) }
+            .removeDuplicates().throttle(for: .milliseconds(500), scheduler: RunLoop.main, latest: true)) { next in
+                withAnimation(grid && next == nil ? .easeOut(duration: 0.2) : nil) { status = next }
+            }
     }
 }

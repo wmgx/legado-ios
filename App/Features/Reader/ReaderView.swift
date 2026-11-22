@@ -4,8 +4,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct ReaderView: View {
-    var usesEPUBLayout = true
-    var isStylePreview = false
+    var usesEPUBLayout = true, isStylePreview = false
 
     @Environment(\.dismiss) var dismiss
     @Environment(\.scenePhase) var scenePhase
@@ -38,7 +37,12 @@ struct ReaderView: View {
     @State var tocAcceptsRepeatTap = false
     @State var tocPrepared = false
     @State var tocPositioned: TOCPosition?
+    @AppStorage("chineseConversion") var chineseConversion = 0
+    @State var locateLatest = false
+    @State var titlePreviewExpanded = false
+    @State var titlePreviewOrigin: ReturnPoint?
     @State var tocLocateRevision = 0
+    @State var collapsedVolumeIDs = Set<String>()
     @State var showsDrawerBookmarks = false
     @State var tocDrag: CGFloat = 0
     @State var showsBookmarks = false
@@ -91,10 +95,6 @@ struct ReaderView: View {
     @AppStorage("readerSpeechPlayerTrailing") var speechPlayerTrailing = false
     @State var currentPage = 1
     @State var totalPages = 1
-    struct ReturnPoint {
-        let chapter: Int
-        let position: Int
-    }
     @State var returnPoint: ReturnPoint?
     @State var returnPointGeneration = 0
     struct ChapterScrub {

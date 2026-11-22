@@ -73,7 +73,7 @@ extension ReaderView {
                 showsAutoReadControls = true
             }
             Button("编辑本章正文", systemImage: "square.and.pencil") {
-                editedContent = model.content
+                editedContent = model.rawContent
                 contentEditError = nil
                 showsContentEditor = true
             }.disabled(!model.canEditContent || model.content.isEmpty)

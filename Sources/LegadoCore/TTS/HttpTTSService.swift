@@ -185,12 +185,12 @@ public actor HttpTTSService {
         return await cache.data(for: key)
     }
 
-    public func audio(engine: HttpTTS, text: String, speechRate: Int, singleAttempt: Bool = false) async throws -> HttpTTSAudio {
+    public func audio(engine: HttpTTS, text: String, speechRate: Int, singleAttempt: Bool = false, useCache: Bool = true) async throws -> HttpTTSAudio {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw HttpTTSServiceError.emptyText }
         let source = engine.bookSourceAdapter
         let cacheKey = try Self.cacheKey(engine: engine, text: text, speechRate: speechRate)
-        if let data = await cachedData(for: cacheKey, singleAttempt: singleAttempt) {
+        if useCache, let data = await cachedData(for: cacheKey, singleAttempt: singleAttempt) {
             return .init(data: data, contentType: engine.contentType, finalURL: cacheURL(engine: engine))
         }
         let context = URLTemplateContext(
@@ -231,7 +231,7 @@ public actor HttpTTSService {
                     $0.key.caseInsensitiveCompare("Content-Type") == .orderedSame
                 }?.value.components(separatedBy: ";").first?.trimmingCharacters(in: .whitespacesAndNewlines)
                 try validateContentType(engine: engine, response: response, contentType: contentType)
-                await cache.store(response.data, for: cacheKey)
+                if useCache { await cache.store(response.data, for: cacheKey) }
                 return .init(data: response.data, contentType: contentType, finalURL: response.finalURL)
             } catch is CancellationError {
                 throw CancellationError()
@@ -247,7 +247,7 @@ public actor HttpTTSService {
                     )
                     let contentType = Self.contentType(from: recovered.headers)
                     try validateContentType(engine: engine, response: recovered, contentType: contentType)
-                    await cache.store(recovered.data, for: cacheKey)
+                    if useCache { await cache.store(recovered.data, for: cacheKey) }
                     return .init(data: recovered.data, contentType: contentType, finalURL: recovered.finalURL)
                 }
                 lastError = HTTPClientError.statusResponse(response)

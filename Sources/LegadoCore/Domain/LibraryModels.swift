@@ -240,6 +240,11 @@ public struct BookChapter: Codable, Hashable, Identifiable, Sendable {
 
     public var id: String { "\(bookUrl)\u{0}\(url)" }
 
+    public func statusText(_ status: String) -> String {
+        guard let tag = tag?.trimmingCharacters(in: .whitespacesAndNewlines), !tag.isEmpty else { return status }
+        return status + " · " + tag
+    }
+
     public init(url: String, title: String, bookUrl: String, index: Int) {
         self.url = url
         self.title = title

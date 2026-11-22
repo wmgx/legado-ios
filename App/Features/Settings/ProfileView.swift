@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
-    @ObservedObject private var downloads = BookDownloadModel.shared
+    @State private var activeDownloads = 0
     @AppStorage("autoSwitchSourceOnFailure") private var autoSwitchSourceOnFailure = true
     @AppStorage("themeMode") private var themeMode = "0"
     @ScaledMetric(relativeTo: .body) private var rowHeight = 52
@@ -65,9 +65,10 @@ struct SettingsView: View {
             settingLink("同步", icon: "icloud") { SyncSettingsView() }
             settingLink("备份与恢复", icon: "arrow.up.arrow.down.circle") { BackupSettingsView() }
             settingLink("下载管理", icon: "arrow.down.circle",
-                        value: downloads.activeCount > 0 ? "\(downloads.activeCount) 本下载中" : nil) {
+                        value: activeDownloads > 0 ? "\(activeDownloads) 本下载中" : nil) {
                 BookDownloadManagementView()
-            }
+            }.onReceive(BookDownloadModel.shared.$progress.map { $0.values.filter { $0.stage.continuesAutomatically }.count }
+                .removeDuplicates().throttle(for: .milliseconds(500), scheduler: RunLoop.main, latest: true)) { activeDownloads = $0 }
             settingLink("文件管理", icon: "folder") { FileManagementView() }
             settingLink("存储空间", icon: "internaldrive") { CacheManagementView() }
             settingLink("帮助与诊断", icon: "stethoscope") { DiagnosticsSettingsView() }

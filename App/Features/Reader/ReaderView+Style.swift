@@ -68,6 +68,11 @@ extension ReaderView {
         .accessibilityIdentifier("reader.autoControls")
     }
 
+    struct ReturnPoint {
+        let chapter: Int
+        let position: Int
+    }
+
     var readerStylePanel: some View {
         GeometryReader { geometry in
             ZStack(alignment: .bottom) {
@@ -206,6 +211,12 @@ extension ReaderView {
                 valueSlider("字间距", value: $letterSpacing, range: -0.5...0.5, step: 0.01, format: { "\(Int(($0 * 100).rounded()))%" })
                 valueSlider("段距", value: $paragraphSpacing, range: 0...50, format: { "\(Int($0)) pt" })
                 ReaderSettingsChoice(title: "字重", selection: $fontWeight, options: [(0, "正常"), (1, "粗体"), (2, "细体")])
+                ReaderSettingsChoice(title: "简繁转换", selection: Binding(get: { chineseConversion }, set: { value in
+                    quickFontAnchor = readerPosition
+                    chineseConversion = value
+                    model.conversion = value
+                    movePreview(to: readerPosition)
+                }), options: [(0, "不转换"), (1, "繁转简"), (2, "简转繁")])
                 ReaderSettingsChoice(title: "段首缩进", selection: Binding(
                     get: { editsParagraphIndent || !["", "　　"].contains(paragraphIndent) ? 2 : paragraphIndent.isEmpty ? 0 : 1 },
                     set: { value in
@@ -242,13 +253,47 @@ extension ReaderView {
             }
         }
         ReaderSettingsGroup(title: "章节标题") {
-            ReaderSettingsDisclosure(title: "章节标题") {
+            ReaderSettingsDisclosure(title: "章节标题", isExpanded: Binding(get: { titlePreviewExpanded }, set: { expanded in
+                titlePreviewExpanded = expanded
+                if expanded { previewChapterStart() } else { endChapterPreview() }
+            })) {
                 ReaderSettingsChoice(title: "标题模式", selection: $titleMode, options: [(0, "左对齐"), (1, "居中"), (2, "隐藏")])
                 valueSlider("标题字号增量", value: $titleSize, range: -10...30, format: { String(format: "%+.0f", $0) })
                 valueSlider("标题上间距", value: $titleTopSpacing, range: 0...100, format: { "\(Int($0))" })
                 valueSlider("标题下间距", value: $titleBottomSpacing, range: 0...100, format: { "\(Int($0))" })
             }
+            .onChange(of: [Double(titleMode), titleSize, titleTopSpacing, titleBottomSpacing]) { _ in
+                if titlePreviewExpanded { previewChapterStart() }
+            }
         }
+    }
+
+    func movePreview(to position: Int) {
+        readerJumpPosition = nil
+        readerPosition = position
+        let generation = model.chapterLoadGeneration
+        DispatchQueue.main.async {
+            guard generation == model.chapterLoadGeneration else { return }
+            readerJumpPosition = position
+        }
+    }
+
+    private func previewChapterStart() {
+        guard pageAnimation == 3 ? readerPosition > 0 : currentPage > 1 else { return }
+        if titlePreviewOrigin == nil {
+            titlePreviewOrigin = ReturnPoint(chapter: model.currentIndex, position: readerPosition)
+        }
+        quickFontAnchor = 0
+        movePreview(to: 0)
+    }
+
+    func endChapterPreview() {
+        titlePreviewExpanded = false
+        defer { titlePreviewOrigin = nil }
+        guard let origin = titlePreviewOrigin, origin.chapter == model.currentIndex,
+              pageAnimation == 3 ? readerPosition == 0 : currentPage == 1 else { return }
+        quickFontAnchor = origin.position
+        movePreview(to: origin.position)
     }
 
     @ViewBuilder var marginStyleSections: some View {
@@ -521,7 +566,7 @@ extension ReaderView {
         case 8:
             guard model.canEditContent else { return }
             showsReaderMenu = false
-            editedContent = model.content
+            editedContent = model.rawContent
             contentEditError = nil
             showsContentEditor = true
         case 9:
