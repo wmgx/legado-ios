@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-private final class ReaderHighlightLayoutManager: NSLayoutManager {
+final class ReaderHighlightLayoutManager: NSLayoutManager {
     private(set) var speechRange: NSRange?
     private var speechColor: UIColor = .clear
 

@@ -112,8 +112,9 @@ extension ReaderView {
                     .accessibilityIdentifier("reader.changeSource")
                     .accessibilityValue(book.originName)
                 }
-                readerChromeAction("headphones", "朗读", isActive: speech.isSpeaking, isLoading: loadingReaderSpeech) {
+                readerChromeAction("headphones", "朗读", isActive: speech.isSpeaking, isLoading: loadingReaderSpeech || speech.isBuffering) {
                     guard !loadingReaderSpeech else { return }
+                    if selectedHTTPEngine != nil { handleTapAction(13); return }
                     loadingReaderSpeech = true
                     let generation = speechStartGeneration
                     Task {

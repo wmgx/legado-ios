@@ -155,9 +155,9 @@ final class RSSLibraryRegressionTests: XCTestCase {
         try Data("existing file".utf8).write(to: blocked)
         defer { try? FileManager.default.removeItem(at: blocked) }
         let model = RSSLibraryModel.live(databaseURL: blocked.appendingPathComponent("rss.sqlite3"))
-        XCTAssertNotNil(model.errorMessage)
+        XCTAssertTrue(model.loadFailed)
         await model.load()
-        XCTAssertNotNil(model.errorMessage)
+        XCTAssertTrue(model.loadFailed)
         let saved = await model.save(source(), replacing: nil)
         XCTAssertFalse(saved)
         await model.importText(#"{"sourceUrl":"https://feed.test","sourceName":"未保存的订阅"}"#)

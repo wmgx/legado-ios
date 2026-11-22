@@ -8,7 +8,7 @@ struct ReaderSpeechSegment: Sendable {
 
     /// 在线朗读首段更短：服务通常整段合成后才返回，首段越短越快出声；后续段落保持长段，减少请求与段间停顿，由预取覆盖等待。
     static let httpMaximumLength = 1000
-    static let httpFirstMaximumLength = 150
+    static let httpFirstMaximumLength = 64
 
     static func split(_ text: String, maximumUTF16Length: Int = 1000, byParagraph: Bool = true,
                       firstMaximumUTF16Length: Int? = nil) -> [Self] {
@@ -100,6 +100,8 @@ final class IncrementalAudioResourceLoader: NSObject, AVAssetResourceLoaderDeleg
             processPendingRequests()
         }
     }
+
+    var transferError: Error? { queue.sync { failure } }
 
     func install(on asset: AVURLAsset) {
         asset.resourceLoader.setDelegate(self, queue: queue)

@@ -2,6 +2,7 @@ import LocalAuthentication
 import SwiftUI
 
 struct PrivateBookshelfView: View {
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: BookLibraryModel
 
     var body: some View {
@@ -38,7 +39,7 @@ struct PrivateBookshelfView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         access.lock()
-                        NotificationCenter.default.post(name: PrivateBookAccess.exitShelf, object: nil)
+                        dismiss()
                     } label: {
                         Image(systemName: "lock.fill")
                             .font(.system(size: 17)).foregroundStyle(.primary)
@@ -55,7 +56,7 @@ struct PrivateBookshelfView: View {
 
 @MainActor
 final class PrivateBookAccess: ObservableObject {
-    static let exitShelf = Notification.Name("PrivateBookAccess.exitShelf")
+    static weak var shelfSession: PrivateBookAccess?
     static let exitReader = Notification.Name("PrivateBookAccess.exitReader")
     @Published private(set) var isUnlocked = false
     @Published private(set) var hasUnlocked = false
@@ -174,6 +175,7 @@ extension EnvironmentValues {
 }
 
 private struct PrivateBookGate<Content: View>: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var access = PrivateBookAccess()
@@ -191,11 +193,15 @@ private struct PrivateBookGate<Content: View>: View {
             }
         }
         .environment(\.privateBookAccess, access)
-        .onAppear { isPresented = true; authenticate() }
+        .onAppear {
+            if isShelf { PrivateBookAccess.shelfSession = access }
+            isPresented = true
+            authenticate()
+        }
         .onDisappear {
             isPresented = false
             // A pushed reader inherits this gate and keeps the session alive.
-            if !isShelf { access.lock() }
+            if !isShelf || !access.hasUnlocked { access.lock() }
         }
         .onChange(of: phase) { phase in
             if phase == .active { authenticate() }
@@ -222,8 +228,8 @@ private struct PrivateBookGate<Content: View>: View {
     private func authenticate() {
         guard UIApplication.shared.applicationState == .active, isPresented || (isShelf && access.hasUnlocked) else { return }
         access.unlock {
-            let destination = !isShelf || access.isReading ? PrivateBookAccess.exitReader : PrivateBookAccess.exitShelf
-            NotificationCenter.default.post(name: destination, object: nil)
+            if isShelf && !access.isReading { dismiss() }
+            else { NotificationCenter.default.post(name: PrivateBookAccess.exitReader, object: nil) }
         }
     }
 }

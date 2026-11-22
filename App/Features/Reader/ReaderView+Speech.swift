@@ -63,7 +63,6 @@ extension ReaderView {
 
     func toggleSpeech() {
         isAutoReading = false
-        configureSpeech()
         if speech.isSpeaking || speech.isPaused {
             stopSpeechIfNeeded()
             return
@@ -496,9 +495,8 @@ extension ReaderView {
                 engine: engine,
                 text: text,
                 continuesAcrossChapters: true,
-                characterOffset: start, startsPaused: startsPaused
+                characterOffset: start, startsPaused: startsPaused, nextChapter: { prefetchNextChapterSpeech(engine: engine) }
             )
-            if speechChapterIndex == model.currentIndex { prefetchNextChapterSpeech(engine: engine) }
         } else {
             speech.speak(text, continuesAcrossChapters: true, characterOffset: start, startsPaused: startsPaused)
         }
@@ -522,7 +520,8 @@ extension ReaderView {
                 engine: engine,
                 text: pageText,
                 continuesAcrossChapters: true,
-                characterOffset: start, startsPaused: startsPaused
+                characterOffset: start, startsPaused: startsPaused, followingPages: upcomingSpeechPages(after: index),
+                nextChapter: { prefetchNextChapterSpeech(engine: engine) }
             )
         } else {
             speech.speak(pageText, continuesAcrossChapters: true, characterOffset: start, startsPaused: startsPaused)
@@ -554,13 +553,14 @@ extension ReaderView {
     }
 
     func prefetchNextChapterSpeech(engine: HttpTTS) {
+        let index = speechChapterIndex ?? model.currentIndex
         let generation = speechStartGeneration
         let chapter = model.chapterLoadGeneration
         Task {
             guard let content = await model.nextSpeechContent(
-                rules: model.usesReplaceRules ? replaceRules.rules : []
+                after: index, rules: model.usesReplaceRules ? replaceRules.rules : []
             ), selectedHTTPEngine?.id == engine.id, generation == speechStartGeneration,
-               chapter == model.chapterLoadGeneration, speech.isSpeaking || speech.isPaused else { return }
+               chapter == model.chapterLoadGeneration, index == speechChapterIndex, speech.isSpeaking || speech.isPaused else { return }
             speech.prefetchHTTP(engine: engine, text: content)
         }
     }
@@ -656,6 +656,8 @@ extension ReaderView {
     }
 
     func configureSpeech() {
+        speech.progress.chapter = speechChapterText
+        speech.onlineVoice = selectedHTTPEngine.map { bookOnlineVoice ?? savedSpeechVoice($0) } ?? ""
         speech.configure(
             followsSystemRate: ttsFollowSystem,
             speechRate: ttsSpeechRate,
@@ -664,7 +666,6 @@ extension ReaderView {
             voiceIdentifier: model.book.readConfig?.ttsEngine == "" ? model.book.readConfig?.ttsVoice ?? systemTTSVoice : systemTTSVoice,
             ignoresAudioFocus: ignoreAudioFocus,
             pausesForPhoneCalls: pauseReadAloudWhilePhoneCalls,
-            mediaButtonPerNext: mediaButtonPerNext,
             bookName: model.book.name,
             chapterTitle: speechChapterIndex.flatMap { model.chapters.indices.contains($0) ? model.chapters[$0].title : nil } ?? model.title,
             author: model.book.author,
@@ -682,11 +683,13 @@ extension ReaderView {
         return defaults.integer(forKey: "pageAnim")
     }
 
+    var bookOnlineVoice: String? { model.book.readConfig?.ttsEngine == nil ? nil : model.book.readConfig?.ttsVoice }
+
     var selectedHTTPEngine: HttpTTS? {
         let value = model.book.readConfig?.ttsEngine ?? appTTSEngine
         guard let id = Int64(value) else { return nil }
         return httpTTSEngines.first { $0.id == id }?
-            .usingVoice(model.book.readConfig?.ttsEngine == nil ? nil : model.book.readConfig?.ttsVoice)
+            .usingVoice(bookOnlineVoice)
     }
 
     var speechSettings: some View {

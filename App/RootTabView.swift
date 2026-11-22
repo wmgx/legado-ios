@@ -77,10 +77,6 @@ struct RootTabView: View {
             myReset = UUID()
             selection = .bookshelf
         }
-        .onReceive(NotificationCenter.default.publisher(for: PrivateBookAccess.exitShelf)) { _ in
-            myReset = UUID()
-            selection = .my
-        }
         .readingTabBarBackground()
         .preferredColorScheme(themeMode == "2" ? .dark : (themeMode == "1" || themeMode == "3" ? .light : nil))
         .transaction { transaction in

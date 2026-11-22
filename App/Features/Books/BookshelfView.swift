@@ -90,6 +90,7 @@ struct BookshelfView: View {
             }
         }
         .background(ReadingTheme.canvas)
+        .navigationTitle("书架")
         .navigationBarHidden(true)
         .readingNavigationDestination(isPresented: $showsStartupReader) {
             if let startupBook {
@@ -99,6 +100,8 @@ struct BookshelfView: View {
         .onAppear(perform: openStartupBookIfNeeded)
         .onChange(of: startupBook?.bookUrl) { _ in openStartupBookIfNeeded() }
         .onAppear {
+            PrivateBookAccess.shelfSession?.lock()
+            PrivateBookAccess.shelfSession = nil
             if bookshelfLayout.hasPrefix("grid") { lastGridLayout = bookshelfLayout }
         }
         .onChange(of: bookshelfLayout) { value in
@@ -203,6 +206,12 @@ struct BookshelfView: View {
                     FileManagementView()
                 } label: {
                     Label("文件管理", systemImage: "folder")
+                }
+                Divider()
+                NavigationLink {
+                    PrivateBookshelfView()
+                } label: {
+                    Label("私密书架", systemImage: "lock")
                 }
             } label: {
                 ReadingToolbarIcon(systemName: "ellipsis")

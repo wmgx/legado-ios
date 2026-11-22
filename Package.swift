@@ -53,7 +53,7 @@ let package = Package(
                 "Rules/RuleSubscriptionModel.swift",
                 "Sources/SourceLibraryModel.swift", "Sources/SourceCheck.swift", "Rules/ReplaceRuleLibraryModel.swift", "Search/SearchViewModel.swift",
                 "Books/BookLibraryModel.swift", "Books/BookDetailViewModel.swift", "Books/BookDownloadModel.swift", "Books/BookDownloadQueue.swift",
-                "Books/BookshelfReadViewModel.swift", "Reader/ReaderViewModel.swift", "Reader/ReaderSpeechTimer.swift", "Reader/ReaderTextRules.swift"
+                "Books/BookshelfReadViewModel.swift", "Reader/ReaderViewModel.swift", "Reader/ReaderSpeechTimer.swift", "Reader/ReaderSpeechProgress.swift", "Reader/ReaderSpeechBuffer.swift", "Reader/ReaderTextRules.swift"
             ]
         ),
         .testTarget(

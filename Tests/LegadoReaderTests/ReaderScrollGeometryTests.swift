@@ -729,6 +729,7 @@ final class ReaderScrollGeometryTests: XCTestCase {
         coordinator.perform(NSSelectorFromString("swiped:"), with: swipe)
         XCTAssertEqual(continuedAt, consumed)
 
+        coordinator.parent.previousSpreadChapter = 0
         view.spreadStartCharacter = bodyStart + consumed
         view.attributedText = next
         view.continuationText = nil
@@ -921,7 +922,8 @@ final class ReaderScrollGeometryTests: XCTestCase {
         engine.contentType = "audio/wav"
         speech.configure(followsSystemRate: true, speechRate: 5, readByPage: false, streamsHTTPAudio: false)
         // 首段受快速起播上限约束，仍应把多个短段落合并成一次请求。
-        let first = "第一段。\n第二段。\n" + String(repeating: "文", count: 138) + "。"
+        let prefix = "第一段。\n第二段。\n"
+        let first = prefix + String(repeating: "文", count: ReaderSpeechSegment.httpFirstMaximumLength - prefix.utf16.count - 2) + "。"
         speech.speakHTTP(engine: engine, text: first + "下一段。", continuesAcrossChapters: true)
         speech.prefetchHTTP(engine: engine, text: "下一章。")
         let deadline = Date().addingTimeInterval(4)
@@ -994,7 +996,7 @@ final class ReaderScrollGeometryTests: XCTestCase {
         var played: Int?
         view.updateSpeechPresentation(bodyRange: NSRange(location: 0, length: 9), highlight: NSRange(location: 0, length: 4),
                                       buttonPrefix: "reader.paragraph.0", onPlay: { played = $0 })
-        XCTAssertNotNil(view.textStorage.attribute(.backgroundColor, at: 0, effectiveRange: nil))
+        XCTAssertEqual((view.layoutManager as? ReaderHighlightLayoutManager)?.speechRange, NSRange(location: 0, length: 4))
         XCTAssertNil(view.textStorage.attribute(.backgroundColor, at: 5, effectiveRange: nil))
         XCTAssertEqual(view.layoutManager.usedRect(for: view.textContainer), originalLayout)
         let second = try? XCTUnwrap(view.subviews.compactMap { $0 as? UIButton }.first { $0.tag == 5 })

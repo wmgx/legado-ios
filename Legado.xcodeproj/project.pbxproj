@@ -53,6 +53,8 @@
 		A10000000000000000000024 /* ReaderSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002B /* ReaderSupport.swift */; };
 		A10000000000000000000025 /* ReaderViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002C /* ReaderViewModel.swift */; };
 		D16000000000000000000007 /* ReaderSpeechTimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D16000000000000000000008 /* ReaderSpeechTimer.swift */; };
+		0E0600000000000000000007 /* ReaderSpeechProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E0600000000000000000008 /* ReaderSpeechProgress.swift */; };
+		0E1600000000000000000007 /* ReaderSpeechBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E1600000000000000000008 /* ReaderSpeechBuffer.swift */; };
 		A10000000000000000000026 /* ReadingStatisticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002D /* ReadingStatisticsView.swift */; };
 		CC1500000000000000000001 /* Compatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1500000000000000000002 /* Compatibility.swift */; };
 		A10000000000000000000009 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* DesignSystem.swift */; };
@@ -223,6 +225,8 @@
 		A2000000000000000000002B /* ReaderSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSupport.swift; sourceTree = "<group>"; };
 		A2000000000000000000002C /* ReaderViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderViewModel.swift; sourceTree = "<group>"; };
 		D16000000000000000000008 /* ReaderSpeechTimer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSpeechTimer.swift; sourceTree = "<group>"; };
+		0E0600000000000000000008 /* ReaderSpeechProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSpeechProgress.swift; sourceTree = "<group>"; };
+		0E1600000000000000000008 /* ReaderSpeechBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSpeechBuffer.swift; sourceTree = "<group>"; };
 		A2000000000000000000002D /* ReadingStatisticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingStatisticsView.swift; sourceTree = "<group>"; };
 		CC1500000000000000000002 /* Compatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Compatibility.swift; sourceTree = "<group>"; };
 		A2000000000000000000000A /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
@@ -473,6 +477,8 @@
                 ED2000000000000000000001 /* EPUBReaderView.swift */,
 				A2000000000000000000002C /* ReaderViewModel.swift */,
 				D16000000000000000000008 /* ReaderSpeechTimer.swift */,
+				0E0600000000000000000008 /* ReaderSpeechProgress.swift */,
+				0E1600000000000000000008 /* ReaderSpeechBuffer.swift */,
 				A2000000000000000000002A /* ReaderTextView.swift */,
 				C2A000000000000000000101 /* ReaderPagination.swift */,
 				C2A000000000000000000109 /* ReaderInteractions.swift */,
@@ -903,6 +909,8 @@
 				A10000000000000000000024 /* ReaderSupport.swift in Sources */,
 				A10000000000000000000025 /* ReaderViewModel.swift in Sources */,
 				D16000000000000000000007 /* ReaderSpeechTimer.swift in Sources */,
+				0E0600000000000000000007 /* ReaderSpeechProgress.swift in Sources */,
+				0E1600000000000000000007 /* ReaderSpeechBuffer.swift in Sources */,
 				A10000000000000000000026 /* ReadingStatisticsView.swift in Sources */,
 				CC1500000000000000000001 /* Compatibility.swift in Sources */,
 				A10000000000000000000009 /* DesignSystem.swift in Sources */,

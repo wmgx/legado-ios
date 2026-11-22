@@ -700,3 +700,42 @@ private actor DownloadRetryLoader: ChapterContentLoading {
         return .init(content: "完整正文")
     }
 }
+
+@MainActor
+struct SpeechProgressAndRetryTests {
+    @Test func chapterTimeAndSentencePosition() {
+        var progress = ReaderSpeechProgress()
+        progress.chapter = "第一句。第二句！第三句"
+        progress.segmentStart = 4
+        #expect(progress.duration == 11 / 4.5)
+        #expect(progress.elapsed(segmentSeconds: 0.5) == 4 / 4.5 + 0.5)
+        #expect(progress.sentenceStart(seconds: 6 / 4.5) == 4)
+    }
+
+    @Test func chapterEndClampsToLastSentence() {
+        var progress = ReaderSpeechProgress()
+        progress.chapter = "第一句。\n 最后一句！”\n"
+        #expect(progress.elapsed(segmentSeconds: 100) == progress.duration)
+        #expect(progress.sentenceStart(seconds: 100) == 6)
+    }
+
+    @Test func retriesTransientFailuresBeforeSuccess() async throws {
+        var waits: [UInt64] = []
+        let result = try await ReaderSpeechBuffer.retry(sleep: { waits.append($0) }) {
+            guard waits.count == 2 else { throw URLError(.timedOut) }
+            return true
+        }
+        #expect(result && waits == [1, 2])
+    }
+
+    @Test func pausesAfterThreeRetries() async {
+        var waits: [UInt64] = []
+        do {
+            try await ReaderSpeechBuffer.retry(sleep: { waits.append($0) }) { throw HTTPClientError.statusCode(503) }
+            Issue.record("Expected exhausted retries")
+        } catch let failure as ReaderSpeechBuffer.Exhausted {
+            #expect(failure.code == 503)
+            #expect(waits == [1, 2, 4])
+        } catch { Issue.record("Unexpected error: \(error)") }
+    }
+}

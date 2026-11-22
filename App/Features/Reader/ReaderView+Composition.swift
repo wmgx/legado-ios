@@ -56,6 +56,7 @@ extension ReaderView {
             }
             activity.beginReading(book)
             model.resumePreloading()
+            speech.onSeek = { seekSpeech(to: $0, paused: $1) }
             speech.onNextChapter = { moveSpeechToChapter(direction: 1) }
             speech.onPreviousChapter = { moveSpeechToChapter(direction: -1) }
             speech.onRemoteStop = { resetSpeechSessionUI() }
@@ -96,6 +97,7 @@ extension ReaderView {
             if !followsSystemBrightness {
                 UIScreen.main.brightness = CGFloat(brightnessBeforeReading)
             }
+            speech.onSeek = nil
             speech.onNextChapter = nil
             speech.onPreviousChapter = nil
             speech.onRemoteStop = nil
@@ -357,7 +359,6 @@ extension ReaderView {
         .onChange(of: speech.isPaused) { _ in updateSpeechTimer() }
         .onChange(of: chapterScrub != nil) { _ in updateSpeechTimer() }
         .onChange(of: effectiveSpeechRate) { speech.updateRate($0) }
-        .onChange(of: mediaButtonPerNext) { speech.updateChapterCommands($0) }
         .onChange(of: systemTTSVoice) { _ in
             if selectedHTTPEngine == nil, model.book.readConfig?.ttsVoice == nil { restartSpeechAfterReaderLayoutChange() }
         }
@@ -370,6 +371,7 @@ extension ReaderView {
     fileprivate func readerScreenEvents<Content: View>(_ content: Content) -> some View {
         content
         .onReceive(NotificationCenter.default.publisher(for: .legadoConfigurationChanged).receive(on: RunLoop.main)) { _ in
+            Task { await loadHTTPEngines() }
             backgroundImage = ReaderBackgroundStore.load().flatMap(ReaderPhotoBackground.init)
         }
         .onChange(of: readAloudByPage) { _ in

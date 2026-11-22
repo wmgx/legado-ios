@@ -177,12 +177,20 @@ public actor HttpTTSService {
         return voices.filter { !$0.name.isEmpty && seen.insert($0.id).inserted }
     }
 
-    public func audio(engine: HttpTTS, text: String, speechRate: Int) async throws -> HttpTTSAudio {
+    private func cachedData(for key: String, singleAttempt: Bool) async -> Data? {
+        #if DEBUG
+        // Fault runs exercise the configured service even when the book has already been played.
+        if singleAttempt, ProcessInfo.processInfo.arguments.contains("-SpeechFault") { return nil }
+        #endif
+        return await cache.data(for: key)
+    }
+
+    public func audio(engine: HttpTTS, text: String, speechRate: Int, singleAttempt: Bool = false) async throws -> HttpTTSAudio {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw HttpTTSServiceError.emptyText }
         let source = engine.bookSourceAdapter
         let cacheKey = try Self.cacheKey(engine: engine, text: text, speechRate: speechRate)
-        if let data = await cache.data(for: cacheKey) {
+        if let data = await cachedData(for: cacheKey, singleAttempt: singleAttempt) {
             return .init(data: data, contentType: engine.contentType, finalURL: cacheURL(engine: engine))
         }
         let context = URLTemplateContext(
@@ -193,32 +201,30 @@ public actor HttpTTSService {
             ],
             source: source
         )
+        func prepare() throws -> PreparedRequest {
+            var request = try urlBuilder.prepare(engine.url, context: context,
+                                                 defaultHeaders: try BookSourceHeaderResolver().resolve(source))
+            if singleAttempt { request.retry = 0 }
+            return request
+        }
         var lastError: Error = HttpTTSServiceError.emptyText
-        for attempt in 0..<3 {
+        for attempt in 0..<(singleAttempt ? 1 : 3) {
             try Task.checkCancellation()
             do {
-                let prepared = try urlBuilder.prepare(
-                    engine.url,
-                    context: context,
-                    defaultHeaders: try BookSourceHeaderResolver().resolve(source)
-                )
+                let prepared = try prepare()
                 var response = try await networkPolicy.execute(
                     prepared,
                     source: source,
                     transport: transport,
-                    timeout: 300
+                    timeout: singleAttempt ? 15 : 300
                 )
                 if try evaluateLoginCheckIfNeeded(engine: engine, source: source, response: response) {
-                    let rebuilt = try urlBuilder.prepare(
-                        engine.url,
-                        context: context,
-                        defaultHeaders: try BookSourceHeaderResolver().resolve(source)
-                    )
+                    let rebuilt = try prepare()
                     response = try await networkPolicy.execute(
                         rebuilt,
                         source: source,
                         transport: transport,
-                        timeout: 300
+                        timeout: singleAttempt ? 15 : 300
                     )
                 }
                 let contentType = response.headers.first {
@@ -230,17 +236,14 @@ public actor HttpTTSService {
             } catch is CancellationError {
                 throw CancellationError()
             } catch HTTPClientError.statusResponse(let response) {
+                if singleAttempt { throw HTTPClientError.statusResponse(response) }
                 if try evaluateLoginCheckIfNeeded(engine: engine, source: source, response: response) {
-                    let rebuilt = try urlBuilder.prepare(
-                        engine.url,
-                        context: context,
-                        defaultHeaders: try BookSourceHeaderResolver().resolve(source)
-                    )
+                    let rebuilt = try prepare()
                     let recovered = try await networkPolicy.execute(
                         rebuilt,
                         source: source,
                         transport: transport,
-                        timeout: 300
+                        timeout: singleAttempt ? 15 : 300
                     )
                     let contentType = Self.contentType(from: recovered.headers)
                     try validateContentType(engine: engine, response: recovered, contentType: contentType)
@@ -248,12 +251,12 @@ public actor HttpTTSService {
                     return .init(data: recovered.data, contentType: contentType, finalURL: recovered.finalURL)
                 }
                 lastError = HTTPClientError.statusResponse(response)
-                if attempt == 2 || !Self.isRetryable(lastError) { throw lastError }
+                if singleAttempt || attempt == 2 || !Self.isRetryable(lastError) { throw lastError }
             } catch let error as RuleEngineError {
                 throw error
             } catch {
                 lastError = error
-                if attempt == 2 || !Self.isRetryable(error) { throw error }
+                if singleAttempt || attempt == 2 || !Self.isRetryable(error) { throw error }
             }
             try await Task.sleep(nanoseconds: UInt64(500_000_000 * (attempt + 1)))
         }
@@ -268,11 +271,12 @@ public actor HttpTTSService {
         return [URLError.timedOut, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet].contains(code)
     }
 
-    public func audioStream(engine: HttpTTS, text: String, speechRate: Int) async throws -> HttpTTSAudioStream {
+    public func audioStream(engine: HttpTTS, text: String, speechRate: Int, singleAttempt: Bool = false) async throws -> HttpTTSAudioStream {
+        let deadline = ProcessInfo.processInfo.systemUptime + 15
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw HttpTTSServiceError.emptyText }
         let cacheKey = try Self.cacheKey(engine: engine, text: text, speechRate: speechRate)
-        if let data = await cache.data(for: cacheKey) {
+        if let data = await cachedData(for: cacheKey, singleAttempt: singleAttempt) {
             return Self.bufferedStream(
                 data: data,
                 contentType: engine.contentType,
@@ -282,7 +286,7 @@ public actor HttpTTSService {
         let requiresBufferedValidation = engine.loginCheckJs?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         guard !requiresBufferedValidation,
               let streamingTransport = transport as? any StreamingHTTPTransport else {
-            let value = try await audio(engine: engine, text: text, speechRate: speechRate)
+            let value = try await audio(engine: engine, text: text, speechRate: speechRate, singleAttempt: singleAttempt)
             return Self.bufferedStream(data: value.data, contentType: value.contentType, finalURL: value.finalURL)
         }
         let source = engine.bookSourceAdapter
@@ -297,7 +301,7 @@ public actor HttpTTSService {
             defaultHeaders: try BookSourceHeaderResolver().resolve(source)
         )
         if prepared.bodyJavaScript != nil || prepared.responseType != nil || prepared.proxy != nil || prepared.useWebView {
-            let value = try await audio(engine: engine, text: text, speechRate: speechRate)
+            let value = try await audio(engine: engine, text: text, speechRate: speechRate, singleAttempt: singleAttempt)
             return Self.bufferedStream(data: value.data, contentType: value.contentType, finalURL: value.finalURL)
         }
         let response: HTTPStreamResponse
@@ -305,10 +309,10 @@ public actor HttpTTSService {
         while true {
             try Task.checkCancellation()
             do {
-                response = try await networkPolicy.executeStream(prepared, source: source, transport: streamingTransport, timeout: 300)
+                response = try await networkPolicy.executeStream(prepared, source: source, transport: streamingTransport, timeout: singleAttempt ? 15 : 300)
                 break
             } catch {
-                guard attempt < 2, Self.isRetryable(error) else { throw error }
+                guard !singleAttempt, attempt < 2, Self.isRetryable(error) else { throw error }
                 attempt += 1
                 try await Task.sleep(nanoseconds: UInt64(500_000_000 * attempt))
             }
@@ -340,6 +344,7 @@ public actor HttpTTSService {
                         complete.append(chunk)
                         continuation.yield(chunk)
                     }
+                    try Task.checkCancellation()
                     guard !complete.isEmpty else { throw HttpTTSServiceError.emptyAudio }
                     await cache.store(complete, for: cacheKey)
                     continuation.finish()
@@ -347,7 +352,15 @@ public actor HttpTTSService {
                     continuation.finish(throwing: error)
                 }
             }
-            continuation.onTermination = { _ in task.cancel() }
+            let timeout = singleAttempt ? Task {
+                let remaining = max(0, deadline - ProcessInfo.processInfo.systemUptime)
+                try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+                continuation.finish(throwing: URLError(.timedOut))
+            } : nil
+            continuation.onTermination = { _ in
+                task.cancel()
+                timeout?.cancel()
+            }
         }
         return .init(
             contentType: contentType,

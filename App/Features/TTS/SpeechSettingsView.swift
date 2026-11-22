@@ -34,7 +34,6 @@ struct SpeechSettingsView: View {
     @AppStorage("readAloudWakeLock") private var keepsScreenOn = false
     @AppStorage("ignoreAudioFocus") private var mixesAudio = false
     @AppStorage("pauseReadAloudWhilePhoneCalls") private var pausesForCalls = false
-    @AppStorage("mediaButtonPerNext") private var mediaChangesChapter = false
 
     private var engineID: String {
         bookVoice?.wrappedValue.engine ?? defaultEngine
@@ -122,7 +121,6 @@ struct SpeechSettingsView: View {
                             Toggle("按页朗读", isOn: $byPage)
                             Toggle("边加载边朗读", isOn: $streamsAudio)
                             Toggle("朗读时保持亮屏", isOn: $keepsScreenOn)
-                            Toggle("耳机上一首、下一首切换章节", isOn: $mediaChangesChapter)
                         }
                         Section {
                             Toggle("与其他音频同时播放", isOn: $mixesAudio)
@@ -140,7 +138,7 @@ struct SpeechSettingsView: View {
         VStack(spacing: 8) {
             ReaderSettingsHeader(title: "朗读设置", back: back) {
                 followsRate = true; rate = 5; byPage = false; streamsAudio = true
-                keepsScreenOn = false; mixesAudio = false; pausesForCalls = false; mediaChangesChapter = false
+                keepsScreenOn = false; mixesAudio = false; pausesForCalls = false
             }
             .padding(.horizontal, 16)
             ScrollView {
@@ -188,7 +186,6 @@ struct SpeechSettingsView: View {
                         Toggle("按页朗读", isOn: $byPage).readerSettingsRow()
                         Toggle("边加载边朗读", isOn: $streamsAudio).readerSettingsRow()
                         Toggle("朗读时保持亮屏", isOn: $keepsScreenOn).readerSettingsRow()
-                        Toggle("耳机上一首、下一首切换章节", isOn: $mediaChangesChapter).readerSettingsRow()
                         Toggle("与其他音频同时播放", isOn: $mixesAudio).readerSettingsRow()
                         if mixesAudio { Toggle("来电时暂停", isOn: $pausesForCalls).readerSettingsRow() }
                     }
@@ -280,7 +277,7 @@ private func speechLoginValues(_ engine: HttpTTS) -> [String: Any] {
     return (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] ?? [:]
 }
 
-private func savedSpeechVoice(_ engine: HttpTTS) -> String {
+func savedSpeechVoice(_ engine: HttpTTS) -> String {
     (speechLoginValues(engine)["voice"] as? String) ?? "zh-CN-YunxiNeural"
 }
 

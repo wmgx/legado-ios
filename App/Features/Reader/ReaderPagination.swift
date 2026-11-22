@@ -270,7 +270,7 @@ enum ReaderTextPagination {
 @MainActor
 struct ReaderTypography {
     let cell: CGFloat
-    private let bodyAttributes: [NSAttributedString.Key: Any]
+    let bodyAttributes: [NSAttributedString.Key: Any]
     private let kern: CGFloat
     private let em: CGFloat
     private let headingAttributes: [NSAttributedString.Key: Any]

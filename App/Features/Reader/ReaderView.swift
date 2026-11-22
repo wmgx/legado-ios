@@ -166,7 +166,6 @@ struct ReaderView: View {
     @AppStorage("readAloudWakeLock") var readAloudWakeLock = false
     @AppStorage("ignoreAudioFocus") var ignoreAudioFocus = false
     @AppStorage("pauseReadAloudWhilePhoneCalls") var pauseReadAloudWhilePhoneCalls = false
-    @AppStorage("mediaButtonPerNext") var mediaButtonPerNext = false
     /// 睡眠定时只对本次朗读生效，不持久化：默认不定时，在朗读控制条上按需开启。
     @State var speechTimer: ReaderSpeechTimer?
     @State var showsSpeechTimer = false
