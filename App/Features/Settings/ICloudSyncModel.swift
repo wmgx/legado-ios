@@ -500,6 +500,8 @@ final class ICloudSyncModel: ObservableObject {
                     remote.originName = local.originName; remote.coverUrl = local.coverUrl
                     remote.durChapterIndex = local.durChapterIndex; remote.durChapterPos = local.durChapterPos
                     remote.durChapterTime = local.durChapterTime; remote.durChapterTitle = local.durChapterTitle; remote.readConfig = local.readConfig
+                    remote.lastCheckCount = local.lastCheckCount
+                    remote.lastCheckTime = local.lastCheckTime
                     var baseline = remote
                     if baseline.origin == "local" { baseline.bookUrl = "local://" + Self.bookKey(baseline); baseline.tocUrl = ""; baseline.originName = ""; baseline.coverUrl = nil }
                     baseline.durChapterIndex = 0; baseline.durChapterPos = 0; baseline.durChapterTime = 0; baseline.durChapterTitle = nil

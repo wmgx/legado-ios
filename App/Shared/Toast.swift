@@ -8,11 +8,11 @@ enum Toast {
     private static var window: ToastWindow?
     private static var dismissal: Task<Void, Never>?
 
-    static func show(_ message: String, kind: Kind = .success) {
-        show(message, kind: kind, icon: nil, seconds: 2.2)
+    static func show(_ message: String, kind: Kind = .success, minimumBarHeight: CGFloat = 0) {
+        show(message, kind: kind, icon: nil, seconds: 2.2, minimumBarHeight: minimumBarHeight)
     }
 
-    static func show(_ message: String, kind: Kind, icon: String?, seconds: Double) {
+    static func show(_ message: String, kind: Kind, icon: String?, seconds: Double, minimumBarHeight: CGFloat = 0) {
         guard !message.isEmpty,
               let main = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .flatMap(\.windows).first(where: \.isKeyWindow),
@@ -42,7 +42,7 @@ enum Toast {
         NSLayoutConstraint.activate([
             content.view.centerXAnchor.constraint(equalTo: container.view.centerXAnchor),
             content.view.bottomAnchor.constraint(equalTo: container.view.safeAreaLayoutGuide.bottomAnchor,
-                                                  constant: -(barClearance ?? 24)),
+                                                  constant: -max(barClearance ?? 24, minimumBarHeight + 12)),
             content.view.widthAnchor.constraint(lessThanOrEqualTo: container.view.widthAnchor, constant: -32),
             content.view.heightAnchor.constraint(equalToConstant: 40)
         ])

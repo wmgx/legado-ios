@@ -21,6 +21,8 @@
 		A10000000000000000000001 /* LegadoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* LegadoApp.swift */; };
 		A10000000000000000000002 /* RootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* RootTabView.swift */; };
 		A18100000000000000000004 /* BookshelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000004 /* BookshelfView.swift */; };
+		A181000000000000000093A0 /* BookshelfSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A182000000000000000093A0 /* BookshelfSelection.swift */; };
+		A181000000000000000093A1 /* BookshelfBatchModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A182000000000000000093A1 /* BookshelfBatchModel.swift */; };
 		A181000000000000000000A4 /* PrivateBookshelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A182000000000000000000A4 /* PrivateBookshelfView.swift */; };
 		A18100000000000000000005 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000005 /* ProfileView.swift */; };
 		A18100000000000000000003 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18200000000000000000003 /* SearchView.swift */; };
@@ -195,6 +197,8 @@
 		A20000000000000000000001 /* LegadoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegadoApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
 		A18200000000000000000004 /* BookshelfView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Books/BookshelfView.swift; sourceTree = "<group>"; };
+		A182000000000000000093A0 /* BookshelfSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Books/BookshelfSelection.swift; sourceTree = "<group>"; };
+		A182000000000000000093A1 /* BookshelfBatchModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Books/BookshelfBatchModel.swift; sourceTree = "<group>"; };
 		A182000000000000000000A4 /* PrivateBookshelfView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Books/PrivateBookshelfView.swift; sourceTree = "<group>"; };
 		A18200000000000000000005 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Settings/ProfileView.swift; sourceTree = "<group>"; };
 		A18200000000000000000003 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Search/SearchView.swift; sourceTree = "<group>"; };
@@ -407,6 +411,8 @@
 				A20000000000000000000001 /* LegadoApp.swift */,
 				A20000000000000000000002 /* RootTabView.swift */,
 				A18200000000000000000004 /* BookshelfView.swift */,
+				A182000000000000000093A0 /* BookshelfSelection.swift */,
+				A182000000000000000093A1 /* BookshelfBatchModel.swift */,
 				A182000000000000000000A4 /* PrivateBookshelfView.swift */,
 				A18200000000000000000005 /* ProfileView.swift */,
 				A18200000000000000000003 /* SearchView.swift */,
@@ -878,6 +884,8 @@
 				A10000000000000000000001 /* LegadoApp.swift in Sources */,
 				A10000000000000000000002 /* RootTabView.swift in Sources */,
 				A18100000000000000000004 /* BookshelfView.swift in Sources */,
+				A181000000000000000093A0 /* BookshelfSelection.swift in Sources */,
+				A181000000000000000093A1 /* BookshelfBatchModel.swift in Sources */,
 				A181000000000000000000A4 /* PrivateBookshelfView.swift in Sources */,
 				A18100000000000000000005 /* ProfileView.swift in Sources */,
 				A18100000000000000000003 /* SearchView.swift in Sources */,

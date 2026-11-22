@@ -44,8 +44,10 @@ struct StartupSettingsView: View {
                 Text("下次启动 App 时生效。")
             }
             Section {
-                Toggle("启动时更新书架", isOn: $autoRefresh)
+                Toggle("自动检查更新", isOn: $autoRefresh)
                 Toggle("自动更新仅检查读过的书", isOn: $onlyUpdateRead).disabled(!autoRefresh)
+            } footer: {
+                Text("打开 App 或从后台回到 App 时检查，两次检查至少间隔 30 分钟。")
             }
         }
         .navigationTitle("启动与书架")

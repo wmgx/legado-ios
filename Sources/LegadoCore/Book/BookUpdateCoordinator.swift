@@ -53,7 +53,7 @@ public struct BookUpdateMerger: Sendable {
         let previousTotal = max(book.totalChapterNum, oldChapters.count)
         let added = max(normalized.count - previousTotal, 0)
         if added > 0 {
-            updated.lastCheckCount = added
+            updated.lastCheckCount = book.lastCheckCount + added
             updated.latestChapterTime = now
         }
         updated.lastCheckTime = now

@@ -213,6 +213,17 @@ final class BookLibraryModel: ObservableObject {
         var book = book
         if let existing = books.first(where: { $0.bookUrl == book.bookUrl }) {
             book.isPrivate = existing.isPrivate
+            if book.lastCheckTime <= existing.lastCheckTime {
+                book.lastCheckCount = existing.lastCheckCount
+                if book.lastCheckTime < existing.lastCheckTime {
+                    book.lastCheckTime = existing.lastCheckTime
+                    book.totalChapterNum = existing.totalChapterNum
+                    book.latestChapterTitle = existing.latestChapterTitle
+                    book.latestChapterTime = existing.latestChapterTime
+                }
+            } else {
+                book.lastCheckCount = existing.lastCheckCount + max(0, book.totalChapterNum - existing.totalChapterNum)
+            }
         }
         if let existing = books.first(where: { $0.bookUrl == book.bookUrl }),
            let read = existing.readConfig?.readChapterTitles, !read.isEmpty {
@@ -382,6 +393,16 @@ final class BookLibraryModel: ObservableObject {
         }
     }
 
+    func checkOnForeground(sources: [BookSource]) async {
+        let elapsed = Date().timeIntervalSince1970 - progressDefaults.double(forKey: "lastShelfUpdateCheck")
+        guard elapsed >= 1800 else {
+            DiagnosticLog.shared.record(.info, category: "书架更新", message: "回到前台：距上次检查不足 30 分钟")
+            return
+        }
+        DiagnosticLog.shared.record(.info, category: "书架更新", message: "回到前台：开始检查更新")
+        await checkForUpdates(sources: sources, onlyRead: progressDefaults.bool(forKey: "onlyUpdateRead"), reportsResult: false)
+    }
+
     func checkForUpdates(sources: [BookSource], onlyRead: Bool = false, reportsResult: Bool = true) async {
         guard !isCheckingUpdates else { return }
         isCheckingUpdates = true
@@ -401,7 +422,7 @@ final class BookLibraryModel: ObservableObject {
             }
             let report = await updateCoordinator.refresh(book: requestedBook, source: source)
             checked += 1
-            if report.refreshed {
+            if report.refreshed, !report.diagnostics.contains(where: { $0.severity == .error }) {
                 // Network requests suspend this actor. Merge the new directory
                 // into the current shelf, including any progress or edits made
                 // while the request was running, and never resurrect removals.
@@ -409,14 +430,21 @@ final class BookLibraryModel: ObservableObject {
                     $0.bookUrl == requestedBook.bookUrl && $0.origin == requestedBook.origin
                 }) else { continue }
                 var updated = books
-                updated[index] = BookUpdateMerger().merge(
-                    book: updated[index],
+                var current = updated[index]
+                // The cached directory may already be newer than the shelf metadata.
+                current.totalChapterNum = max(current.totalChapterNum, report.chapters.count - report.addedChapterCount)
+                let merged = BookUpdateMerger().merge(
+                    book: current,
                     oldChapters: [],
                     newChapters: report.chapters,
                     now: report.book.lastCheckTime
-                ).book
-                added += report.addedChapterCount
-                await persist(updated)
+                )
+                updated[index] = merged.book
+                if await persist(updated, publishesError: false) {
+                    added += merged.addedChapterCount
+                } else {
+                    failed += 1
+                }
             } else {
                 failed += 1
                 let reason = report.diagnostics.first { $0.severity == .error }?.message ?? "目录为空"
@@ -424,6 +452,8 @@ final class BookLibraryModel: ObservableObject {
             }
         }
 
+        progressDefaults.set(Date().timeIntervalSince1970, forKey: "lastShelfUpdateCheck")
+        DiagnosticLog.shared.record(failed > 0 ? .warning : .info, category: "书架更新", message: "检查结束，新增 \(added) 章，失败 \(failed) 本")
         guard reportsResult else { return }
         updateHadFailures = failed > 0
         if checked == 0 && failed == 0 {
@@ -467,10 +497,8 @@ final class BookLibraryModel: ObservableObject {
 
     @discardableResult
     func setPrivate(_ book: Book, _ isPrivate: Bool) async -> Bool {
-        guard let index = books.firstIndex(where: { $0.id == book.id }) else { return false }
-        var updated = books
-        updated[index].isPrivate = isPrivate
-        return await persist(updated)
+        guard contains(book) else { return false }
+        return await setPrivate([book.id], isPrivate)
     }
 
     func books(in group: BookGroup) -> [Book] {
@@ -562,21 +590,14 @@ final class BookLibraryModel: ObservableObject {
         await persist(updated)
     }
 
-    func setBook(_ book: Book, groupIDs: Set<Int64>) async {
-        guard let index = books.firstIndex(where: { $0.id == book.id }) else { return }
-        let customMask = groups.reduce(Int64(0)) { value, group in
-            group.groupId > 0 ? value | group.groupId : value
-        }
-        let selectedMask = groupIDs.reduce(Int64(0), |)
-        var updated = books
-        updated[index].group = (updated[index].group & ~customMask) | selectedMask
-        await persist(updated)
+    func remove(bookURL: String) async {
+        _ = await remove(bookURLs: [bookURL])
     }
 
-    func remove(bookURL: String) async {
-        if await persist(books.filter { $0.bookUrl != bookURL }) {
-            await cleanupRemovedBooks([bookURL])
-        }
+    func remove(bookURLs: Set<String>) async -> Bool {
+        guard await persist(books.filter { !bookURLs.contains($0.bookUrl) }) else { return false }
+        await cleanupRemovedBooks(bookURLs)
+        return true
     }
 
     private func cleanupRemovedBooks(_ urls: Set<String>, preservesSourceData: Bool = false) async {
@@ -713,7 +734,7 @@ final class BookLibraryModel: ObservableObject {
     func reportError(_ error: Error) { errorMessage = error.localizedDescription }
 
     @discardableResult
-    private func persist(_ updated: [Book], directory: (bookURL: String, chapters: [BookChapter])? = nil) async -> Bool {
+    func persist(_ updated: [Book], directory: (bookURL: String, chapters: [BookChapter])? = nil, publishesError: Bool = true) async -> Bool {
         // Publish before suspending so the next mutation sees the latest
         // shelf. Serialize disk writes to keep their order identical to it.
         books = updated
@@ -737,7 +758,8 @@ final class BookLibraryModel: ObservableObject {
             } catch {
                 if let self, bookSaveGeneration == generation {
                     books = persistedBooks
-                    errorMessage = error.localizedDescription
+                    if publishesError { errorMessage = error.localizedDescription }
+                    else { DiagnosticLog.shared.record(.warning, category: "书架更新", message: error.localizedDescription) }
                 }
                 return false
             }

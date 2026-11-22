@@ -17,6 +17,42 @@ struct BookLibraryRegressionTests {
         return (book, chapters)
     }
 
+    @Test func unreadUpdatesAccumulateUntilReadingProgressIsSaved() async throws {
+        let (book, _) = fixture()
+        let repository = InMemoryBookRepository(books: [book])
+        let chapters = (0..<7).map { BookChapter(url: "chapter/\($0)", title: "第\($0)章", bookUrl: book.id, index: $0) }
+        for (total, expected) in [(5, 3), (7, 5)] {
+            let loader = DelayedChapterLoader(chapters: Array(chapters.prefix(total)))
+            let model = BookLibraryModel(repository: repository,
+                updateCoordinator: .init(repository: InMemoryBookChapterRepository(), loader: loader))
+            await model.load()
+            let task = Task { await model.checkForUpdates(sources: [source]) }
+            await loader.waitForRequest()
+            await loader.finish()
+            await task.value
+            #expect(model.books.first?.lastCheckCount == expected)
+            if total == 7 {
+                await model.updateProgress(for: book, chapter: chapters[0])
+                #expect(try await repository.load().first?.lastCheckCount == 0)
+            }
+        }
+    }
+
+    @Test func batchGroupsStartWithIntersectionAndReplaceSelectedMemberships() async {
+        var (first, _) = fixture()
+        var second = Book(bookUrl: "second", name: "另一册")
+        first.group = 3
+        second.group = 6
+        let groups = [1, 2, 4].map { BookGroup(groupId: Int64($0), groupName: String($0)) }
+        let model = BookLibraryModel(repository: InMemoryBookRepository(books: [first, second]),
+                                     groupRepository: InMemoryBookGroupRepository(groups: groups))
+        await model.load()
+        #expect(model.commonGroupIDs(for: model.books) == [2])
+        #expect(await model.setGroups([4], for: [first.id, second.id]))
+        await model.load()
+        #expect(model.books.map(\.group) == [4, 4])
+    }
+
     @Test func privateBookIsHiddenFromPublicGroupsAndRetainsItsMembership() async throws {
         var (book, _) = fixture()
         book.group = 4

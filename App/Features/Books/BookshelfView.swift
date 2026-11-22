@@ -8,6 +8,7 @@ struct BookshelfView: View {
 
     @EnvironmentObject private var library: BookLibraryModel
     @EnvironmentObject private var sources: SourceLibraryModel
+    @State private var isSelecting = false
     @State private var showsLocalImporter = false
     @State private var pendingLocalFiles: [LocalBookImportFile] = []
     @State private var pendingSingleTXT: LocalBookImportFile?
@@ -59,7 +60,7 @@ struct BookshelfView: View {
                                     ContinueReadingCard(book: book)
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("继续阅读，\(book.name)，\(BookReadingPresentation.position(book))")
+                                .accessibilityLabel("继续阅读，\(book.name)，\(BookReadingPresentation.position(book))" + (book.lastCheckCount > 0 ? "，更新 \(book.lastCheckCount) 章" : ""))
                                 .accessibilityValue(book.totalChapterNum > 0 ? BookReadingPresentation.progressLabel(book, includesPrefix: false) : "")
                                 .accessibilityIdentifier("bookshelf.continue")
                             }
@@ -77,11 +78,14 @@ struct BookshelfView: View {
             .frame(maxWidth: 1000)
             .frame(maxWidth: .infinity)
         }
+        .navigationTitle("书架").navigationBarHidden(true)
     }
 
     var body: some View {
         Group {
-            if #available(iOS 16.0, *) {
+            if isSelecting {
+                BookshelfSelection(books: displayedBooks) { isSelecting = false }
+            } else if #available(iOS 16.0, *) {
                 shelfScrollView.refreshable {
                     await library.checkForUpdates(sources: sources.sources)
                 }
@@ -90,8 +94,6 @@ struct BookshelfView: View {
             }
         }
         .background(ReadingTheme.canvas)
-        .navigationTitle("书架")
-        .navigationBarHidden(true)
         .readingNavigationDestination(isPresented: $showsStartupReader) {
             if let startupBook {
                 BookshelfReadView(book: startupBook, source: sources.sources.first { $0.id == startupBook.origin })
@@ -131,7 +133,7 @@ struct BookshelfView: View {
                 .environmentObject(library)
         }
         .onChange(of: library.errorMessage) { error in
-            guard let error else { return }
+            guard let error, !isSelecting else { return }
             Toast.reportFailure("本地书导入失败", category: "本地书", subject: "书架", reason: error)
             library.clearError()
         }
@@ -191,6 +193,8 @@ struct BookshelfView: View {
                 }
                 Button("本地书", systemImage: "plus") { showsLocalImporter = true }
                 Button("书架分组", systemImage: "rectangle.3.group") { showsGroupManager = true }
+                Button("批量管理", systemImage: "checklist") { isSelecting = true }
+                    .disabled(displayedBooks.isEmpty)
                 Menu("书架布局", systemImage: "square.grid.2x2") {
                     layoutButton("列表", value: "list")
                     layoutButton("紧凑列表", value: "compact")
@@ -256,6 +260,8 @@ struct BookshelfView: View {
 
 struct BookshelfItems: View {
     let books: [Book]
+    var selection: Binding<Set<String>>?
+    @Environment(\.displayScale) private var displayScale
     @AppStorage("bookshelfLayout") private var bookshelfLayout = "grid3"
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -265,18 +271,27 @@ struct BookshelfItems: View {
             if bookshelfLayout.hasPrefix("grid") {
                 LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 24) {
                     ForEach(books) { book in
-                        BookshelfBookLink(book: book, compact: false, grid: true)
+                        item(book, grid: true)
                     }
                 }
             } else {
                 ForEach(books) { book in
-                    BookshelfBookLink(book: book, compact: bookshelfLayout == "compact", grid: false)
+                    item(book, grid: false)
                     if book.id != books.last?.id {
-                        Rectangle().fill(ReadingTheme.separator).frame(height: 0.5)
+                        Rectangle().fill(ReadingTheme.separator)
+                            .frame(height: bookshelfLayout == "compact" ? ceil(0.5 * displayScale) / displayScale : 0.5)
                             .padding(.leading, bookshelfLayout == "compact" ? 54 : 66)
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func item(_ book: Book, grid: Bool) -> some View {
+        if let selection {
+            SelectableShelfItem(book: book, grid: grid, compact: bookshelfLayout == "compact", selection: selection)
+        } else {
+            BookshelfBookLink(book: book, compact: bookshelfLayout == "compact", grid: grid)
         }
     }
 
@@ -328,7 +343,7 @@ private struct BookshelfBookLink: View {
             }
         }
         .readingSelectionSheet(isPresented: $showsGroupSelector) {
-            BookGroupSelectView(book: book).environmentObject(library)
+            BookGroupSelectView(books: [book]).environmentObject(library)
         }
         .readingSelectionSheet(isPresented: $showsDownload) {
             BookshelfDownloadView(book: book, source: source)
@@ -378,8 +393,9 @@ private struct BookshelfDownloadView: View {
     }
 }
 
-private struct BookshelfGridItem: View {
+struct BookshelfGridItem: View {
     let book: Book
+    var selected: Bool?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -394,18 +410,17 @@ private struct BookshelfGridItem: View {
             }
             .aspectRatio(0.70, contentMode: .fit)
             .frame(maxWidth: 180)
-            .overlay(alignment: .bottomTrailing) { ShelfDownloadStatus(book: book, grid: true).padding(6) }
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .topTrailing) {
-                if book.lastCheckCount > 0 {
-                    Circle()
-                        .fill(ReadingTheme.coral)
-                        .frame(width: 7, height: 7)
-                        .overlay { Circle().stroke(ReadingTheme.canvas, lineWidth: 2) }
-                        .offset(x: 3, y: -3)
-                        .accessibilityLabel("更新 \(book.lastCheckCount) 章")
-                }
+            .overlay {
+                if selected == true { RoundedRectangle(cornerRadius: 4, style: .continuous).fill(.black.opacity(0.12)) }
             }
+            .overlay(alignment: .bottomTrailing) {
+                if selected == nil { ShelfDownloadStatus(book: book, grid: true).padding(6) }
+            }
+            .overlay(alignment: .topTrailing) {
+                if let selected { ShelfSelectionCircle(selected: selected, grid: true).padding(6) }
+                else { ShelfUpdateBadge(count: book.lastCheckCount).padding(4) }
+            }
+            .frame(maxWidth: .infinity)
             Text(book.name)
                 .font(.caption.weight(.semibold))
                 .lineLimit(2)
@@ -442,10 +457,13 @@ private struct ContinueReadingCard: View {
     var body: some View {
         HStack(alignment: .center, spacing: 18) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(book.name)
-                    .font(.title3.bold())
-                    .foregroundStyle(ReadingTheme.ink)
-                    .lineLimit(2)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(book.name).font(.title3.bold()).foregroundStyle(ReadingTheme.ink).lineLimit(2)
+                    if book.lastCheckCount > 0 {
+                        Spacer(minLength: 0)
+                        ShelfUpdateText(count: book.lastCheckCount)
+                    }
+                }
                 Text(book.author.isEmpty ? "未知作者" : book.author)
                     .font(.subheadline).foregroundStyle(.secondary)
                     .padding(.top, 7)
@@ -576,56 +594,6 @@ private struct BookGroupManagerView: View {
     }
 }
 
-private struct BookGroupSelectView: View {
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var library: BookLibraryModel
-    let book: Book
-    @State private var selected: Set<Int64>
-
-    init(book: Book) {
-        self.book = book
-        _selected = State(initialValue: [])
-    }
-
-    private var customGroups: [BookGroup] {
-        library.groups.filter { $0.groupId > 0 }.sorted { $0.order < $1.order }
-    }
-
-    var body: some View {
-        ReadingNavigationStack {
-            List(customGroups) { group in
-                Button {
-                    if !selected.insert(group.id).inserted { selected.remove(group.id) }
-                } label: {
-                    HStack {
-                        Text(group.groupName).foregroundStyle(.primary)
-                        Spacer()
-                        if selected.contains(group.id) { Image(systemName: "checkmark").foregroundStyle(ReadingTheme.accent) }
-                    }
-                }
-            }
-            .overlay {
-                if customGroups.isEmpty {
-                    ReadingUnavailableView("没有自定义分组", systemImage: "rectangle.3.group")
-                }
-            }
-            .navigationTitle("移至分组")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("确定") {
-                        Task { await library.setBook(book, groupIDs: selected); dismiss() }
-                    }
-                }
-            }
-            .onAppear {
-                selected = Set(customGroups.filter { (book.group & $0.groupId) != 0 }.map(\.groupId))
-            }
-        }
-        .interactiveDismissDisabled()
-    }
-}
-
 private struct LocalBookImportReviewView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: BookLibraryModel
@@ -732,7 +700,7 @@ private struct EmptyBookshelfHero: View {
     }
 }
 
-private struct BookshelfRow: View {
+struct BookshelfRow: View {
     let book: Book
     var compact = false
     @ScaledMetric(relativeTo: .body) private var coverWidth = 52
@@ -754,11 +722,7 @@ private struct BookshelfRow: View {
                         .lineLimit(2)
                     Spacer(minLength: 0)
                     if book.lastCheckCount > 0 {
-                        Text("+\(book.lastCheckCount)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(ReadingTheme.accent)
-                            .fixedSize()
-                            .accessibilityLabel("更新 \(book.lastCheckCount) 章")
+                        ShelfUpdateText(count: book.lastCheckCount)
                     }
                 }
                 HStack {

@@ -30,6 +30,9 @@ struct LegadoApp: App {
     @State private var startupBook: Book?
     @State private var cloudAttached = false
 
+    @State private var wasBackgrounded = false
+    @State private var startupCheckReady = false
+
     init() {
         SourceWebViewExecutorRegistry.shared.register(WKSourceWebViewExecutor())
         let demo = ProcessInfo.processInfo.arguments.contains("-uiDemo")
@@ -127,6 +130,7 @@ struct LegadoApp: App {
                             rss: rssLibrary, subscriptions: ruleSubscriptions, activity: readingActivity)
                         cloudAttached = true
                     }
+                    startupCheckReady = true
                     if UserDefaults.standard.bool(forKey: "auto_refresh") {
                         await bookLibrary.checkForUpdates(
                             sources: sourceLibrary.sources,
@@ -155,7 +159,16 @@ struct LegadoApp: App {
                     refreshCloudConfiguration()
                 }
                 .onChange(of: scenePhase) { phase in
-                    if phase == .background { flushDiagnosticsInBackground() }
+                    if phase == .background {
+                        wasBackgrounded = true
+                        flushDiagnosticsInBackground()
+                    }
+                    if phase == .active, wasBackgrounded {
+                        wasBackgrounded = false
+                        if startupCheckReady, UserDefaults.standard.bool(forKey: "auto_refresh") {
+                            Task { await bookLibrary.checkOnForeground(sources: sourceLibrary.sources) }
+                        }
+                    }
                     guard recoveredConfiguration else { return }
                     if phase == .active { BookDownloadModel.shared.foreground() }
                     if phase == .background { BookDownloadModel.shared.background() }

@@ -212,6 +212,10 @@ public struct ReadingBackup: Sendable {
         let localPosition = (local.durChapterIndex, local.durChapterPos, epubProgress(local), local.durChapterTime)
         let remotePosition = (remote.durChapterIndex, remote.durChapterPos, epubProgress(remote), remote.durChapterTime)
         var chosen = localPosition > remotePosition ? local : remote
+        if chosen.origin == local.origin {
+            chosen.lastCheckCount = local.lastCheckCount
+            chosen.lastCheckTime = local.lastCheckTime
+        }
         chosen.isPrivate = local.isPrivate || remote.isPrivate
         let read = Set((local.readConfig?.readChapterTitles ?? []) + (remote.readConfig?.readChapterTitles ?? []))
         if !read.isEmpty {
