@@ -54,6 +54,7 @@ struct ReaderScrollView: UIViewRepresentable {
         private var autoScrollRemainder: CGFloat = 0
         private var autoScrollNotBefore: CFTimeInterval = 0
         private var jumpKey: String?
+        private var nextAutoReport: CFTimeInterval = 0
         private var reporting = false
         private var applying = false
         private var requestedAhead: Int?
@@ -99,6 +100,7 @@ struct ReaderScrollView: UIViewRepresentable {
                 self.update(collection)
             }
             let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
             link.add(to: .main, forMode: .common)
             displayLink = link
             parent.configuration.inputActions?.completeScrollAnchor = { [weak self] in self?.captureAnchor(complete: true) }
@@ -242,8 +244,7 @@ struct ReaderScrollView: UIViewRepresentable {
         func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "text", for: indexPath) as! ReaderScrollCell
             cell.canvas.onAddPurification = parent.configuration.onAddPurification
-            cell.canvas.block = blocks[indexPath.item]
-            cell.canvas.configureSpeech(parent.configuration)
+            cell.canvas.configure(block: blocks[indexPath.item], configuration: parent.configuration)
             return cell
         }
 
@@ -257,6 +258,11 @@ struct ReaderScrollView: UIViewRepresentable {
             }
             #endif
             view?.positionLoadingLabel()
+            if parent.configuration.isAutoReading, !scrollView.isDragging, !scrollView.isDecelerating {
+                let now = CACurrentMediaTime()
+                guard now >= nextAutoReport else { return }
+                nextAutoReport = now + 0.25
+            }
             scheduleReport()
         }
 
@@ -310,8 +316,9 @@ struct ReaderScrollView: UIViewRepresentable {
         private func reportViewport() {
             guard let view, restored, let anchor = captureAnchor(),
                   let chapter = chapterLayouts[anchor.chapter] else { return }
-            parent.onPositionChanged(anchor.chapter, anchor.position)
             let config = parent.configuration
+            let autoScrollsCurrentChapter = config.isAutoReading && !config.isAutoReadPaused && anchor.chapter == parent.activeIndex
+            if !autoScrollsCurrentChapter { parent.onPositionChanged(anchor.chapter, anchor.position) }
             let layout = view.collectionViewLayout as! ReaderContinuousLayout
             // While following speech, a visible neighboring chapter cannot replace the active chapter's ranges.
             if anchor.chapter == parent.activeIndex {
@@ -322,7 +329,10 @@ struct ReaderScrollView: UIViewRepresentable {
                 if config.totalPages != total { config.totalPages = total }
                 if config.pageRanges != ranges { config.pageRanges = ranges }
                 let key = "\(anchor.chapter):\(page)"
-                if lastPageKey != key { lastPageKey = key; config.onPageChanged() }
+                if lastPageKey != key {
+                    lastPageKey = key
+                    config.onPageChanged()
+                }
             }
             let runway = view.bounds.height * 3
             if let last = parent.chapters.last, layout.collectionViewContentSize.height - view.bounds.maxY < runway,
@@ -503,6 +513,7 @@ final class ReaderScrollCollectionView: UICollectionView {
     }
 
     func positionLoadingLabel() {
+        guard loadingLabel.text != nil else { return }
         loadingLabel.frame = CGRect(x: 0, y: bounds.maxY - 28, width: bounds.width, height: 24)
         bringSubviewToFront(loadingLabel)
     }
@@ -587,6 +598,14 @@ final class ReaderScrollChapterLayout {
     var storage: NSTextStorage { layout.textStorage }
     var manager: NSLayoutManager { layout.layoutManager }
     var container: NSTextContainer { layout.textContainer }
+    let hasFacingPage: Bool
+    private var glyphColor: UIColor?
+    func setGlyphColor(_ color: UIColor) {
+        guard glyphColor != color else { return }
+        glyphColor = color
+        storage.addAttributes([.foregroundColor: color, .underlineColor: color],
+                              range: NSRange(location: 0, length: storage.length))
+    }
     let bodyStart: Int
     let left: CGFloat
     let columnWidth: CGFloat
@@ -615,9 +634,11 @@ final class ReaderScrollChapterLayout {
 
     init(chapter: ReaderScrollChapter, configuration: ReaderTextView, width: CGFloat, viewportHeight: CGFloat = 0, scale: CGFloat = 1) {
         self.chapter = chapter
+        glyphColor = configuration.foregroundColor
         let typography = ReaderTypography(configuration: configuration)
         let baseLeft = CGFloat(configuration.paddingLeft) + 4
         let twoPages = configuration.usesTwoPages && viewportHeight > 0
+        hasFacingPage = twoPages
         columnWidth = twoPages ? max((width - 24) / 2, 1) : width
         let available = columnWidth - baseLeft - CGFloat(configuration.paddingRight) - 4
         let grid = ReaderTypography.gridAlignedWidth(available: available, cell: typography.cell)
@@ -658,114 +679,6 @@ final class ReaderScrollChapterLayout {
         }
         let bottom = manager.usedRect(for: container).maxY + CGFloat(configuration.fontSize * 1.4)
         fragments.append((NSRange(location: startGlyph, length: count - startGlyph), top, max(bottom - top, 1), nil, 0))
-    }
-}
-
-@MainActor
-private final class ReaderScrollCell: UICollectionViewCell {
-    let canvas = ReaderScrollCanvas()
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        contentView.backgroundColor = .clear
-        contentView.addSubview(canvas)
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func layoutSubviews() { super.layoutSubviews(); canvas.frame = contentView.bounds }
-    override func prepareForReuse() { super.prepareForReuse(); canvas.block = nil }
-}
-
-@MainActor
-private final class ReaderScrollCanvas: UIView {
-    private let left = ReaderSelectableTextView(frame: .zero, textContainer: nil)
-    private let right = ReaderSelectableTextView(frame: .zero, textContainer: nil)
-    var onAddPurification: ((String) -> Void)? {
-        didSet { left.onAddPurification = onAddPurification; right.onAddPurification = onAddPurification }
-    }
-    private var speechConfiguration: ReaderTextView?
-    func configureSpeech(_ configuration: ReaderTextView) {
-        speechConfiguration = configuration
-        updateSpeechControls()
-    }
-    private func updateSpeechControls() {
-        guard let block, let config = speechConfiguration else { return }
-        let chapter = block.chapter
-        let highlight = chapter.chapter.id == config.chapterIndex ? config.speechRange : nil
-        for view in [left, right] {
-            view.updateDrawingColor(config.foregroundColor)
-            view.speechIsPaused = config.speechIsPaused
-            view.speechBackgroundIsDark = (config.pageBackgroundColor ?? config.backgroundColor).readerLuminance < 0.5
-            view.updateSpeechPresentation(bodyRange: NSRange(location: chapter.bodyStart, length: chapter.chapter.content.utf16.count),
-                highlight: highlight.map { NSRange(location: $0.location + chapter.bodyStart, length: $0.length) },
-                buttonPrefix: "reader.paragraph.\(chapter.chapter.id)",
-                onPlay: chapter.chapter.error == nil ? config.onSpeakParagraph.map { action in { action(chapter.chapter.id, $0) } } : nil)
-            // Text storage edits can re-enable this gesture; the collection owns scrolling.
-            view.panGestureRecognizer.isEnabled = false
-        }
-    }
-    var hasSelection: Bool { left.hasActiveSelection || right.hasActiveSelection }
-    func dismissSelection() {
-        left.dismissSelection()
-        right.dismissSelection()
-    }
-    var block: ReaderScrollBlock? {
-        didSet {
-            guard let block else {
-                left.attributedText = nil; right.attributedText = nil
-                return
-            }
-            if oldValue?.chapter !== block.chapter {
-                left.attributedText = block.chapter.storage
-                right.attributedText = block.chapter.storage
-                if let color = speechConfiguration?.foregroundColor {
-                    left.updateDrawingColor(color, force: true)
-                    right.updateDrawingColor(color, force: true)
-                }
-            }
-            setNeedsLayout()
-        }
-    }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        for textView in [left, right] {
-            textView.scrollsToTop = false
-            textView.isEditable = false
-            textView.isSelectable = true
-            // TextKit must lay out offscreen glyphs for each block's content offset.
-            textView.isScrollEnabled = true
-            textView.panGestureRecognizer.isEnabled = false
-            textView.showsVerticalScrollIndicator = false
-            textView.backgroundColor = .clear
-            textView.isOpaque = false
-            textView.textContainerInset = .zero
-            textView.textContainer.lineFragmentPadding = 0
-            textView.contentInsetAdjustmentBehavior = .never
-            textView.textContainer.widthTracksTextView = false
-            textView.delegate = textView
-            textView.accessibilityIdentifier = "reader.text"
-            addSubview(textView)
-        }
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard let block else { return }
-        let chapter = block.chapter
-        left.frame = CGRect(x: chapter.left, y: 0, width: chapter.container.size.width, height: bounds.height)
-        left.textContainer.size = chapter.container.size
-        left.layoutManager.ensureLayout(for: left.textContainer)
-        left.setContentOffset(CGPoint(x: 0, y: block.top), animated: false)
-        right.isHidden = block.secondGlyphRange == nil
-        if !right.isHidden {
-            right.frame = CGRect(x: chapter.columnWidth + 24 + chapter.left, y: 0, width: chapter.container.size.width, height: bounds.height)
-            right.textContainer.size = chapter.container.size
-            right.layoutManager.ensureLayout(for: right.textContainer)
-            right.setContentOffset(CGPoint(x: 0, y: block.secondTop), animated: false)
-        }
-        updateSpeechControls()
     }
 }
 

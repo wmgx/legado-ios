@@ -140,7 +140,7 @@ struct LegadoApp: App {
                     }
                     await ruleSubscriptions.checkAutomaticUpdates(bookSources: sourceLibrary, rssSources: rssLibrary, replaceRules: replaceRuleLibrary)
                 }
-                .onReceive(bookLibrary.$books.receive(on: RunLoop.main)) { _ in
+                .onReceive(bookLibrary.bookChanges.receive(on: RunLoop.main)) { _ in
                     if cloudAttached { ICloudSyncModel.shared.localStateChanged() }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in

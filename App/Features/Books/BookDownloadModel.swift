@@ -13,7 +13,7 @@ final class BookDownloadModel: ObservableObject {
     @Published private(set) var progress: [String: BookDownloadRecord] = [:]
     @Published private(set) var cachedURLs: [String: Set<String>] = [:]
     let cache: ChapterContentCache
-    private let coordinator: ChapterContentCoordinator
+    let coordinator: ChapterContentCoordinator
     private let queue: BookDownloadQueue?
     private(set) var tasks: [String: Task<Void, Never>] = [:]
     private var runs: [String: UUID] = [:]
@@ -252,8 +252,12 @@ final class BookDownloadModel: ObservableObject {
                     guard let job = remaining.next() else { return }
                     group.addTask {
                         guard !Task.isCancelled else { return (job.chapter.url, nil) }
-                        let loaded = await coordinator.load(book: book, chapter: job.chapter,
+                        var loaded = await coordinator.load(book: book, chapter: job.chapter,
                                                             source: source, nextChapterURL: job.nextChapterURL)
+                        if loaded.loadedFromCache, BookSourceSwitchService.isPlaceholderChapter(loaded.report.content) {
+                            loaded = await coordinator.load(book: book, chapter: job.chapter, source: source,
+                                                            nextChapterURL: job.nextChapterURL, forceRefresh: true)
+                        }
                         BookDownloadQueue.logger.info("Chapter \(job.chapter.index) loadedFromCache=\(loaded.loadedFromCache)")
                         guard !Task.isCancelled else { return (job.chapter.url, nil) }
                         let report = loaded.report
@@ -262,6 +266,9 @@ final class BookDownloadModel: ObservableObject {
                         }
                         guard !report.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                             return (job.chapter.url, "正文为空")
+                        }
+                        if BookSourceSwitchService.isPlaceholderChapter(report.content) {
+                            return (job.chapter.url, "书源返回正文占位提示")
                         }
                         do {
                             try await cache.save(.init(bookURL: bookURL, chapterURL: job.chapter.url, title: report.title,
@@ -290,6 +297,9 @@ final class BookDownloadModel: ObservableObject {
             record.stage = .finished
             record.updatedAt = Date()
             self.progress[bookURL] = record
+            if !record.failures.isEmpty {
+                DiagnosticLog.shared.record(.warning, category: "下载", message: "《\(book.publicDisplayName)》有 \(record.failures.count) 章下载失败")
+            }
             self.tasks[bookURL] = nil
             self.runs[bookURL] = nil
             self.save()

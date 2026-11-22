@@ -9,6 +9,8 @@ struct BookSpeechVoice: Equatable {
 }
 
 struct SpeechSettingsView: View {
+    @AppStorage("speechSkipsClutter") private var skipsClutter = true
+    private let clutterFooter = "跳过分隔线、网址和章末求票等作者附言，正文显示不变。"
     private let playbackFooter = "按页朗读时，跨页的句子会分两页朗读；边加载边朗读只对在线声音有效，可缩短起播等待。"
     var bookName: String? = nil
     var bookVoice: Binding<BookSpeechVoice>? = nil
@@ -124,6 +126,9 @@ struct SpeechSettingsView: View {
                             Toggle("朗读时保持亮屏", isOn: $keepsScreenOn)
                         } footer: { Text(playbackFooter) }
                         Section {
+                            Toggle("朗读时跳过杂项", isOn: $skipsClutter)
+                        } footer: { Text(clutterFooter).lineLimit(1).minimumScaleFactor(0.75) }
+                        Section {
                             Toggle("与其他音频同时播放", isOn: $mixesAudio)
                             if mixesAudio { Toggle("来电时暂停", isOn: $pausesForCalls) }
                         }
@@ -139,7 +144,7 @@ struct SpeechSettingsView: View {
         VStack(spacing: 8) {
             ReaderSettingsHeader(title: "朗读设置", back: back) {
                 followsRate = true; rate = 5; byPage = false; streamsAudio = true
-                keepsScreenOn = false; mixesAudio = false; pausesForCalls = false
+                skipsClutter = true; keepsScreenOn = false; mixesAudio = false; pausesForCalls = false
             }
             .padding(.horizontal, 16)
             ScrollView {
@@ -189,6 +194,9 @@ struct SpeechSettingsView: View {
                         Toggle("朗读时保持亮屏", isOn: $keepsScreenOn).readerSettingsRow()
                         Toggle("与其他音频同时播放", isOn: $mixesAudio).readerSettingsRow()
                         if mixesAudio { Toggle("来电时暂停", isOn: $pausesForCalls).readerSettingsRow() }
+                    }
+                    ReaderSettingsGroup(title: "跳过内容", footer: clutterFooter) {
+                        Toggle("朗读时跳过杂项", isOn: $skipsClutter).readerSettingsRow()
                     }
                 }
                 .padding(.horizontal, 16).padding(.bottom, 12)

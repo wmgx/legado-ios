@@ -30,7 +30,7 @@ extension ReaderView {
                 ReaderSettingsHeader(title: "自动阅读", back: {
                     showsAutoReadControls = false
                 }, reset: { autoReadSpeed = 10 })
-                ReaderSettingsGroup(title: "翻页速度") {
+                ReaderSettingsGroup(title: themeMode == "3" ? "翻页速度" : "滚动速度") {
                     let preview = ReadingSliderPreview(id: "自动翻页速度", title: "每屏",
                         value: Binding(get: { Double(autoReadSpeed) }, set: { autoReadSpeed = Int($0.rounded()) }),
                         range: 1...120, step: 1, format: { "\(Int($0)) 秒" })

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import OSLog
 import SwiftUI
@@ -61,9 +62,8 @@ enum AppBookChapterRepository {
 
 @MainActor
 final class BookLibraryModel: ObservableObject {
-    @Published private(set) var books: [Book] = [] {
-        didSet { DiagnosticLog.shared.setPrivateBookNames(books.filter(\.isPrivate).map(\.name)) }
-    }
+    let bookChanges = CurrentValueSubject<[Book], Never>([])
+    var books: [Book] { bookChanges.value }
     @Published private(set) var groups: [BookGroup] = []
     @Published private(set) var errorMessage: String?
     @Published private(set) var updateMessage: String?
@@ -78,7 +78,7 @@ final class BookLibraryModel: ObservableObject {
     private let chapterRepository: any BookChapterRepository
     private let groupRepository: any BookGroupRepository
     private let pendingProgressKey = "pendingBookReadingProgress"
-    private let progressDefaults: UserDefaults
+    let progressDefaults: UserDefaults
     private var pendingProgress: [String: BookProgress]
     private var bookSaveTask: Task<Bool, Never>?
     private var bookSaveGeneration = 0
@@ -154,7 +154,7 @@ final class BookLibraryModel: ObservableObject {
                         .error("Could not recover interrupted local book imports")
                 }
             }
-            books = loaded
+            publishBooks(loaded)
             persistedBooks = books
             await normalizeStoredAuthors()
             groups = try await storedGroups
@@ -215,14 +215,18 @@ final class BookLibraryModel: ObservableObject {
             book.isPrivate = existing.isPrivate
             if book.lastCheckTime <= existing.lastCheckTime {
                 book.lastCheckCount = existing.lastCheckCount
+                book.latestChapterTime = existing.latestChapterTime
                 if book.lastCheckTime < existing.lastCheckTime {
                     book.lastCheckTime = existing.lastCheckTime
                     book.totalChapterNum = existing.totalChapterNum
                     book.latestChapterTitle = existing.latestChapterTitle
-                    book.latestChapterTime = existing.latestChapterTime
                 }
             } else {
-                book.lastCheckCount = existing.lastCheckCount + max(0, book.totalChapterNum - existing.totalChapterNum)
+                let growth = max(0, book.totalChapterNum - existing.totalChapterNum)
+                let added = book.latestChapterTime == book.lastCheckTime
+                    ? min(growth, max(0, book.lastCheckCount - existing.lastCheckCount)) : 0
+                book.lastCheckCount = existing.lastCheckCount + added
+                if added == 0 { book.latestChapterTime = existing.latestChapterTime }
             }
         }
         if let existing = books.first(where: { $0.bookUrl == book.bookUrl }),
@@ -297,7 +301,7 @@ final class BookLibraryModel: ObservableObject {
         return true
     }
 
-    func updateProgress(for book: Book, chapter: BookChapter, position: Int = 0, epubLocation: String? = nil, markRead: Bool = true) async {
+    func updateProgress(for book: Book, chapter: BookChapter, position: Int = 0, epubLocation: String? = nil, markRead: Bool = true, autoScrolling: Bool = false) async {
         guard let index = books.firstIndex(where: { $0.bookUrl == book.bookUrl }) else {
             var reading = book
             if epubLocation != nil, reading.readConfig == nil { reading.readConfig = BookReadConfig() }
@@ -322,7 +326,8 @@ final class BookLibraryModel: ObservableObject {
         updated[index].durChapterTime = Int64(Date().timeIntervalSince1970 * 1_000)
         updated[index].lastCheckCount = 0
         updated[index].totalChapterNum = max(updated[index].totalChapterNum, chapter.index + 1)
-        await persist(updated)
+        let redraw = !autoScrolling || progressChangesShelf(from: books[index], to: updated[index])
+        await persist(updated, redrawShelf: redraw)
     }
 
     private func applyProgress(_ progress: BookProgress, to book: inout Book) {
@@ -393,16 +398,6 @@ final class BookLibraryModel: ObservableObject {
         }
     }
 
-    func checkOnForeground(sources: [BookSource]) async {
-        let elapsed = Date().timeIntervalSince1970 - progressDefaults.double(forKey: "lastShelfUpdateCheck")
-        guard elapsed >= 1800 else {
-            DiagnosticLog.shared.record(.info, category: "书架更新", message: "回到前台：距上次检查不足 30 分钟")
-            return
-        }
-        DiagnosticLog.shared.record(.info, category: "书架更新", message: "回到前台：开始检查更新")
-        await checkForUpdates(sources: sources, onlyRead: progressDefaults.bool(forKey: "onlyUpdateRead"), reportsResult: false)
-    }
-
     func checkForUpdates(sources: [BookSource], onlyRead: Bool = false, reportsResult: Bool = true) async {
         guard !isCheckingUpdates else { return }
         isCheckingUpdates = true
@@ -430,14 +425,12 @@ final class BookLibraryModel: ObservableObject {
                     $0.bookUrl == requestedBook.bookUrl && $0.origin == requestedBook.origin
                 }) else { continue }
                 var updated = books
-                var current = updated[index]
-                // The cached directory may already be newer than the shelf metadata.
-                current.totalChapterNum = max(current.totalChapterNum, report.chapters.count - report.addedChapterCount)
+                let current = updated[index]
                 let merged = BookUpdateMerger().merge(
                     book: current,
                     oldChapters: [],
                     newChapters: report.chapters,
-                    now: report.book.lastCheckTime
+                    now: report.book.lastCheckTime, maximumAdded: report.addedChapterCount
                 )
                 updated[index] = merged.book
                 if await persist(updated, publishesError: false) {
@@ -451,7 +444,7 @@ final class BookLibraryModel: ObservableObject {
                 DiagnosticLog.shared.record(.warning, category: "书架更新", message: "《\(requestedBook.publicDisplayName)》更新失败：\(reason)")
             }
         }
-
+        await downloadNewChapters(sources: sourceByURL, defaults: progressDefaults, coordinator: updateCoordinator)
         progressDefaults.set(Date().timeIntervalSince1970, forKey: "lastShelfUpdateCheck")
         DiagnosticLog.shared.record(failed > 0 ? .warning : .info, category: "书架更新", message: "检查结束，新增 \(added) 章，失败 \(failed) 本")
         guard reportsResult else { return }
@@ -734,10 +727,10 @@ final class BookLibraryModel: ObservableObject {
     func reportError(_ error: Error) { errorMessage = error.localizedDescription }
 
     @discardableResult
-    func persist(_ updated: [Book], directory: (bookURL: String, chapters: [BookChapter])? = nil, publishesError: Bool = true) async -> Bool {
+    func persist(_ updated: [Book], directory: (bookURL: String, chapters: [BookChapter])? = nil, publishesError: Bool = true, redrawShelf: Bool = true) async -> Bool {
         // Publish before suspending so the next mutation sees the latest
         // shelf. Serialize disk writes to keep their order identical to it.
-        books = updated
+        publishBooks(updated, redraw: redrawShelf)
         bookSaveGeneration &+= 1
         let generation = bookSaveGeneration
         let previousSave = bookSaveTask
@@ -753,11 +746,11 @@ final class BookLibraryModel: ObservableObject {
                     try await repository.save(updated)
                 }
                 self?.persistedBooks = updated
-                if self?.bookSaveGeneration == generation { self?.errorMessage = nil }
+                if self?.bookSaveGeneration == generation, self?.errorMessage != nil { self?.errorMessage = nil }
                 return true
             } catch {
                 if let self, bookSaveGeneration == generation {
-                    books = persistedBooks
+                    publishBooks(persistedBooks)
                     if publishesError { errorMessage = error.localizedDescription }
                     else { DiagnosticLog.shared.record(.warning, category: "书架更新", message: error.localizedDescription) }
                 }

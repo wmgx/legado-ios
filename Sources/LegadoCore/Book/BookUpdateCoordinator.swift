@@ -31,7 +31,7 @@ public struct BookUpdateReport: Sendable {
 public struct BookUpdateMerger: Sendable {
     public init() {}
 
-    public func merge(book: Book, oldChapters: [BookChapter], newChapters: [BookChapter], now: Int64) -> BookUpdateReport {
+    public func merge(book: Book, oldChapters: [BookChapter], newChapters: [BookChapter], now: Int64, maximumAdded: Int = .max) -> BookUpdateReport {
         guard !newChapters.isEmpty else {
             return .init(book: book, chapters: oldChapters, addedChapterCount: 0, refreshed: false)
         }
@@ -51,7 +51,15 @@ public struct BookUpdateMerger: Sendable {
 
         var updated = book
         let previousTotal = max(book.totalChapterNum, oldChapters.count)
-        let added = max(normalized.count - previousTotal, 0)
+        // The first directory establishes a baseline; it supplies no update date.
+        let growth = previousTotal > 0 ? max(normalized.count - previousTotal, 0) : 0
+        let readableGrowth: Int
+        if oldChapters.count == previousTotal {
+            readableGrowth = normalized.filter { !$0.isVolume }.count - oldChapters.filter { !$0.isVolume }.count
+        } else {
+            readableGrowth = normalized.suffix(growth).filter { !$0.isVolume }.count
+        }
+        let added = max(0, min(growth, readableGrowth, maximumAdded))
         if added > 0 {
             updated.lastCheckCount = book.lastCheckCount + added
             updated.latestChapterTime = now

@@ -228,7 +228,7 @@ struct BookshelfReadView: View {
                 }
             }
         }
-        .task { await model.load(book: book, source: source) }
+        .task { await model.load(book: library.books.first { $0.id == book.id } ?? book, source: source) }
         .readingSelectionSheet(isPresented: $showsSourceSwitch) {
             ReadingNavigationStack {
                 SourceSwitchView(book: book, sources: sourceLibrary.sources) { report, source in

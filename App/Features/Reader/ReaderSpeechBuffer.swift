@@ -145,11 +145,26 @@ extension ReaderSpeechSegment {
 }
 
 extension ReaderView {
+    func prefetchNextChapterSpeech(engine: HttpTTS) {
+        let index = speechChapterIndex ?? model.currentIndex
+        let generation = speechStartGeneration
+        let chapter = model.chapterLoadGeneration
+        Task {
+            guard let content = await model.nextSpeechContent(
+                after: index, rules: model.usesReplaceRules ? replaceRules.rules : []
+            ), selectedHTTPEngine?.id == engine.id, generation == speechStartGeneration,
+               chapter == model.chapterLoadGeneration, index == speechChapterIndex, speech.isSpeaking || speech.isPaused else { return }
+            if let next = model.nextReadableIndex(after: index) {
+                speech.prefetchHTTP(engine: engine, text: content, title: model.displayed(model.chapters[next].title))
+            }
+        }
+    }
+
     func upcomingSpeechPages(after index: Int) -> [ReaderSpeechSegment] {
         let chapter = speechChapterText as NSString
         var segments: [ReaderSpeechSegment] = []
         for range in speechPageRanges.dropFirst(index + 1) where NSMaxRange(range) <= chapter.length {
-            segments += ReaderSpeechSegment.online(chapter.substring(with: range))
+            segments += speech.progress.segments(chapter.substring(with: range), offset: range.location, online: true)
             if segments.count >= 8 { break }
         }
         return Array(segments.prefix(8))

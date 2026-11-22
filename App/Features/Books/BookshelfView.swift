@@ -6,6 +6,7 @@ struct BookshelfView: View {
     @State private var showsStartupReader = false
     @State private var didOpenStartupReader = false
 
+    @AppStorage("bookshelfSort") private var bookshelfSort = "read"
     @EnvironmentObject private var library: BookLibraryModel
     @EnvironmentObject private var sources: SourceLibraryModel
     @State private var isSelecting = false
@@ -24,10 +25,10 @@ struct BookshelfView: View {
             ?? BookGroup(groupId: BookGroup.idAll, groupName: "全部")
     }
 
-    private var displayedBooks: [Book] { library.books(in: selectedGroup) }
+    private var displayedBooks: [Book] { BookLibraryModel.sortedShelf(library.books(in: selectedGroup), by: bookshelfSort) }
 
     private var recentBook: Book? {
-        displayedBooks.filter(BookReadingPresentation.hasStarted)
+        library.books(in: selectedGroup).filter(BookReadingPresentation.hasStarted)
             .sorted { $0.durChapterTime > $1.durChapterTime }
             .first
     }
@@ -206,6 +207,10 @@ struct BookshelfView: View {
                         }
                     }
                 }
+                Menu("排序", systemImage: "arrow.up.arrow.down") {
+                    sortButton("最近阅读", value: "read")
+                    sortButton("最近更新", value: "update")
+                }
                 NavigationLink {
                     FileManagementView()
                 } label: {
@@ -244,6 +249,13 @@ struct BookshelfView: View {
         }
         .overlay(alignment: .bottom) {
             Rectangle().fill(ReadingTheme.separator).frame(height: 0.5)
+        }
+    }
+
+    private func sortButton(_ title: String, value: String) -> some View {
+        Button { bookshelfSort = value } label: {
+            if bookshelfSort == value { Label(title, systemImage: "checkmark") }
+            else { Text(title) }
         }
     }
 

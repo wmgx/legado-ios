@@ -411,3 +411,34 @@ private actor SuspendedGroupRepository: BookGroupRepository {
     func waitForSave() async { while !started { await Task.yield() } }
     func finishSave() { pending?.resume(); pending = nil }
 }
+
+extension BookLibraryRegressionTests {
+    @Test func downloadTailCountsOnlyReadableChapters() {
+        var chapters = fixture().1
+        chapters[1].isVolume = true
+        let report = BookUpdateMerger().merge(book: Book(bookUrl: "book", name: "书", origin: source.id),
+                                               oldChapters: [chapters[0]], newChapters: chapters, now: 12)
+        #expect(report.addedChapterCount == 1)
+        let jobs = BookLibraryModel.newChapterJobs(chapters, count: 2, saved: [])
+        #expect(jobs.map(\.chapter.index) == [0, 2])
+        #expect(jobs.first?.nextChapterURL == chapters[2].url)
+    }
+
+    @Test func downloadedTailEntriesAreNotReplacedByEarlierChapters() {
+        let chapters = fixture().1
+        let jobs = BookLibraryModel.newChapterJobs(chapters, count: 2, saved: [chapters[2].url])
+        #expect(jobs.map(\.chapter.index) == [1])
+    }
+
+    @Test func recentlyUpdatedSortPutsLocalAndUnknownLastInReadOrder() {
+        let books = (0..<4).map { index in
+            var book = Book(bookUrl: String(index), name: String(index), origin: index == 1 ? "local" : "web")
+            book.latestChapterTime = [0, 90, 12, 15][index]
+            book.durChapterTime = Int64(index)
+            return book
+        }
+        let firstDirectory = BookUpdateMerger().merge(book: books[0], oldChapters: [], newChapters: fixture().1, now: 100)
+        #expect(firstDirectory.book.latestChapterTime == 0 && firstDirectory.book.lastCheckCount == 0)
+        #expect(BookLibraryModel.sortedShelf([firstDirectory.book] + books.dropFirst(), by: "update").map(\.name) == ["3", "2", "1", "0"])
+    }
+}

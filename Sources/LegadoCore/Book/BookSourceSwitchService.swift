@@ -91,7 +91,7 @@ public struct BookSourceProgressMapper: Sendable {
         migrated.syncTime = current.syncTime
         migrated.lastCheckCount = 0
         migrated.lastCheckTime = now
-        migrated.latestChapterTime = now
+        migrated.latestChapterTime = current.latestChapterTime
         migrated.totalChapterNum = chapters.count
         migrated.latestChapterTitle = chapters.last(where: { !$0.isVolume })?.title ?? chapters.last?.title
 
@@ -304,8 +304,11 @@ public actor BookSourceSwitchService {
     ]
 
     public nonisolated static func isUnusableChapter(_ content: String) -> Bool {
-        let count = content.lazy.filter { !$0.isWhitespace }.prefix(300).count
-        return count < 50 || (count < 300 && antiTheftKeywords.contains { content.contains($0) })
+        content.lazy.filter { !$0.isWhitespace }.prefix(50).count < 50 || isPlaceholderChapter(content)
+    }
+
+    public nonisolated static func isPlaceholderChapter(_ content: String) -> Bool {
+        content.lazy.filter { !$0.isWhitespace }.prefix(300).count < 300 && antiTheftKeywords.contains { content.contains($0) }
     }
 
     private nonisolated static func within<Value: Sendable>(

@@ -201,7 +201,7 @@ final class ReaderSpeechController: NSObject, ObservableObject, @preconcurrency 
         stop(preservingNowPlaying: isBetweenSegments)
         errorMessage = nil
         configureProgress()
-        systemSegments = segments(for: text)
+        systemSegments = progress.segments(text, offset: characterOffset, online: false, byParagraph: !readByPage)
         guard !systemSegments.isEmpty, activateAudioSession() else { stop(); return }
         isBetweenSegments = false
         isBuffering = false
@@ -231,7 +231,7 @@ final class ReaderSpeechController: NSObject, ObservableObject, @preconcurrency 
         followingPageSegments = followingPages
         onApproachingChapterEnd = nextChapter
         configureProgress()
-        httpSegments = ReaderSpeechSegment.online(text)
+        httpSegments = progress.segments(text, offset: characterOffset, online: true)
         guard !httpSegments.isEmpty, activateAudioSession() else { stop(); return }
         isBetweenSegments = false
         isBuffering = false
@@ -247,9 +247,11 @@ final class ReaderSpeechController: NSObject, ObservableObject, @preconcurrency 
         else { isSpeaking = true; playCurrentHTTPSegment() }
     }
 
-    func prefetchHTTP(engine: HttpTTS, text: String) {
+    func prefetchHTTP(engine: HttpTTS, text: String, title: String = "") {
         guard httpEngine == engine, isSpeaking || isPaused else { return }
-        nextChapterSegments = Array(ReaderSpeechSegment.online(text).prefix(2))
+        var next = ReaderSpeechProgress()
+        next.prepare(text, title: title)
+        nextChapterSegments = Array(next.segments(text, offset: 0, online: true).prefix(2))
         if audioPlayer != nil || streamPlayer != nil { scheduleHTTPPrefetch() }
     }
 
@@ -271,9 +273,6 @@ final class ReaderSpeechController: NSObject, ObservableObject, @preconcurrency 
         }
     }
 
-    private func segments(for text: String) -> [ReaderSpeechSegment] {
-        ReaderSpeechSegment.split(text, byParagraph: !readByPage)
-    }
 
     private func activateAudioSession() -> Bool {
         if !publishesNowPlaying, Self.nowPlayingOwner != nil { return true }

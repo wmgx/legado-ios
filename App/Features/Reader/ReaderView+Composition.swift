@@ -250,14 +250,14 @@ extension ReaderView {
             sourceLookupProgress = nil
             scrolledChapter = nil
             let needsInitialPosition = !model.hasLoadedCurrentChapter
-            if let pending = progressSaveTask {
-                let pendingGeneration = progressSaveGeneration
+            if let pending = model.progressSaveTask {
+                let pendingGeneration = model.progressSaveGeneration
                 await pending.value
                 // A newer page callback may have scheduled another save while
                 // this chapter task was waiting. Never erase that newer task's
                 // handle, or a subsequent chapter transition could skip it.
-                if progressSaveGeneration == pendingGeneration {
-                    progressSaveTask = nil
+                if model.progressSaveGeneration == pendingGeneration {
+                    model.progressSaveTask = nil
                 }
             }
             readerJumpPosition = nil
@@ -490,10 +490,12 @@ private struct ReaderChapterEvents: ViewModifier {
 }
 
 private struct ReaderSpeechEvents: ViewModifier {
+    @AppStorage("speechSkipsClutter") private var skipsClutter = true
     let screen: ReaderScreenState
 
     func body(content: Content) -> some View {
         screen.reader.readerSpeechEvents(content)
+            .onChange(of: skipsClutter) { _ in screen.reader.restartSpeechAfterReaderLayoutChange(clearsPageRanges: false) }
     }
 }
 

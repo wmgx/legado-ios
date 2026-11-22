@@ -59,7 +59,23 @@ final class ReaderViewModel: ObservableObject {
     @Published private(set) var isLoadingScrollBehind = false
 
     @Published private(set) var book: Book
-    private(set) var chapters: [BookChapter]
+    private(set) var chapters: [BookChapter] {
+        didSet { chapterNumbers = nil }
+    }
+    var progressSaveTask: Task<Void, Never>?
+    var progressSaveGeneration = 0
+    private var chapterNumbers: [Int]?
+    var readableChapterCounts: (current: Int, total: Int) {
+        if chapterNumbers == nil {
+            var number = 0
+            chapterNumbers = chapters.map { chapter in
+                if !chapter.isVolume { number += 1 }
+                return number
+            }
+        }
+        let numbers = chapterNumbers ?? []
+        return (numbers.indices.contains(currentIndex) ? numbers[currentIndex] : 0, max(numbers.last ?? 0, 1))
+    }
     private(set) var source: BookSource?
     private let localService: LocalBookService
     private let sanitizer = ContentSanitizer()
@@ -196,6 +212,7 @@ final class ReaderViewModel: ObservableObject {
         source: BookSource,
         service: any ChapterContentLoading = NetworkBookService(),
         cache: ChapterContentCache = .live(),
+        coordinator: ChapterContentCoordinator? = nil,
         settingsStore: ApplicationSettingsStore = .shared
     ) {
         self.settingsStore = settingsStore
@@ -205,7 +222,7 @@ final class ReaderViewModel: ObservableObject {
         currentIndex = resolvedIndex
         self.source = source
         localService = .init()
-        contentCoordinator = .init(loader: service, cache: cache)
+        contentCoordinator = coordinator ?? .init(loader: service, cache: cache)
         requestedPosition = resolvedIndex == book.durChapterIndex ? max(book.durChapterPos, 0) : 0
         rawTitle = chapters.indices.contains(resolvedIndex) ? chapters[resolvedIndex].title : book.name
     }

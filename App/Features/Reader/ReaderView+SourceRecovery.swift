@@ -131,7 +131,7 @@ extension ReaderView {
         guard !applyingSourceSwitch else { return false }
         applyingSourceSwitch = true
         defer { applyingSourceSwitch = false }
-        await progressSaveTask?.value
+        await model.progressSaveTask?.value
         guard !Task.isCancelled, chapter.map({ $0.generation == model.chapterLoadGeneration && $0.index == model.currentIndex }) ?? true else { return false }
         let previous = model.book
         guard await library.replace(oldBookURL: previous.bookUrl, with: report.book,

@@ -425,10 +425,10 @@ extension ReaderView {
                 inputActions.autoReadEntry = inputActions.pageAnchor?()
                 readerJumpPosition = nil
                 model.seedContinuousReading()
-            } else if !newValue, pageAnimation != 3, let anchor = inputActions.completeScrollAnchor?() {
+            } else if !newValue, usesContinuousReader, let anchor = inputActions.completeScrollAnchor?() {
                 _ = model.updateContinuousPosition(chapter: anchor.chapter)
                 readerPosition = anchor.position
-                readerJumpPosition = anchor.position
+                if pageAnimation != 3 { readerJumpPosition = anchor.position }
             }
             if !newValue { inputActions.autoReadEntry = nil }
             autoReadingActive = newValue
@@ -451,7 +451,9 @@ extension ReaderView {
 
     func pageDidChange() {
         guard !isStylePreview, chapterScrub == nil else { return }
-        saveProgress()
+        // Automatic scrolling reports once per page. Save with its reading-time
+        // checkpoint so their observers can update in the same run-loop turn.
+        saveProgress(immediate: isAutoReading && usesContinuousReader)
         guard enableReadRecord else { return }
         Task { await activity.checkpoint(book) }
     }

@@ -7,18 +7,21 @@ extension ReaderView {
     func saveProgress(immediate: Bool = false) {
         guard !isStylePreview else { return }
         guard let chapter = model.currentChapter else { return }
+        let autoScrolling = isAutoReading && usesContinuousReader && !pausesAutoReading
+        let anchor = autoScrolling ? inputActions.completeScrollAnchor?() : nil
+        let visiblePosition = anchor?.chapter == model.currentIndex ? anchor?.position ?? readerPosition : readerPosition
         let position = followsSpeechPosition && speechChapterIndex == model.currentIndex && !speech.isBetweenSegments && (speech.isSpeaking || speech.isPaused)
-            ? speech.currentCharacterPosition : readerPosition
+            ? speech.currentCharacterPosition : visiblePosition
         let markRead = !model.content.isEmpty && model.hasLoadedCurrentChapter && chapterFailure == nil
-        if markRead { visitedChapters.insert(chapter.title) }
+        if markRead, !visitedChapters.contains(chapter.title) { visitedChapters.insert(chapter.title) }
         let currentBook = book
-        progressSaveGeneration &+= 1
-        progressSaveTask?.cancel()
-        progressSaveTask = Task { @MainActor [weak library] in
+        model.progressSaveGeneration &+= 1
+        model.progressSaveTask?.cancel()
+        model.progressSaveTask = Task { @MainActor [weak library] in
             if !immediate { try? await Task.sleep(nanoseconds: 100_000_000) }
             guard !Task.isCancelled, let library else { return }
             await library.updateProgress(for: currentBook, chapter: chapter, position: position,
-                                         markRead: markRead)
+                                         markRead: markRead, autoScrolling: autoScrolling)
         }
     }
 
@@ -43,8 +46,8 @@ extension ReaderView {
         showsSpeechRate = false
     }
 
-    func restartSpeechAfterReaderLayoutChange() {
-        readerPageRanges = []
+    func restartSpeechAfterReaderLayoutChange(clearsPageRanges: Bool = true) {
+        if clearsPageRanges { readerPageRanges = [] }
         guard speech.isSpeaking || speech.isPaused else { return }
         let paused = speech.isPaused
         let position = speech.currentCharacterPosition
@@ -378,7 +381,8 @@ extension ReaderView {
     var speechParagraphRange: NSRange? {
         guard speechChapterIndex == model.currentIndex, speech.currentRange != nil, speech.isSpeaking || speech.isPaused, !model.content.isEmpty else { return nil }
         let source = model.content as NSString
-        return source.paragraphRange(for: NSRange(location: min(max(speech.currentCharacterPosition, 0), source.length - 1), length: 0))
+        let position = min(max(speech.currentCharacterPosition, 0), source.length - 1)
+        return speech.progress.highlight(paragraph: source.paragraphRange(for: NSRange(location: position, length: 0)), position: position)
     }
 
     var paragraphSpeechAction: ((Int, Int) -> Void)? {
@@ -489,6 +493,7 @@ extension ReaderView {
         guard content.length > 0 else { return }
         let proposed = min(max(position, 0), content.length - 1)
         let start = content.rangeOfComposedCharacterSequence(at: proposed).location
+        guard speech.progress.hasSpeech(from: start, to: content.length) else { continueSpeechToNextChapter(); return }
         let text = content.substring(from: start)
         if let engine = selectedHTTPEngine {
             speech.speakHTTP(
@@ -510,8 +515,8 @@ extension ReaderView {
         let range = speechPageRanges[index]
         let start = min(max(position ?? range.location, range.location), NSMaxRange(range))
         let pageRange = NSRange(location: start, length: max(NSMaxRange(range) - start, 0))
-        guard pageRange.length > 0 else {
-            continueSpeechToNextPage()
+        guard pageRange.length > 0, speech.progress.hasSpeech(from: start, to: NSMaxRange(pageRange)) else {
+            continueSpeechToNextPage(startsPaused: startsPaused)
             return
         }
         let pageText = (speechChapterText as NSString).substring(with: pageRange)
@@ -538,7 +543,9 @@ extension ReaderView {
         if speechChapterIndex == model.currentIndex, !readerPageRanges.isEmpty {
             speechPageRanges = readerPageRanges
         }
-        guard let nextPage = speechPageRanges.firstIndex(where: { position < NSMaxRange($0) }) else {
+        guard let nextPage = speechPageRanges.firstIndex(where: {
+            position < NSMaxRange($0) && speech.progress.hasSpeech(from: max(position, $0.location), to: NSMaxRange($0))
+        }) else {
             continueSpeechToNextChapter()
             return
         }
@@ -550,19 +557,6 @@ extension ReaderView {
             speechFollowPosition = nextPosition
         }
         speakPage(at: speechPageIndex, from: nextPosition, startsPaused: startsPaused)
-    }
-
-    func prefetchNextChapterSpeech(engine: HttpTTS) {
-        let index = speechChapterIndex ?? model.currentIndex
-        let generation = speechStartGeneration
-        let chapter = model.chapterLoadGeneration
-        Task {
-            guard let content = await model.nextSpeechContent(
-                after: index, rules: model.usesReplaceRules ? replaceRules.rules : []
-            ), selectedHTTPEngine?.id == engine.id, generation == speechStartGeneration,
-               chapter == model.chapterLoadGeneration, index == speechChapterIndex, speech.isSpeaking || speech.isPaused else { return }
-            speech.prefetchHTTP(engine: engine, text: content)
-        }
     }
 
     func continueSpeechToNextChapter() {
@@ -656,7 +650,8 @@ extension ReaderView {
     }
 
     func configureSpeech() {
-        speech.progress.chapter = speechChapterText
+        let title = speechChapterIndex.flatMap { $0 != model.currentIndex && model.chapters.indices.contains($0) ? model.displayed(model.chapters[$0].title) : nil } ?? model.title
+        speech.progress.prepare(speechChapterText, title: title)
         speech.onlineVoice = selectedHTTPEngine.map { bookOnlineVoice ?? savedSpeechVoice($0) } ?? ""
         speech.configure(
             followsSystemRate: ttsFollowSystem,
@@ -667,7 +662,7 @@ extension ReaderView {
             ignoresAudioFocus: ignoreAudioFocus,
             pausesForPhoneCalls: pauseReadAloudWhilePhoneCalls,
             bookName: model.book.name,
-            chapterTitle: speechChapterIndex.flatMap { model.chapters.indices.contains($0) ? model.chapters[$0].title : nil } ?? model.title,
+            chapterTitle: title,
             author: model.book.author,
             coverURL: model.book.customCoverUrl ?? model.book.coverUrl,
             isPrivateBook: library.isPrivateBook(model.book)

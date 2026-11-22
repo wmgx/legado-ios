@@ -6,6 +6,18 @@ struct ReaderSpeechProgress {
             if chapter != oldValue { segmentStart = 0; resetClock() }
         }
     }
+    private(set) var clutter = SpeechClutter("", title: "", enabled: false)
+    mutating func prepare(_ text: String, title: String, enabled: Bool = SpeechClutter.enabled) {
+        chapter = text
+        clutter = SpeechClutter(text, title: title, enabled: enabled)
+    }
+
+    private func spokenCount(before position: Int) -> Int {
+        let source = chapter as NSString
+        let prefix = NSRange(location: 0, length: min(source.length, max(0, position)))
+        guard !clutter.matches.isEmpty else { return source.substring(with: prefix).count }
+        return clutter.retained.reduce(0) { $0 + source.substring(with: NSIntersectionRange($1, prefix)).count }
+    }
     var segmentStart = 0
     private(set) var cps = 4.5
     private var key = ""
@@ -34,25 +46,37 @@ struct ReaderSpeechProgress {
     mutating func resumeClock() { if systemStarted == nil { systemStarted = ProcessInfo.processInfo.systemUptime } }
     mutating func pauseClock() { accumulated = systemSeconds; systemStarted = nil }
     var systemSeconds: Double { accumulated + (systemStarted.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0) }
-    var duration: Double { Double(chapter.count) / cps }
+    var duration: Double { Double(spokenCount(before: chapter.utf16.count)) / cps }
     func elapsed(segmentSeconds: Double) -> Double {
-        let text = chapter as NSString
-        let prefix = text.substring(to: min(text.length, max(segmentStart, 0)))
-        return min(duration, Double(prefix.count) / cps + (segmentSeconds.isFinite ? max(0, segmentSeconds) : 0))
+        return min(duration, Double(spokenCount(before: segmentStart)) / cps + (segmentSeconds.isFinite ? max(0, segmentSeconds) : 0))
     }
 
     func sentenceStart(seconds: Double) -> Int {
+        if !clutter.matches.isEmpty && seconds.isFinite {
+            var remaining = Int(min(Double(max(0, spokenCount(before: chapter.utf16.count) - 1)), max(0, seconds * cps)))
+            for span in clutter.retained {
+                let part = (chapter as NSString).substring(with: span)
+                if remaining < part.count { return span.location + sentenceStart(in: part, count: remaining) }
+                remaining -= part.count
+            }
+            return 0
+        }
+        guard seconds.isFinite else { return 0 }
+        return sentenceStart(in: chapter, count: Int(min(Double(max(0, chapter.count - 1)), max(0, seconds * cps))))
+    }
+
+    private func sentenceStart(in chapter: String, count: Int) -> Int {
         let text = chapter as NSString
-        guard text.length > 0, seconds.isFinite else { return 0 }
+        guard text.length > 0 else { return 0 }
         let boundaries = CharacterSet(charactersIn: "。！？…；").union(.newlines)
         let content = boundaries.union(.whitespacesAndNewlines).union(CharacterSet(charactersIn: "”’」』）》】〉")).inverted
-        let count = Int(min(Double(chapter.count - 1), max(0, seconds * cps)))
         let target = chapter.index(chapter.startIndex, offsetBy: count).utf16Offset(in: chapter)
         let previous = text.rangeOfCharacter(from: content, options: .backwards, range: NSRange(location: 0, length: target + 1))
         guard previous.location != NSNotFound else { return 0 }
         let delimiter = text.rangeOfCharacter(from: boundaries, options: .backwards, range: NSRange(location: 0, length: previous.location))
         let start = delimiter.location == NSNotFound ? 0 : NSMaxRange(delimiter)
-        return text.rangeOfCharacter(from: content, range: NSRange(location: start, length: text.length - start)).location
+        let found = text.rangeOfCharacter(from: content, range: NSRange(location: start, length: text.length - start))
+        return found.location == NSNotFound ? 0 : found.location
     }
 }
 

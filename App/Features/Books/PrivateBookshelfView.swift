@@ -3,11 +3,12 @@ import SwiftUI
 
 struct PrivateBookshelfView: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("bookshelfSort") private var bookshelfSort = "read"
     @EnvironmentObject private var library: BookLibraryModel
 
     var body: some View {
         PrivateBookGate(isShelf: true) { access in
-            let books = library.privateBooks(unlocked: access.hasUnlocked)
+            let books = BookLibraryModel.sortedShelf(library.privateBooks(unlocked: access.hasUnlocked), by: bookshelfSort)
             Group {
                 if books.isEmpty {
                     VStack(spacing: 0) {

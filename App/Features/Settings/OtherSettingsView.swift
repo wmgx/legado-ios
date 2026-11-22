@@ -25,6 +25,8 @@ struct SyncSettingsView: View {
 
 struct StartupSettingsView: View {
     @AppStorage("restoreLastReadingOnLaunch") private var restoresLastReading = false
+    @AppStorage("autoDownloadNewChapters") private var autoDownload = false
+    @AppStorage("autoDownloadWiFiOnly") private var wifiOnly = true
     @AppStorage("auto_refresh") private var autoRefresh = false
     @AppStorage("onlyUpdateRead") private var onlyUpdateRead = false
     @AppStorage("defaultHomePage") private var defaultHomePage = "bookshelf"
@@ -48,6 +50,13 @@ struct StartupSettingsView: View {
                 Toggle("自动更新仅检查读过的书", isOn: $onlyUpdateRead).disabled(!autoRefresh)
             } footer: {
                 Text("打开 App 或从后台回到 App 时检查，两次检查至少间隔 30 分钟。")
+            }
+            Section {
+                Toggle("自动下载新章节", isOn: $autoDownload)
+                if autoDownload { Toggle("仅在 Wi‑Fi 下下载", isOn: $wifiOnly) }
+            } footer: {
+                Text("检查到更新后，自动下载最近 30 天读过的书的新章节，可离线阅读和朗读。")
+                    .lineLimit(1).minimumScaleFactor(0.65)
             }
         }
         .navigationTitle("启动与书架")

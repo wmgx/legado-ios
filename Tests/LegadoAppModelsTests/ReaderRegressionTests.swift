@@ -774,3 +774,24 @@ extension ReaderRegressionTests {
         #expect(ChapterVolumes(chapters).rows(descending: false, collapsed: [chapters[0].id], ignoresCollapse: true) == chapters)
     }
 }
+
+extension ReaderRegressionTests {
+    @Test func speechClutterRetainsOriginalOffsets() {
+        let text = "第１章：重逢\n——***\n他读到abc.com，再抬起头。\n求月票、推荐票！\n（本章完）\nＰＳ：多谢。\n明天见。"
+        var progress = ReaderSpeechProgress()
+        progress.prepare(text, title: "第1章 重逢", enabled: true)
+        let plan = progress.clutter
+        let resumed = (text as NSString).range(of: "，再抬起头。").location
+        #expect(progress.sentenceStart(seconds: 4 / progress.cps) == resumed)
+        #expect(progress.duration == Double("他读到，再抬起头。\n".count) / progress.cps)
+        #expect(plan.matches.map(\.rule) == ["f", "a", "b", "d", "e", "c", "c"])
+        #expect(plan.retained.map { (text as NSString).substring(with: $0) } == ["他读到", "，再抬起头。\n"])
+    }
+
+    @Test func speechClutterPreservesNarrativeAndSingleKeyword() {
+        let text = "他感谢了月下老人。\n她在订阅号上读到一句 PS：雨停了。"
+        let plan = SpeechClutter(text, title: "雨后", enabled: true)
+        #expect(plan.matches.isEmpty)
+        #expect(plan.retained == [NSRange(location: 0, length: text.utf16.count)])
+    }
+}

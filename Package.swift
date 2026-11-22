@@ -46,14 +46,14 @@ let package = Package(
                 "Rules/ReplaceRuleManagementView.swift", "Rules/ReplaceRuleImportReviewView.swift", "Rules/ReplaceRuleEditorView.swift", "Rules/RuleSubscriptionView.swift", "Rules/TxtTocRuleManagementView.swift", "Rules/Editor",
                 "Books/BookshelfView.swift", "Books/BookshelfSelection.swift", "Books/PrivateBookshelfView.swift", "Books/BookDownloadView.swift", "Books/BookDownloadManagementView.swift", "Books/BookDetailView.swift", "Books/LocalBookDetailView.swift", "Books/SourceSwitchView.swift",
                 "Reader/TOCChapterTable.swift", "Reader/ReaderAppearance.swift", "Reader/ReaderInteractions.swift", "Reader/ReaderSpeechController.swift", "Reader/ReaderSpeechSupport.swift", "Reader/ReaderSupport.swift",
-                "Reader/EPUBReaderView.swift", "Reader/EPUBIllustrationsView.swift", "Reader/ReaderTextView.swift", "Reader/ReaderScrollView.swift", "Reader/ReaderView.swift"
+                "Reader/EPUBReaderView.swift", "Reader/EPUBIllustrationsView.swift", "Reader/ReaderTextView.swift", "Reader/ReaderScrollCell.swift", "Reader/ReaderScrollView.swift", "Reader/ReaderView.swift"
             ],
             sources: [
                 "Activity/ReadingActivityModel.swift", "RSS/RSSLibraryModel.swift",
                 "Rules/RuleSubscriptionModel.swift",
                 "Sources/SourceLibraryModel.swift", "Sources/SourceCheck.swift", "Rules/ReplaceRuleLibraryModel.swift", "Search/SearchViewModel.swift",
-                "Books/BookLibraryModel.swift", "Books/BookDetailViewModel.swift", "Books/BookDownloadModel.swift", "Books/BookDownloadQueue.swift",
-                "Books/BookshelfBatchModel.swift", "Books/BookshelfReadViewModel.swift", "Reader/ReaderViewModel.swift", "Reader/ReaderSpeechTimer.swift", "Reader/ReaderSpeechProgress.swift", "Reader/ReaderSpeechBuffer.swift", "Reader/ReaderTextRules.swift", "Reader/ReaderChapterPresentation.swift"
+                "Books/BookshelfUpdates.swift", "Books/BookLibraryModel.swift", "Books/BookDetailViewModel.swift", "Books/BookDownloadModel.swift", "Books/BookDownloadQueue.swift",
+                "Books/BookshelfBatchModel.swift", "Books/BookshelfReadViewModel.swift", "Reader/ReaderViewModel.swift", "Reader/ReaderSpeechTimer.swift", "Reader/SpeechClutter.swift", "Reader/ReaderSpeechProgress.swift", "Reader/ReaderSpeechBuffer.swift", "Reader/ReaderTextRules.swift", "Reader/ReaderChapterPresentation.swift"
             ]
         ),
         .testTarget(

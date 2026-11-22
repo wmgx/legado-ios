@@ -116,8 +116,6 @@ struct ReaderView: View {
     @State var httpTTSEngines: [HttpTTS] = []
     @State var resumesSpeechAfterChapterLoad = false
     @State var speechTimerTask: Task<Void, Never>?
-    @State var progressSaveTask: Task<Void, Never>?
-    @State var progressSaveGeneration = 0
     @State var speechStartGeneration = 0
     @State var isSavingBookmark = false
     @ScaledMetric(relativeTo: .body) var toolbarIconSize = 21
@@ -205,7 +203,7 @@ struct ReaderView: View {
             book: book,
             chapters: chapters,
             initialIndex: initialIndex,
-            source: source
+            source: source, coordinator: BookDownloadModel.shared.coordinator
         ))
     }
 
@@ -346,14 +344,12 @@ struct ReaderView: View {
     }
 
     func readerTipText(_ value: Int, date: Date) -> String {
-        let time = date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
-        let batteryValue = UIDevice.current.batteryLevel
-        let battery = batteryValue >= 0 ? Int((batteryValue * 100).rounded()) : 100
-        let chapterCount = max(model.chapters.filter { !$0.isVolume }.count, 1)
-        let readableIndex = model.chapters.prefix(model.currentIndex + 1).filter { !$0.isVolume }.count
-        let chapterFraction = chapterPageFraction
-        let progress = min(max((Double(max(readableIndex - 1, 0)) + chapterFraction) / Double(chapterCount), 0), 1)
-        let progressText = String(format: "%.1f%%", progress * 100)
+        var time: String { date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)) }
+        var battery: Int {
+            let level = UIDevice.current.batteryLevel
+            return level >= 0 ? Int((level * 100).rounded()) : 100
+        }
+        var progressText: String { String(format: "%.1f%%", bookProgress * 100) }
         switch value {
         case 1: return model.title
         case 2: return time
@@ -365,16 +361,16 @@ struct ReaderView: View {
         case 8: return "\(time) ▰"
         case 9: return "\(time) \(battery)%"
         case 10: return "\(battery)%"
-        case 11: return "\(readableIndex)/\(chapterCount)"
+        case 11:
+            let counts = model.readableChapterCounts
+            return "\(counts.current)/\(counts.total)"
         default: return ""
         }
     }
 
     var bookProgress: Double {
-        let chapter = max(model.chapters.filter { !$0.isVolume }.count, 1)
-        let readable = model.chapters.prefix(model.currentIndex + 1).filter { !$0.isVolume }.count
-        let pagePart = chapterReadingProgress
-        return min(max((Double(max(readable - 1, 0)) + pagePart) / Double(chapter), 0), 1)
+        let counts = model.readableChapterCounts
+        return min(max((Double(max(counts.current - 1, 0)) + chapterReadingProgress) / Double(counts.total), 0), 1)
     }
 
     var chapterPageFraction: Double {
@@ -399,7 +395,7 @@ struct ReaderView: View {
             isAutoReading = false
             stopSpeechIfNeeded(endingSession: false)
             pendingChapter = nil
-            progressSaveTask?.cancel()
+            model.progressSaveTask?.cancel()
             chapterScrub = scrub
         } else if let scrub = chapterScrub {
             chapterScrub = nil
